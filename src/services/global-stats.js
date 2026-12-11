@@ -17,13 +17,16 @@ export function startGlobalStatsReporting(client) {
 
     try {
       const guildCount = client.guilds.cache.size;
+      const estimatedUserCount = client.guilds.cache.reduce((total, guild) => {
+        return total + (Number.isSafeInteger(guild.memberCount) ? guild.memberCount : 0);
+      }, 0);
       const response = await fetch(env.controlStatsUrl, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${env.botStatsSecret}`,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({ guildCount }),
+        body: JSON.stringify({ guildCount, estimatedUserCount }),
         signal: AbortSignal.timeout(10000)
       });
 
