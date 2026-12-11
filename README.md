@@ -36,9 +36,15 @@ Bot multipropósito para Discord, diseñado para comunidades de cualquier tamañ
 - `DISCORD_TOKEN`: token privado del bot.
 - `CLIENT_ID`: ID de la aplicación de Discord.
 - `DATABASE_URL`: cadena de conexión de PostgreSQL.
+- `BOT_STATS_SECRET`: secreto compartido con NEXUS CONTROL; opcional para ejecutar el bot, pero necesario para enviar estadísticas.
+- `NEXUS_CONTROL_STATS_URL`: endpoint de estadísticas de NEXUS CONTROL (por defecto, el endpoint oficial del panel).
 - `DEFAULT_LANGUAGE`: idioma predeterminado (por defecto, `es`).
 - `DEFAULT_TIMEZONE`: zona horaria predeterminada (por defecto, `Europe/Madrid`).
 - `NODE_ENV`: entorno de ejecución.
+
+## Estadísticas de NEXUS CONTROL
+
+Cuando el bot está conectado a Discord y `BOT_STATS_SECRET` está configurada, envía el número de servidores al panel al iniciar y cada cinco minutos. La clave se transmite únicamente en la cabecera HTTPS `Authorization: Bearer` y nunca se registra en los logs.
 
 ## Seguridad
 
