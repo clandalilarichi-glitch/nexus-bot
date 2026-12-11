@@ -19,7 +19,7 @@ export const env = Object.freeze({
   botStatsSecret: process.env.BOT_STATS_SECRET?.trim() || "",
   controlStatsUrl:
     process.env.NEXUS_CONTROL_STATS_URL?.trim() ||
-    "https://nexus-control-eot.pages.dev/api/internal/bot-stats",
+    "https://nexus-bot-474.pages.dev/api/internal/bot-stats",
   defaultLanguage: process.env.DEFAULT_LANGUAGE?.trim() || "es",
   defaultTimezone: process.env.DEFAULT_TIMEZONE?.trim() || "Europe/Madrid",
   nodeEnv: process.env.NODE_ENV?.trim() || "development"
