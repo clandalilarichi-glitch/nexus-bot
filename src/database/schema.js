@@ -109,9 +109,11 @@ export async function initializeDatabase() {
       welcome_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       welcome_channel_id VARCHAR(20),
       welcome_message TEXT NOT NULL DEFAULT '¡Bienvenido/a {user} a {server}!',
+      welcome_image_url TEXT,
       goodbye_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       goodbye_channel_id VARCHAR(20),
       goodbye_message TEXT NOT NULL DEFAULT '¡{username} ha salido de {server}.',
+      goodbye_image_url TEXT,
       autorole_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       autorole_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
       presentation_channel_id VARCHAR(20),
@@ -125,7 +127,9 @@ export async function initializeDatabase() {
     );
 
     ALTER TABLE community_settings
-      ADD COLUMN IF NOT EXISTS control_updated_at TIMESTAMPTZ;
+      ADD COLUMN IF NOT EXISTS control_updated_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS welcome_image_url TEXT,
+      ADD COLUMN IF NOT EXISTS goodbye_image_url TEXT;
   `);
 
   console.log("[POSTGRESQL] Esquema inicial preparado.");
