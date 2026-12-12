@@ -39,6 +39,13 @@ export async function initializeDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS control_premium_entitlements (
+      guild_id VARCHAR(20) PRIMARY KEY
+        REFERENCES guilds(id) ON DELETE CASCADE,
+      status VARCHAR(30) NOT NULL DEFAULT 'premium_permanent',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
     CREATE TABLE IF NOT EXISTS module_settings (
       id BIGSERIAL PRIMARY KEY,
       guild_id VARCHAR(20) NOT NULL
