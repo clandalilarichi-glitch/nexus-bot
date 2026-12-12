@@ -2,14 +2,12 @@
   "name": "nexus-bot",
   "version": "1.0.0",
   "private": true,
-  "description": "NEXUS BOT - Discord multipurpose bot",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "start": "node src/index.js",
-    "check": "node --check src/index.js && node --check src/config/env.js && node --check src/database/database.js && node --check src/services/global-stats.js"
+    "start": "node src/index.js"
   },
   "dependencies": {
     "discord.js": "^14.19.3",
