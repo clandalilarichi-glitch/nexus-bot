@@ -1,6 +1,10 @@
 import { pool } from "./database.js";
 
 export async function registerGuild(guild) {
+  const memberCount = Number.isInteger(guild.memberCount)
+    ? guild.memberCount
+    : 0;
+
   const db = await pool.connect();
 
   try {
@@ -8,15 +12,28 @@ export async function registerGuild(guild) {
 
     await db.query(
       `
-        INSERT INTO guilds (id, name, owner_id)
-        VALUES ($1, $2, $3)
+        INSERT INTO guilds (
+          id,
+          name,
+          owner_id,
+          member_count,
+          is_active,
+          bot_joined_at,
+          bot_left_at,
+          last_seen_at
+        )
+        VALUES ($1, $2, $3, $4, TRUE, NOW(), NULL, NOW())
         ON CONFLICT (id)
         DO UPDATE SET
           name = EXCLUDED.name,
-          owner_id = EXCLUDED.owner_id,
+          owner_id = COALESCE(EXCLUDED.owner_id, guilds.owner_id),
+          member_count = EXCLUDED.member_count,
+          is_active = TRUE,
+          bot_left_at = NULL,
+          last_seen_at = NOW(),
           updated_at = NOW()
       `,
-      [guild.id, guild.name, guild.ownerId ?? null]
+      [guild.id, guild.name, guild.ownerId ?? null, memberCount]
     );
 
     await db.query(
@@ -30,7 +47,9 @@ export async function registerGuild(guild) {
 
     await db.query("COMMIT");
 
-    console.log(`[GUILD] Servidor registrado: ${guild.name} (${guild.id})`);
+    console.log(
+      `[GUILD] Servidor registrado: ${guild.name} (${guild.id}) | Miembros estimados: ${memberCount}`
+    );
 
     return true;
   } catch (error) {
@@ -40,6 +59,37 @@ export async function registerGuild(guild) {
   } finally {
     db.release();
   }
+}
+
+export async function markGuildAsLeft(guildId) {
+  await pool.query(
+    `
+      UPDATE guilds
+      SET is_active = FALSE,
+          bot_left_at = NOW(),
+          updated_at = NOW()
+      WHERE id = $1
+    `,
+    [guildId]
+  );
+
+  console.log(`[GUILD] El bot salió del servidor ${guildId}.`);
+}
+
+export async function getGuildUsageStats() {
+  const result = await pool.query(
+    `
+      SELECT
+        COUNT(*) FILTER (WHERE is_active = TRUE)::INTEGER AS total_servers,
+        COALESCE(
+          SUM(member_count) FILTER (WHERE is_active = TRUE),
+          0
+        )::BIGINT AS estimated_users
+      FROM guilds
+    `
+  );
+
+  return result.rows[0];
 }
 
 export async function getGuildSettings(guildId) {
