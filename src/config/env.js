@@ -20,6 +20,8 @@ export const env = Object.freeze({
   discordToken: process.env.DISCORD_TOKEN.trim(),
   clientId: process.env.CLIENT_ID.trim(),
   databaseUrl: process.env.DATABASE_URL.trim(),
+  controlStatsUrl: process.env.CONTROL_STATS_URL?.trim() || "",
+  botStatsSecret: process.env.BOT_STATS_SECRET?.trim() || "",
   defaultLanguage: process.env.DEFAULT_LANGUAGE?.trim() || "es",
   defaultTimezone: process.env.DEFAULT_TIMEZONE?.trim() || "Europe/Madrid",
   nodeEnv: process.env.NODE_ENV?.trim() || "production"
