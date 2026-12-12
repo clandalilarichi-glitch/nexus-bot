@@ -36,13 +36,31 @@ export async function registerGuild(guild) {
       [guild.id, guild.name, guild.ownerId ?? null, memberCount]
     );
 
+    const permanentPremiumGuildIds = [
+      "1573108009683517562",
+      "1580645905869054167"
+    ];
+
     await db.query(
       `
-        INSERT INTO guild_settings (guild_id)
-        VALUES ($1)
-        ON CONFLICT (guild_id) DO NOTHING
+        INSERT INTO guild_settings (guild_id, premium_status)
+        VALUES (
+          $1,
+          CASE
+            WHEN $1 = ANY($2::VARCHAR[]) THEN 'premium_permanent'
+            ELSE 'free'
+          END
+        )
+        ON CONFLICT (guild_id)
+        DO UPDATE SET
+          premium_status = CASE
+            WHEN guild_settings.guild_id = ANY($2::VARCHAR[])
+              THEN 'premium_permanent'
+            ELSE guild_settings.premium_status
+          END,
+          updated_at = NOW()
       `,
-      [guild.id]
+      [guild.id, permanentPremiumGuildIds]
     );
 
     await db.query(
