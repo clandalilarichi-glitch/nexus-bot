@@ -47,7 +47,12 @@ export async function registerGuild(guild) {
         VALUES (
           $1,
           CASE
-            WHEN $1 = ANY($2::VARCHAR[]) THEN 'premium_permanent'
+            WHEN $1 = ANY($2::VARCHAR[])
+              OR EXISTS (
+                SELECT 1 FROM control_premium_entitlements
+                WHERE guild_id = $1 AND status = 'premium_permanent'
+              )
+            THEN 'premium_permanent'
             ELSE 'free'
           END
         )
@@ -55,7 +60,11 @@ export async function registerGuild(guild) {
         DO UPDATE SET
           premium_status = CASE
             WHEN guild_settings.guild_id = ANY($2::VARCHAR[])
-              THEN 'premium_permanent'
+              OR EXISTS (
+                SELECT 1 FROM control_premium_entitlements
+                WHERE guild_id = $1 AND status = 'premium_permanent'
+              )
+            THEN 'premium_permanent'
             ELSE guild_settings.premium_status
           END,
           updated_at = NOW()
