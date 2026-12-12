@@ -1,3 +1,4 @@
+import { EmbedBuilder } from "discord.js";
 import {
   ensureCommunitySettings,
   getCommunitySettings
@@ -11,7 +12,7 @@ function formatMessage(template, member, guild) {
     .replaceAll("{membercount}", String(guild.memberCount));
 }
 
-async function sendCommunityMessage(guild, channelId, content) {
+async function sendCommunityMessage(guild, channelId, content, imageUrl = null) {
   if (!channelId || !content) return;
 
   try {
@@ -23,10 +24,10 @@ async function sendCommunityMessage(guild, channelId, content) {
       return;
     }
 
-    await channel.send({
-      content,
-      allowedMentions: { parse: [] }
-    });
+    const message = imageUrl
+      ? { embeds: [new EmbedBuilder().setDescription(content).setImage(imageUrl)], allowedMentions: { parse: [] } }
+      : { content, allowedMentions: { parse: [] } };
+    await channel.send(message);
   } catch (error) {
     console.error(
       "[COMUNIDAD] No se pudo enviar un mensaje en " + guild.id + ":",
@@ -70,7 +71,8 @@ export async function handleCommunityMemberAdd(member) {
       await sendCommunityMessage(
         member.guild,
         settings.welcome_channel_id,
-        content
+        content,
+        settings.welcome_image_url
       );
     }
   } catch (error) {
@@ -95,7 +97,8 @@ export async function handleCommunityMemberRemove(member) {
     await sendCommunityMessage(
       member.guild,
       settings.goodbye_channel_id,
-      content
+      content,
+      settings.goodbye_image_url
     );
   } catch (error) {
     console.error(
