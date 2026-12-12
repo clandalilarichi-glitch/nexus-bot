@@ -63,7 +63,7 @@ export async function publishCommunityRolePanel(client, guildId) {
   }
 
   for (const option of options) {
-    if (!/^\\d{17,20}$/.test(option.roleId || "") || typeof option.name !== "string" || !option.name.trim()) {
+    if (!/^\d{17,20}$/.test(option.roleId || "") || typeof option.name !== "string" || !option.name.trim()) {
       throw new Error("El panel contiene un rol no válido.");
     }
     const role = await guild.roles.fetch(option.roleId);
