@@ -9,12 +9,23 @@ import {
   markGuildAsLeft,
   registerGuild
 } from "./database/guilds.js";
+import { publishGlobalStats } from "./services/control-stats.js";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds]
 });
 
+const STATS_SYNC_INTERVAL = 5 * 60 * 1000;
+let statsSyncTimer = null;
 let isShuttingDown = false;
+
+async function syncGlobalStats() {
+  const result = await publishGlobalStats();
+
+  if (result.skipped && result.reason === "integration_not_configured") {
+    return;
+  }
+}
 
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
@@ -34,11 +45,20 @@ client.once("ready", async (readyClient) => {
   console.log(
     `[GUILD] Sincronización completada: ${readyClient.guilds.cache.size} servidores.`
   );
+
+  await syncGlobalStats();
+
+  if (statsSyncTimer) clearInterval(statsSyncTimer);
+  statsSyncTimer = setInterval(() => {
+    void syncGlobalStats();
+  }, STATS_SYNC_INTERVAL);
+  statsSyncTimer.unref?.();
 });
 
 client.on("guildCreate", async (guild) => {
   try {
     await registerGuild(guild);
+    await syncGlobalStats();
   } catch (error) {
     console.error("[GUILD] Error al registrar nuevo servidor:", error);
   }
@@ -47,6 +67,7 @@ client.on("guildCreate", async (guild) => {
 client.on("guildDelete", async (guild) => {
   try {
     await markGuildAsLeft(guild.id);
+    await syncGlobalStats();
   } catch (error) {
     console.error("[GUILD] Error al registrar salida del servidor:", error);
   }
@@ -59,6 +80,8 @@ client.on("error", (error) => {
 async function shutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
+
+  if (statsSyncTimer) clearInterval(statsSyncTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   client.destroy();
