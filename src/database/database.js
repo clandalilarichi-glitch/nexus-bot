@@ -6,15 +6,13 @@ const { Pool } = pg;
 export const pool = new Pool({
   connectionString: env.databaseUrl,
   max: 10,
-  idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 10_000,
-  ssl: process.env.DATABASE_SSL === "true"
-    ? { rejectUnauthorized: false }
-    : undefined
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000,
+  ssl: { rejectUnauthorized: false }
 });
 
 pool.on("error", (error) => {
-  console.error("[POSTGRESQL] Error en una conexión inactiva:", error);
+  console.error("[POSTGRESQL] Error:", error);
 });
 
 export async function connectDatabase() {
