@@ -10,6 +10,7 @@ import {
   registerGuild
 } from "./database/guilds.js";
 import { publishGlobalStats } from "./services/control-stats.js";
+import { syncPremiumEntitlements } from "./services/control-premium.js";
 import { handleCommunityRoleInteraction } from "./services/community-role-interactions.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import {
@@ -22,7 +23,9 @@ const client = new Client({
 });
 
 const STATS_SYNC_INTERVAL = 5 * 60 * 1000;
+const PREMIUM_SYNC_INTERVAL = 5 * 60 * 1000;
 let statsSyncTimer = null;
+let premiumSyncTimer = null;
 let communitySyncTimer = null;
 let isShuttingDown = false;
 
@@ -54,6 +57,7 @@ client.once("ready", async (readyClient) => {
   );
 
   await syncGlobalStats();
+  await syncPremiumEntitlements();
   await syncCommunityConfigurations(readyClient);
 
   if (communitySyncTimer) clearInterval(communitySyncTimer);
@@ -61,6 +65,12 @@ client.once("ready", async (readyClient) => {
     void syncCommunityConfigurations(client);
   }, 60 * 1000);
   communitySyncTimer.unref?.();
+
+  if (premiumSyncTimer) clearInterval(premiumSyncTimer);
+  premiumSyncTimer = setInterval(() => {
+    void syncPremiumEntitlements();
+  }, PREMIUM_SYNC_INTERVAL);
+  premiumSyncTimer.unref?.();
 
   if (statsSyncTimer) clearInterval(statsSyncTimer);
   statsSyncTimer = setInterval(() => {
@@ -84,6 +94,7 @@ client.on("guildMemberRemove", (member) => {
 client.on("guildCreate", async (guild) => {
   try {
     await registerGuild(guild);
+    await syncPremiumEntitlements();
     await syncGlobalStats();
   } catch (error) {
     console.error("[GUILD] Error al registrar nuevo servidor:", error);
@@ -108,6 +119,7 @@ async function shutdown(signal) {
   isShuttingDown = true;
 
   if (statsSyncTimer) clearInterval(statsSyncTimer);
+  if (premiumSyncTimer) clearInterval(premiumSyncTimer);
   if (communitySyncTimer) clearInterval(communitySyncTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
