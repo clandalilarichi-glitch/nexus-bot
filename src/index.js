@@ -5,6 +5,10 @@ import {
   connectDatabase
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
+import {
+  markGuildAsLeft,
+  registerGuild
+} from "./database/guilds.js";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds]
@@ -12,9 +16,40 @@ const client = new Client({
 
 let isShuttingDown = false;
 
-client.once("ready", (readyClient) => {
+client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
   console.log(`[NEXUS BOT] Entorno: ${env.nodeEnv}`);
+
+  for (const guild of readyClient.guilds.cache.values()) {
+    try {
+      await registerGuild(guild);
+    } catch (error) {
+      console.error(
+        `[GUILD] No se pudo sincronizar ${guild.name} (${guild.id}):`,
+        error
+      );
+    }
+  }
+
+  console.log(
+    `[GUILD] Sincronización completada: ${readyClient.guilds.cache.size} servidores.`
+  );
+});
+
+client.on("guildCreate", async (guild) => {
+  try {
+    await registerGuild(guild);
+  } catch (error) {
+    console.error("[GUILD] Error al registrar nuevo servidor:", error);
+  }
+});
+
+client.on("guildDelete", async (guild) => {
+  try {
+    await markGuildAsLeft(guild.id);
+  } catch (error) {
+    console.error("[GUILD] Error al registrar salida del servidor:", error);
+  }
 });
 
 client.on("error", (error) => {
