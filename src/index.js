@@ -4,6 +4,7 @@ import {
   closeDatabase,
   connectDatabase
 } from "./database/database.js";
+import { initializeDatabase } from "./database/schema.js";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds]
@@ -42,6 +43,7 @@ process.once("SIGTERM", () => void shutdown("SIGTERM"));
 async function start() {
   try {
     await connectDatabase();
+    await initializeDatabase();
     await client.login(env.discordToken);
   } catch (error) {
     console.error("[NEXUS BOT] No se pudo iniciar:", error);
