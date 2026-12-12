@@ -10,6 +10,7 @@ import {
   registerGuild
 } from "./database/guilds.js";
 import { publishGlobalStats } from "./services/control-stats.js";
+import { handleCommunityRoleInteraction } from "./services/community-role-interactions.js";
 import {
   handleCommunityMemberAdd,
   handleCommunityMemberRemove
@@ -57,6 +58,10 @@ client.once("ready", async (readyClient) => {
     void syncGlobalStats();
   }, STATS_SYNC_INTERVAL);
   statsSyncTimer.unref?.();
+});
+
+client.on("interactionCreate", (interaction) => {
+  void handleCommunityRoleInteraction(interaction);
 });
 
 client.on("guildMemberAdd", (member) => {
