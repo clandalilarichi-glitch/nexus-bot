@@ -85,12 +85,14 @@ export async function initializeDatabase() {
       role_options JSONB NOT NULL DEFAULT '[]'::JSONB,
       control_updated_at TIMESTAMPTZ NOT NULL,
       message_id VARCHAR(20),
+      published_channel_id VARCHAR(20),
       published_hash VARCHAR(64),
       enabled BOOLEAN NOT NULL DEFAULT TRUE,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
     ALTER TABLE community_role_panel_configs
+      ADD COLUMN IF NOT EXISTS published_channel_id VARCHAR(20),
       ADD COLUMN IF NOT EXISTS published_hash VARCHAR(64);
 
     CREATE TABLE IF NOT EXISTS community_settings (
