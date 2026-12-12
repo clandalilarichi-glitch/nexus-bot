@@ -63,7 +63,6 @@ client.once("ready", async (readyClient) => {
   communitySyncTimer.unref?.();
 
   if (statsSyncTimer) clearInterval(statsSyncTimer);
-  if (communitySyncTimer) clearInterval(communitySyncTimer);
   statsSyncTimer = setInterval(() => {
     void syncGlobalStats();
   }, STATS_SYNC_INTERVAL);
@@ -109,6 +108,7 @@ async function shutdown(signal) {
   isShuttingDown = true;
 
   if (statsSyncTimer) clearInterval(statsSyncTimer);
+  if (communitySyncTimer) clearInterval(communitySyncTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   client.destroy();
