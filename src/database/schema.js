@@ -73,6 +73,22 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_community_role_panels_guild
       ON community_role_panels(guild_id);
 
+    CREATE TABLE IF NOT EXISTS community_role_panel_configs (
+      guild_id VARCHAR(20) PRIMARY KEY
+        REFERENCES guilds(id) ON DELETE CASCADE,
+      channel_id VARCHAR(20) NOT NULL,
+      title VARCHAR(80) NOT NULL DEFAULT 'Elige tus roles',
+      panel_type VARCHAR(10) NOT NULL DEFAULT 'buttons'
+        CHECK (panel_type IN ('buttons', 'menu')),
+      selection_mode VARCHAR(10) NOT NULL DEFAULT 'single'
+        CHECK (selection_mode IN ('single', 'multiple')),
+      role_options JSONB NOT NULL DEFAULT '[]'::JSONB,
+      control_updated_at TIMESTAMPTZ NOT NULL,
+      message_id VARCHAR(20),
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
     CREATE TABLE IF NOT EXISTS community_settings (
       guild_id VARCHAR(20) PRIMARY KEY
         REFERENCES guilds(id) ON DELETE CASCADE,
