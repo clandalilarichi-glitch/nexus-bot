@@ -10,9 +10,13 @@ import {
   registerGuild
 } from "./database/guilds.js";
 import { publishGlobalStats } from "./services/control-stats.js";
+import {
+  handleCommunityMemberAdd,
+  handleCommunityMemberRemove
+} from "./services/community-events.js";
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
 });
 
 const STATS_SYNC_INTERVAL = 5 * 60 * 1000;
@@ -53,6 +57,14 @@ client.once("ready", async (readyClient) => {
     void syncGlobalStats();
   }, STATS_SYNC_INTERVAL);
   statsSyncTimer.unref?.();
+});
+
+client.on("guildMemberAdd", (member) => {
+  void handleCommunityMemberAdd(member);
+});
+
+client.on("guildMemberRemove", (member) => {
+  void handleCommunityMemberRemove(member);
 });
 
 client.on("guildCreate", async (guild) => {
