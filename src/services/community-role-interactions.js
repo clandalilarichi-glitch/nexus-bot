@@ -108,7 +108,23 @@ export async function handleCommunityRoleInteraction(interaction) {
       return true;
     }
 
+    const selectedIds = new Set(selected);
     const additions = roles.filter((role) => !member.roles.cache.has(role.id));
+    const configuredCurrent = configuredRoles
+      .map((option) => option.roleId)
+      .filter((id) => member.roles.cache.has(id) && !selectedIds.has(id));
+    const removals = await Promise.all(
+      configuredCurrent.map((id) => interaction.guild.roles.fetch(id))
+    );
+
+    if (removals.some((role) => !isManageableRole(member, role))) {
+      await replyEphemeral(interaction, "No se pudo actualizar tu selección de roles.");
+      return true;
+    }
+
+    if (removals.length) {
+      await member.roles.remove(removals, "Actualización de selección múltiple de Comunidad");
+    }
     if (additions.length) {
       await member.roles.add(additions, "Selección múltiple de roles de Comunidad");
     }
