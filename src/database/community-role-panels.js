@@ -98,11 +98,11 @@ export async function getCommunityRolePanelConfig(guildId) {
   return result.rows[0] ?? null;
 }
 
-export async function setCommunityRolePanelMessage(guildId, messageId) {
+export async function setCommunityRolePanelMessage(guildId, messageId, publishedHash) {
   await pool.query(
     `UPDATE community_role_panel_configs
-       SET message_id = $2, updated_at = NOW()
+       SET message_id = $2, published_hash = $3, updated_at = NOW()
        WHERE guild_id = $1`,
-    [guildId, messageId]
+    [guildId, messageId, publishedHash]
   );
 }
