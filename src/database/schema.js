@@ -6,9 +6,29 @@ export async function initializeDatabase() {
       id VARCHAR(20) PRIMARY KEY,
       name VARCHAR(100) NOT NULL,
       owner_id VARCHAR(20),
+      member_count INTEGER NOT NULL DEFAULT 0,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      bot_joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      bot_left_at TIMESTAMPTZ,
+      last_seen_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE guilds
+      ADD COLUMN IF NOT EXISTS member_count INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      ADD COLUMN IF NOT EXISTS bot_joined_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS bot_left_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
+
+    UPDATE guilds
+    SET bot_joined_at = COALESCE(bot_joined_at, created_at),
+        last_seen_at = COALESCE(last_seen_at, updated_at)
+    WHERE bot_joined_at IS NULL OR last_seen_at IS NULL;
+
+    CREATE INDEX IF NOT EXISTS idx_guilds_active
+      ON guilds(is_active);
 
     CREATE TABLE IF NOT EXISTS guild_settings (
       guild_id VARCHAR(20) PRIMARY KEY
