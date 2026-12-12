@@ -91,8 +91,12 @@ export async function initializeDatabase() {
       community_links JSONB NOT NULL DEFAULT '[]'::JSONB,
       featured_channel_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
       announcements_channel_id VARCHAR(20),
+      control_updated_at TIMESTAMPTZ,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE community_settings
+      ADD COLUMN IF NOT EXISTS control_updated_at TIMESTAMPTZ;
   `);
 
   console.log("[POSTGRESQL] Esquema inicial preparado.");
