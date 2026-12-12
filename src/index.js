@@ -54,11 +54,11 @@ client.once("ready", async (readyClient) => {
   );
 
   await syncGlobalStats();
-  await syncCommunityConfigurations();
+  await syncCommunityConfigurations(readyClient);
 
   if (communitySyncTimer) clearInterval(communitySyncTimer);
   communitySyncTimer = setInterval(() => {
-    void syncCommunityConfigurations();
+    void syncCommunityConfigurations(client);
   }, 60 * 1000);
   communitySyncTimer.unref?.();
 
