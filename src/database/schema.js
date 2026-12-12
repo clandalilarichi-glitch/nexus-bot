@@ -53,6 +53,27 @@ export async function initializeDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_module_settings_guild
       ON module_settings(guild_id);
+
+    CREATE TABLE IF NOT EXISTS community_settings (
+      guild_id VARCHAR(20) PRIMARY KEY
+        REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      welcome_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      welcome_channel_id VARCHAR(20),
+      welcome_message TEXT NOT NULL DEFAULT '¡Bienvenido/a {user} a {server}!',
+      goodbye_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      goodbye_channel_id VARCHAR(20),
+      goodbye_message TEXT NOT NULL DEFAULT '¡{username} ha salido de {server}.',
+      autorole_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      autorole_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
+      presentation_channel_id VARCHAR(20),
+      presentation_prompt TEXT NOT NULL DEFAULT '¡Preséntate a la comunidad!',
+      community_description TEXT NOT NULL DEFAULT '',
+      community_links JSONB NOT NULL DEFAULT '[]'::JSONB,
+      featured_channel_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
+      announcements_channel_id VARCHAR(20),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
 
   console.log("[POSTGRESQL] Esquema inicial preparado.");
