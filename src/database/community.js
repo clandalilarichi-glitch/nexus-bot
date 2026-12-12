@@ -1,0 +1,91 @@
+import { pool } from "./database.js";
+
+const JSON_FIELDS = new Set([
+  "autorole_role_ids",
+  "community_links",
+  "featured_channel_ids"
+]);
+
+const ALLOWED_FIELDS = new Set([
+  "enabled",
+  "welcome_enabled",
+  "welcome_channel_id",
+  "welcome_message",
+  "goodbye_enabled",
+  "goodbye_channel_id",
+  "goodbye_message",
+  "autorole_enabled",
+  "autorole_role_ids",
+  "presentation_channel_id",
+  "presentation_prompt",
+  "community_description",
+  "community_links",
+  "featured_channel_ids",
+  "announcements_channel_id"
+]);
+
+export async function ensureCommunitySettings(guildId) {
+  const result = await pool.query(
+    `
+      INSERT INTO community_settings (guild_id)
+      VALUES ($1)
+      ON CONFLICT (guild_id) DO UPDATE
+        SET guild_id = EXCLUDED.guild_id
+      RETURNING *
+    `,
+    [guildId]
+  );
+
+  return result.rows[0];
+}
+
+export async function getCommunitySettings(guildId) {
+  const result = await pool.query(
+    `
+      SELECT *
+      FROM community_settings
+      WHERE guild_id = $1
+    `,
+    [guildId]
+  );
+
+  return result.rows[0] ?? null;
+}
+
+export async function updateCommunitySettings(guildId, settings) {
+  const entries = Object.entries(settings).filter(([key]) =>
+    ALLOWED_FIELDS.has(key)
+  );
+
+  if (entries.length === 0) {
+    throw new Error("No hay ajustes válidos del módulo Comunidad.");
+  }
+
+  const values = [guildId];
+  const assignments = entries.map(([key, value], index) => {
+    if (JSON_FIELDS.has(key)) {
+      if (!Array.isArray(value)) {
+        throw new TypeError(`${key} debe ser una lista.`);
+      }
+      values.push(JSON.stringify(value));
+      return `${key} = $${index + 2}::JSONB`;
+    }
+
+    values.push(value);
+    return `${key} = $${index + 2}`;
+  });
+
+  assignments.push("updated_at = NOW()");
+
+  const result = await pool.query(
+    `
+      UPDATE community_settings
+      SET ${assignments.join(", ")}
+      WHERE guild_id = $1
+      RETURNING *
+    `,
+    values
+  );
+
+  return result.rows[0] ?? null;
+}
