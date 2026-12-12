@@ -11,6 +11,7 @@ import {
 } from "./database/guilds.js";
 import { publishGlobalStats } from "./services/control-stats.js";
 import { handleCommunityRoleInteraction } from "./services/community-role-interactions.js";
+import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import {
   handleCommunityMemberAdd,
   handleCommunityMemberRemove
@@ -22,6 +23,7 @@ const client = new Client({
 
 const STATS_SYNC_INTERVAL = 5 * 60 * 1000;
 let statsSyncTimer = null;
+let communitySyncTimer = null;
 let isShuttingDown = false;
 
 async function syncGlobalStats() {
@@ -52,8 +54,16 @@ client.once("ready", async (readyClient) => {
   );
 
   await syncGlobalStats();
+  await syncCommunityConfigurations();
+
+  if (communitySyncTimer) clearInterval(communitySyncTimer);
+  communitySyncTimer = setInterval(() => {
+    void syncCommunityConfigurations();
+  }, 60 * 1000);
+  communitySyncTimer.unref?.();
 
   if (statsSyncTimer) clearInterval(statsSyncTimer);
+  if (communitySyncTimer) clearInterval(communitySyncTimer);
   statsSyncTimer = setInterval(() => {
     void syncGlobalStats();
   }, STATS_SYNC_INTERVAL);
