@@ -53,3 +53,56 @@ export async function disableCommunityRolePanel(messageId) {
     [messageId]
   );
 }
+
+
+export async function applyCommunityRolePanelConfig(guildId, panel, updatedAt) {
+  if (!panel || typeof panel !== "object" || panel.enabled !== true) return null;
+  const timestamp = new Date(updatedAt);
+  if (Number.isNaN(timestamp.getTime())) {
+    throw new TypeError("La fecha del panel de roles no es válida.");
+  }
+  const result = await pool.query(
+    `INSERT INTO community_role_panel_configs
+       (guild_id, channel_id, title, panel_type, selection_mode, role_options, control_updated_at, enabled)
+     VALUES ($1, $2, $3, $4, $5, $6::JSONB, $7, TRUE)
+     ON CONFLICT (guild_id) DO UPDATE SET
+       channel_id = EXCLUDED.channel_id,
+       title = EXCLUDED.title,
+       panel_type = EXCLUDED.panel_type,
+       selection_mode = EXCLUDED.selection_mode,
+       role_options = EXCLUDED.role_options,
+       control_updated_at = EXCLUDED.control_updated_at,
+       enabled = TRUE,
+       updated_at = NOW()
+     WHERE community_role_panel_configs.control_updated_at < EXCLUDED.control_updated_at
+     RETURNING *`,
+    [
+      guildId,
+      panel.channel_id,
+      panel.title,
+      panel.type,
+      panel.selection_mode,
+      JSON.stringify(panel.role_options),
+      timestamp.toISOString()
+    ]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function getCommunityRolePanelConfig(guildId) {
+  const result = await pool.query(
+    `SELECT * FROM community_role_panel_configs
+      WHERE guild_id = $1 AND enabled = TRUE`,
+    [guildId]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function setCommunityRolePanelMessage(guildId, messageId) {
+  await pool.query(
+    `UPDATE community_role_panel_configs
+       SET message_id = $2, updated_at = NOW()
+       WHERE guild_id = $1`,
+    [guildId, messageId]
+  );
+}
