@@ -21,7 +21,8 @@ const ALLOWED_FIELDS = new Set([
   "community_description",
   "community_links",
   "featured_channel_ids",
-  "announcements_channel_id"
+  "announcements_channel_id",
+  "control_updated_at"
 ]);
 
 export async function ensureCommunitySettings(guildId) {
@@ -88,4 +89,27 @@ export async function updateCommunitySettings(guildId, settings) {
   );
 
   return result.rows[0] ?? null;
+}
+
+export async function applyCommunityControlConfig(guildId, config, updatedAt) {
+  const timestamp = new Date(updatedAt);
+  if (Number.isNaN(timestamp.getTime())) {
+    throw new TypeError("La fecha de configuración de Comunidad no es válida.");
+  }
+
+  const settings = {
+    enabled: Boolean(config.welcome_enabled || config.goodbye_enabled || config.autorole_enabled),
+    welcome_enabled: Boolean(config.welcome_enabled),
+    welcome_channel_id: config.welcome_channel_id || null,
+    welcome_message: typeof config.welcome_message === "string" ? config.welcome_message : "¡Bienvenido/a {user} a {server}!",
+    goodbye_enabled: Boolean(config.goodbye_enabled),
+    goodbye_channel_id: config.goodbye_channel_id || null,
+    goodbye_message: typeof config.goodbye_message === "string" ? config.goodbye_message : "¡{username} ha salido de {server}.",
+    autorole_enabled: Boolean(config.autorole_enabled),
+    autorole_role_ids: Array.isArray(config.autorole_role_ids) ? config.autorole_role_ids : [],
+    control_updated_at: timestamp.toISOString()
+  };
+
+  const result = await updateCommunitySettings(guildId, settings);
+  return result;
 }
