@@ -89,10 +89,12 @@ export async function publishCommunityRolePanel(client, guildId) {
   };
 
   let message = null;
-  if (panel.message_id && panel.channel_id === channel.id) {
+  const previousMessageId = panel.message_id;
+  const previousChannelId = panel.published_channel_id;
+  if (previousMessageId && previousChannelId === channel.id) {
     try {
-      const previousChannel = await guild.channels.fetch(panel.channel_id);
-      const previousMessage = await previousChannel.messages.fetch(panel.message_id);
+      const previousChannel = await guild.channels.fetch(previousChannelId);
+      const previousMessage = await previousChannel.messages.fetch(previousMessageId);
       message = await previousMessage.edit(payload);
     } catch (error) {
       if (error?.code !== 10008 && error?.code !== 10003) throw error;
@@ -101,6 +103,10 @@ export async function publishCommunityRolePanel(client, guildId) {
 
   if (!message) {
     message = await channel.send(payload);
+    if (previousMessageId) {
+      const { disableCommunityRolePanel } = await import("../database/community-role-panels.js");
+      await disableCommunityRolePanel(previousMessageId);
+    }
   }
 
   await saveCommunityRolePanel({
@@ -111,7 +117,7 @@ export async function publishCommunityRolePanel(client, guildId) {
     roleOptions: options,
     maxValues: panel.selection_mode === "multiple" ? options.length : 1
   });
-  await setCommunityRolePanelMessage(guildId, message.id, hash);
+  await setCommunityRolePanelMessage(guildId, channel.id, message.id, hash);
 
   console.log("[COMUNIDAD] Panel de roles publicado/actualizado en " + guildId + ".");
   return { success: true, messageId: message.id };
