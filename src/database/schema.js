@@ -85,6 +85,7 @@ export async function initializeDatabase() {
       role_options JSONB NOT NULL DEFAULT '[]'::JSONB,
       control_updated_at TIMESTAMPTZ NOT NULL,
       message_id VARCHAR(20),
+      published_hash VARCHAR(64),
       enabled BOOLEAN NOT NULL DEFAULT TRUE,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
