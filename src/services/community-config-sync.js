@@ -54,14 +54,12 @@ export async function syncCommunityConfigurations(client) {
       if (result) applied += 1;
       else skipped += 1;
 
-      if (entry.config.role_panel?.enabled === true) {
-        const panelConfig = await applyCommunityRolePanelConfig(entry.guildId, entry.config.role_panel, entry.updatedAt);
-        if (panelConfig || client) {
-          try {
-            await publishCommunityRolePanel(client, entry.guildId);
-          } catch (error) {
-            console.error("[COMUNIDAD] No se pudo publicar el panel de roles en " + entry.guildId + ":", error);
-          }
+      if (result && client && entry.config.role_panel?.enabled === true) {
+        await applyCommunityRolePanelConfig(entry.guildId, entry.config.role_panel, entry.updatedAt);
+        try {
+          await publishCommunityRolePanel(client, entry.guildId);
+        } catch (error) {
+          console.error("[COMUNIDAD] No se pudo publicar el panel de roles en " + entry.guildId + ":", error);
         }
       }
     }
