@@ -1,0 +1,122 @@
+import { getCommunityRolePanel } from "../database/community-role-panels.js";
+
+function isManageableRole(member, role) {
+  return Boolean(role && role.editable && !role.managed && role.id !== member.guild.id);
+}
+
+async function replyEphemeral(interaction, content) {
+  if (interaction.deferred || interaction.replied) {
+    await interaction.followUp({ content, ephemeral: true });
+  } else {
+    await interaction.reply({ content, ephemeral: true });
+  }
+}
+
+async function toggleRole(interaction, roleId) {
+  const role = await interaction.guild.roles.fetch(roleId);
+  if (!isManageableRole(interaction.member, role)) {
+    await replyEphemeral(interaction, "Ese rol no existe o NEXUS BOT no tiene permiso para gestionarlo.");
+    return;
+  }
+
+  const member = await interaction.guild.members.fetch(interaction.user.id);
+  if (member.roles.cache.has(role.id)) {
+    await member.roles.remove(role, "Rol autogestionado mediante Comunidad");
+    await replyEphemeral(interaction, "Se ha retirado el rol **" + role.name + "**.");
+  } else {
+    await member.roles.add(role, "Rol autogestionado mediante Comunidad");
+    await replyEphemeral(interaction, "Se te ha asignado el rol **" + role.name + "**.");
+  }
+}
+
+export async function handleCommunityRoleInteraction(interaction) {
+  const isButton = interaction.isButton();
+  const isSelect = interaction.isStringSelectMenu();
+  if (!isButton && !isSelect) return false;
+
+  const customId = interaction.customId || "";
+  const buttonPrefix = "nexus:community:role:";
+  const selectId = "nexus:community:roles:select";
+
+  if (!customId.startsWith(buttonPrefix) && customId !== selectId) {
+    return false;
+  }
+
+  try {
+    const panel = await getCommunityRolePanel(interaction.message.id);
+    if (!panel || panel.guild_id !== interaction.guildId) {
+      await replyEphemeral(interaction, "Este panel de roles ya no está disponible.");
+      return true;
+    }
+
+    const configuredRoles = Array.isArray(panel.role_options)
+      ? panel.role_options
+      : [];
+
+    if (isButton) {
+      const roleId = customId.slice(buttonPrefix.length);
+      if (!configuredRoles.some((option) => option.roleId === roleId)) {
+        await replyEphemeral(interaction, "Este rol no pertenece a la configuración del panel.");
+        return true;
+      }
+
+      await toggleRole(interaction, roleId);
+      return true;
+    }
+
+    const selected = interaction.values || [];
+    const allowedIds = new Set(configuredRoles.map((option) => option.roleId));
+    if (
+      selected.length === 0 ||
+      selected.length > Number(panel.max_values) ||
+      selected.some((roleId) => !allowedIds.has(roleId))
+    ) {
+      await replyEphemeral(interaction, "La selección no es válida para este panel.");
+      return true;
+    }
+
+    const member = await interaction.guild.members.fetch(interaction.user.id);
+    const roles = await Promise.all(selected.map((id) => interaction.guild.roles.fetch(id)));
+    if (roles.some((role) => !isManageableRole(member, role))) {
+      await replyEphemeral(interaction, "Uno de los roles ya no existe o no se puede gestionar.");
+      return true;
+    }
+
+    if (panel.selection_mode === "single") {
+      const selectedRole = roles[0];
+      const currentRoleIds = configuredRoles
+        .map((option) => option.roleId)
+        .filter((id) => member.roles.cache.has(id));
+
+      if (currentRoleIds.includes(selectedRole.id)) {
+        await member.roles.remove(selectedRole, "Selección de rol de Comunidad");
+        await replyEphemeral(interaction, "Se ha retirado el rol **" + selectedRole.name + "**.");
+      } else {
+        const removeRoles = roles.filter((role) => member.roles.cache.has(role.id));
+        const otherCurrentRoles = currentRoleIds.filter((id) => id !== selectedRole.id);
+        const toRemove = await Promise.all(otherCurrentRoles.map((id) => interaction.guild.roles.fetch(id)));
+        if (toRemove.some((role) => !isManageableRole(member, role))) {
+          await replyEphemeral(interaction, "No se pudo actualizar tu selección de roles.");
+          return true;
+        }
+        if (toRemove.length) {
+          await member.roles.remove(toRemove, "Selección única de roles de Comunidad");
+        }
+        await member.roles.add(selectedRole, "Selección única de roles de Comunidad");
+        await replyEphemeral(interaction, "Se ha actualizado tu rol a **" + selectedRole.name + "**.");
+      }
+      return true;
+    }
+
+    const additions = roles.filter((role) => !member.roles.cache.has(role.id));
+    if (additions.length) {
+      await member.roles.add(additions, "Selección múltiple de roles de Comunidad");
+    }
+    await replyEphemeral(interaction, "Se han actualizado tus roles.");
+    return true;
+  } catch (error) {
+    console.error("[COMUNIDAD] Error procesando un panel de roles:", error);
+    await replyEphemeral(interaction, "No se pudieron actualizar tus roles. Comprueba los permisos del bot.");
+    return true;
+  }
+}
