@@ -45,6 +45,24 @@ export async function registerGuild(guild) {
       [guild.id]
     );
 
+    await db.query(
+      `
+        INSERT INTO module_settings (guild_id, module_key, enabled)
+        VALUES ($1, 'community', FALSE)
+        ON CONFLICT (guild_id, module_key) DO NOTHING
+      `,
+      [guild.id]
+    );
+
+    await db.query(
+      `
+        INSERT INTO community_settings (guild_id)
+        VALUES ($1)
+        ON CONFLICT (guild_id) DO NOTHING
+      `,
+      [guild.id]
+    );
+
     await db.query("COMMIT");
 
     console.log(
