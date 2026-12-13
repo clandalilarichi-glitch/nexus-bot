@@ -105,7 +105,7 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
   }
 
   const settings = {
-    enabled: Boolean(config.welcome_enabled || config.goodbye_enabled || config.autorole_enabled || config.presentation_enabled),
+    enabled: Boolean(config.welcome_enabled || config.goodbye_enabled || config.autorole_enabled || config.presentation_enabled || config.announcements_enabled),
     welcome_enabled: Boolean(config.welcome_enabled),
     welcome_channel_id: config.welcome_channel_id || null,
     welcome_message: typeof config.welcome_message === "string" ? config.welcome_message : "¡Bienvenido/a {user} a {server}!",
