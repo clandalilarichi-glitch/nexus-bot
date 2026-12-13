@@ -26,6 +26,9 @@ const ALLOWED_FIELDS = new Set([
   "community_links",
   "featured_channel_ids",
   "announcements_channel_id",
+  "announcements_enabled",
+  "announcement_message",
+  "announcement_publish_requested_at",
   "control_updated_at"
 ]);
 
@@ -121,6 +124,9 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
     community_links: Array.isArray(config.community_links) ? config.community_links : [],
     featured_channel_ids: Array.isArray(config.featured_channel_ids) ? config.featured_channel_ids : [],
     announcements_channel_id: config.announcements_channel_id || null,
+    announcements_enabled: Boolean(config.announcements_enabled),
+    announcement_message: typeof config.announcement_message === "string" ? config.announcement_message : "",
+    announcement_publish_requested_at: config.announcement_publish_requested_at ? new Date(config.announcement_publish_requested_at).toISOString() : null,
     control_updated_at: timestamp.toISOString()
   };
 
