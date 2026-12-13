@@ -33,6 +33,10 @@ const ALLOWED_FIELDS = new Set([
   "rules_channel_id",
   "rules_content",
   "rules_publish_requested_at",
+  "guide_enabled",
+  "guide_channel_id",
+  "guide_content",
+  "guide_publish_requested_at",
   "control_updated_at"
 ]);
 
@@ -109,7 +113,7 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
   }
 
   const settings = {
-    enabled: Boolean(config.welcome_enabled || config.goodbye_enabled || config.autorole_enabled || config.presentation_enabled || config.announcements_enabled || config.rules_enabled),
+    enabled: Boolean(config.welcome_enabled || config.goodbye_enabled || config.autorole_enabled || config.presentation_enabled || config.announcements_enabled || config.rules_enabled || config.guide_enabled),
     welcome_enabled: Boolean(config.welcome_enabled),
     welcome_channel_id: config.welcome_channel_id || null,
     welcome_message: typeof config.welcome_message === "string" ? config.welcome_message : "¡Bienvenido/a {user} a {server}!",
@@ -135,6 +139,10 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
     rules_channel_id: config.rules_channel_id || null,
     rules_content: typeof config.rules_content === "string" ? config.rules_content : "",
     rules_publish_requested_at: config.rules_publish_requested_at ? new Date(config.rules_publish_requested_at).toISOString() : null,
+    guide_enabled: Boolean(config.guide_enabled),
+    guide_channel_id: config.guide_channel_id || null,
+    guide_content: typeof config.guide_content === "string" ? config.guide_content : "",
+    guide_publish_requested_at: config.guide_publish_requested_at ? new Date(config.guide_publish_requested_at).toISOString() : null,
     control_updated_at: timestamp.toISOString()
   };
 
