@@ -47,7 +47,8 @@ function panelHash(panel) {
     title: panel.title,
     panel_type: panel.panel_type,
     selection_mode: panel.selection_mode,
-    role_options: panel.role_options
+    role_options: panel.role_options,
+    image_url: panel.image_url || null
   })).digest("hex");
 }
 
@@ -106,6 +107,7 @@ export async function publishCommunityRolePanel(client, guildId) {
 
   const payload = {
     content: "**" + panel.title + "**",
+    embeds: panel.image_url ? [{ image: { url: panel.image_url } }] : [],
     components: buildComponents(panel),
     allowedMentions: { parse: [] }
   };
