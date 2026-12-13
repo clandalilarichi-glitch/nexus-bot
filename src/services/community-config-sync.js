@@ -1,7 +1,7 @@
 import { env } from "../config/env.js";
 import { applyCommunityControlConfig } from "../database/community.js";
 import { applyCommunityRolePanelConfig } from "../database/community-role-panels.js";
-import { publishCommunityRolePanel } from "./community-role-panel-publisher.js";
+import { deactivateCommunityRolePanel, publishCommunityRolePanel } from "./community-role-panel-publisher.js";
 
 let syncInProgress = false;
 
@@ -54,12 +54,16 @@ export async function syncCommunityConfigurations(client) {
       if (result) applied += 1;
       else skipped += 1;
 
-      if (result && client && entry.config.role_panel?.enabled === true) {
-        await applyCommunityRolePanelConfig(entry.guildId, entry.config.role_panel, entry.updatedAt);
+      if (result && client && entry.config.role_panel) {
         try {
-          await publishCommunityRolePanel(client, entry.guildId);
+          if (entry.config.role_panel.enabled === true) {
+            await applyCommunityRolePanelConfig(entry.guildId, entry.config.role_panel, entry.updatedAt);
+            await publishCommunityRolePanel(client, entry.guildId);
+          } else if (entry.config.role_panel.enabled === false) {
+            await deactivateCommunityRolePanel(client, entry.guildId, entry.updatedAt);
+          }
         } catch (error) {
-          console.error("[COMUNIDAD] No se pudo publicar el panel de roles en " + entry.guildId + ":", error);
+          console.error("[COMUNIDAD] No se pudo actualizar el panel de roles en " + entry.guildId + ":", error);
         }
       }
     }
