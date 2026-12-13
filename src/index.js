@@ -13,6 +13,7 @@ import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
 import { handleCommunityRoleInteraction } from "./services/community-role-interactions.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
+import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import {
   handleCommunityMemberAdd,
   handleCommunityMemberRemove,
@@ -28,6 +29,7 @@ const PREMIUM_SYNC_INTERVAL = 5 * 60 * 1000;
 let statsSyncTimer = null;
 let premiumSyncTimer = null;
 let communitySyncTimer = null;
+let communityChannelsSyncTimer = null;
 let isShuttingDown = false;
 
 async function syncGlobalStats() {
@@ -60,12 +62,20 @@ client.once("ready", async (readyClient) => {
   await syncGlobalStats();
   await syncPremiumEntitlements();
   await syncCommunityConfigurations(readyClient);
+  await syncCommunityChannels(readyClient);
 
   if (communitySyncTimer) clearInterval(communitySyncTimer);
+  if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
   communitySyncTimer = setInterval(() => {
     void syncCommunityConfigurations(client);
   }, 60 * 1000);
   communitySyncTimer.unref?.();
+
+  if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
+  communityChannelsSyncTimer = setInterval(() => {
+    void syncCommunityChannels(client);
+  }, 60 * 1000);
+  communityChannelsSyncTimer.unref?.();
 
   if (premiumSyncTimer) clearInterval(premiumSyncTimer);
   premiumSyncTimer = setInterval(() => {
