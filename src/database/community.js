@@ -117,6 +117,10 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
     presentation_channel_id: config.presentation_channel_id || null,
     presentation_prompt: typeof config.presentation_prompt === "string" ? config.presentation_prompt : "¡Demos la bienvenida a {username}! Cuando quieras, cuéntanos algo sobre ti.",
     presentation_questions: typeof config.presentation_questions === "string" ? config.presentation_questions : "",
+    community_description: typeof config.community_description === "string" ? config.community_description : "",
+    community_links: Array.isArray(config.community_links) ? config.community_links : [],
+    featured_channel_ids: Array.isArray(config.featured_channel_ids) ? config.featured_channel_ids : [],
+    announcements_channel_id: config.announcements_channel_id || null,
     control_updated_at: timestamp.toISOString()
   };
 
