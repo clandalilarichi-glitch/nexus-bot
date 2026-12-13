@@ -7,7 +7,8 @@ import {
 import { initializeDatabase } from "./database/schema.js";
 import {
   markGuildAsLeft,
-  registerGuild
+  registerGuild,
+  updateGuildMemberCount
 } from "./database/guilds.js";
 import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
@@ -96,6 +97,14 @@ client.on("interactionCreate", (interaction) => {
 
 client.on("guildMemberAdd", (member) => {
   void handleCommunityMemberAdd(member);
+  void (async () => {
+    try {
+      await updateGuildMemberCount(member.guild);
+      await syncGlobalStats();
+    } catch (error) {
+      console.error("[GUILD] No se pudo actualizar el recuento de miembros:", error);
+    }
+  })();
 });
 
 client.on("guildMemberUpdate", (oldMember, newMember) => {
@@ -113,6 +122,14 @@ client.on("guildMemberUpdate", (oldMember, newMember) => {
 
 client.on("guildMemberRemove", (member) => {
   void handleCommunityMemberRemove(member);
+  void (async () => {
+    try {
+      await updateGuildMemberCount(member.guild);
+      await syncGlobalStats();
+    } catch (error) {
+      console.error("[GUILD] No se pudo actualizar el recuento de miembros:", error);
+    }
+  })();
 });
 
 client.on("guildCreate", async (guild) => {
