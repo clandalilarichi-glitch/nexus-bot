@@ -8,7 +8,8 @@ import { createHash } from "node:crypto";
 import {
   getCommunityRolePanelConfig,
   saveCommunityRolePanel,
-  setCommunityRolePanelMessage
+  setCommunityRolePanelMessage,
+  disableCommunityRolePanelConfig
 } from "../database/community-role-panels.js";
 
 function buildComponents(panel) {
@@ -48,6 +49,27 @@ function panelHash(panel) {
     selection_mode: panel.selection_mode,
     role_options: panel.role_options
   })).digest("hex");
+}
+
+export async function deactivateCommunityRolePanel(client, guildId, updatedAt) {
+  const panel = await disableCommunityRolePanelConfig(guildId, updatedAt);
+  if (!panel) return { skipped: true, reason: "already_disabled_or_unchanged" };
+  if (panel.message_id && panel.published_channel_id) {
+    try {
+      const guild = client.guilds.cache.get(guildId);
+      const channel = guild && await guild.channels.fetch(panel.published_channel_id);
+      if (channel?.messages?.fetch) {
+        const message = await channel.messages.fetch(panel.message_id);
+        await message.edit({ components: [] });
+      }
+    } catch (error) {
+      if (![10008, 10003, 10004].includes(error?.code)) {
+        console.error("[COMUNIDAD] No se pudieron retirar los controles del panel:", error);
+      }
+    }
+  }
+  console.log("[COMUNIDAD] Panel de roles desactivado en " + guildId + ".");
+  return { success: true };
 }
 
 export async function publishCommunityRolePanel(client, guildId) {
