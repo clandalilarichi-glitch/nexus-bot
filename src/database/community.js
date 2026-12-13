@@ -21,6 +21,7 @@ const ALLOWED_FIELDS = new Set([
   "presentation_enabled",
   "presentation_channel_id",
   "presentation_prompt",
+  "presentation_questions",
   "community_description",
   "community_links",
   "featured_channel_ids",
@@ -115,6 +116,7 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
     presentation_enabled: Boolean(config.presentation_enabled),
     presentation_channel_id: config.presentation_channel_id || null,
     presentation_prompt: typeof config.presentation_prompt === "string" ? config.presentation_prompt : "¡Demos la bienvenida a {username}! Cuando quieras, cuéntanos algo sobre ti.",
+    presentation_questions: typeof config.presentation_questions === "string" ? config.presentation_questions : "",
     control_updated_at: timestamp.toISOString()
   };
 
