@@ -5,6 +5,7 @@ import { deactivateCommunityRolePanel, publishCommunityRolePanel } from "./commu
 import { publishPendingCommunityAnnouncements } from "./community-announcements.js";
 import { publishPendingCommunityRules } from "./community-rules.js";
 import { publishPendingCommunityGuide } from "./community-guide.js";
+import { publishScheduledCommunityQuestion } from "./community-daily-questions.js";
 
 let syncInProgress = false;
 
@@ -75,6 +76,7 @@ export async function syncCommunityConfigurations(client) {
       await publishPendingCommunityAnnouncements(client);
       await publishPendingCommunityRules(client);
       await publishPendingCommunityGuide(client);
+      await publishScheduledCommunityQuestion(client);
     }
 
     if (applied > 0) {
