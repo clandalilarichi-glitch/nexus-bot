@@ -18,6 +18,7 @@ const ALLOWED_FIELDS = new Set([
   "goodbye_image_url",
   "autorole_enabled",
   "autorole_role_ids",
+  "presentation_enabled",
   "presentation_channel_id",
   "presentation_prompt",
   "community_description",
@@ -100,7 +101,7 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
   }
 
   const settings = {
-    enabled: Boolean(config.welcome_enabled || config.goodbye_enabled || config.autorole_enabled),
+    enabled: Boolean(config.welcome_enabled || config.goodbye_enabled || config.autorole_enabled || config.presentation_enabled),
     welcome_enabled: Boolean(config.welcome_enabled),
     welcome_channel_id: config.welcome_channel_id || null,
     welcome_message: typeof config.welcome_message === "string" ? config.welcome_message : "¡Bienvenido/a {user} a {server}!",
@@ -111,6 +112,9 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
     goodbye_image_url: typeof config.goodbye_image_url === "string" ? config.goodbye_image_url : null,
     autorole_enabled: Boolean(config.autorole_enabled),
     autorole_role_ids: Array.isArray(config.autorole_role_ids) ? config.autorole_role_ids : [],
+    presentation_enabled: Boolean(config.presentation_enabled),
+    presentation_channel_id: config.presentation_channel_id || null,
+    presentation_prompt: typeof config.presentation_prompt === "string" ? config.presentation_prompt : "¡Demos la bienvenida a {username}! Cuando quieras, cuéntanos algo sobre ti.",
     control_updated_at: timestamp.toISOString()
   };
 
