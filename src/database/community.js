@@ -29,6 +29,10 @@ const ALLOWED_FIELDS = new Set([
   "announcements_enabled",
   "announcement_message",
   "announcement_publish_requested_at",
+  "rules_enabled",
+  "rules_channel_id",
+  "rules_content",
+  "rules_publish_requested_at",
   "control_updated_at"
 ]);
 
@@ -105,7 +109,7 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
   }
 
   const settings = {
-    enabled: Boolean(config.welcome_enabled || config.goodbye_enabled || config.autorole_enabled || config.presentation_enabled || config.announcements_enabled),
+    enabled: Boolean(config.welcome_enabled || config.goodbye_enabled || config.autorole_enabled || config.presentation_enabled || config.announcements_enabled || config.rules_enabled),
     welcome_enabled: Boolean(config.welcome_enabled),
     welcome_channel_id: config.welcome_channel_id || null,
     welcome_message: typeof config.welcome_message === "string" ? config.welcome_message : "¡Bienvenido/a {user} a {server}!",
@@ -127,6 +131,10 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
     announcements_enabled: Boolean(config.announcements_enabled),
     announcement_message: typeof config.announcement_message === "string" ? config.announcement_message : "",
     announcement_publish_requested_at: config.announcement_publish_requested_at ? new Date(config.announcement_publish_requested_at).toISOString() : null,
+    rules_enabled: Boolean(config.rules_enabled),
+    rules_channel_id: config.rules_channel_id || null,
+    rules_content: typeof config.rules_content === "string" ? config.rules_content : "",
+    rules_publish_requested_at: config.rules_publish_requested_at ? new Date(config.rules_publish_requested_at).toISOString() : null,
     control_updated_at: timestamp.toISOString()
   };
 
