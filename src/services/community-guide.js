@@ -9,7 +9,7 @@ export async function publishPendingCommunityGuide(client) {
 
   try {
     const result = await pool.query(`
-      SELECT guild_id, guide_channel_id, guide_content, guide_publish_requested_at
+      SELECT guild_id, guide_channel_id, guide_content, guide_image_url, guide_publish_requested_at
       FROM community_settings
       WHERE guide_enabled = TRUE
         AND guide_channel_id IS NOT NULL
@@ -33,6 +33,7 @@ export async function publishPendingCommunityGuide(client) {
 
         await channel.send({
           content: guide.guide_content,
+          embeds: guide.guide_image_url ? [{ image: { url: guide.guide_image_url } }] : [],
           allowedMentions: { parse: [] }
         });
 
