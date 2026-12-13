@@ -106,6 +106,27 @@ export async function registerGuild(guild) {
   }
 }
 
+export async function updateGuildMemberCount(guild) {
+  const memberCount = Number(guild.memberCount);
+
+  if (!Number.isSafeInteger(memberCount) || memberCount < 0) {
+    throw new Error(`Recuento de miembros no válido para el servidor ${guild.id}.`);
+  }
+
+  await pool.query(
+    `
+      UPDATE guilds
+      SET member_count = $2,
+          last_seen_at = NOW(),
+          updated_at = NOW()
+      WHERE id = $1 AND is_active = TRUE
+    `,
+    [guild.id, memberCount]
+  );
+
+  return memberCount;
+}
+
 export async function markGuildAsLeft(guildId) {
   await pool.query(
     `
