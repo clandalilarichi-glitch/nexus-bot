@@ -140,6 +140,11 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS announcement_message TEXT NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS announcement_publish_requested_at TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS announcement_published_at TIMESTAMPTZ;
+      ADD COLUMN IF NOT EXISTS rules_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS rules_channel_id VARCHAR(20),
+      ADD COLUMN IF NOT EXISTS rules_content TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS rules_publish_requested_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS rules_published_at TIMESTAMPTZ;
 
     CREATE TABLE IF NOT EXISTS community_presentations (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
