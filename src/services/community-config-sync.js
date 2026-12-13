@@ -2,6 +2,7 @@ import { env } from "../config/env.js";
 import { applyCommunityControlConfig } from "../database/community.js";
 import { applyCommunityRolePanelConfig } from "../database/community-role-panels.js";
 import { deactivateCommunityRolePanel, publishCommunityRolePanel } from "./community-role-panel-publisher.js";
+import { publishPendingCommunityAnnouncements } from "./community-announcements.js";
 
 let syncInProgress = false;
 
@@ -66,6 +67,10 @@ export async function syncCommunityConfigurations(client) {
           console.error("[COMUNIDAD] No se pudo actualizar el panel de roles en " + entry.guildId + ":", error);
         }
       }
+    }
+
+    if (client) {
+      await publishPendingCommunityAnnouncements(client);
     }
 
     if (applied > 0) {
