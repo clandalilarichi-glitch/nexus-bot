@@ -149,7 +149,13 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS guide_channel_id VARCHAR(20),
       ADD COLUMN IF NOT EXISTS guide_content TEXT NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS guide_publish_requested_at TIMESTAMPTZ,
-      ADD COLUMN IF NOT EXISTS guide_published_at TIMESTAMPTZ;
+      ADD COLUMN IF NOT EXISTS guide_published_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS daily_questions_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS daily_questions_channel_id VARCHAR(20),
+      ADD COLUMN IF NOT EXISTS daily_questions_frequency VARCHAR(10) NOT NULL DEFAULT 'daily',
+      ADD COLUMN IF NOT EXISTS daily_questions_time VARCHAR(5) NOT NULL DEFAULT '18:00',
+      ADD COLUMN IF NOT EXISTS daily_questions_custom TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS daily_questions_last_sent_date DATE;
 
     CREATE TABLE IF NOT EXISTS community_presentations (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
