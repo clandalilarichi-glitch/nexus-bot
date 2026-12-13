@@ -3,6 +3,7 @@ import { applyCommunityControlConfig } from "../database/community.js";
 import { applyCommunityRolePanelConfig } from "../database/community-role-panels.js";
 import { deactivateCommunityRolePanel, publishCommunityRolePanel } from "./community-role-panel-publisher.js";
 import { publishPendingCommunityAnnouncements } from "./community-announcements.js";
+import { publishPendingCommunityRules } from "./community-rules.js";
 
 let syncInProgress = false;
 
@@ -71,6 +72,7 @@ export async function syncCommunityConfigurations(client) {
 
     if (client) {
       await publishPendingCommunityAnnouncements(client);
+      await publishPendingCommunityRules(client);
     }
 
     if (applied > 0) {
