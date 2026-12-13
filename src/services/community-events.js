@@ -113,11 +113,22 @@ export async function handleCommunityMemberRemove(member) {
 
 
 function hasCompletedOnboarding(member) {
-  const guildUsesOnboarding = member.guild.features?.includes("COMMUNITY");
+  // Membership Screening is separate from Community Onboarding.
   if (member.pending) return false;
-  if (!guildUsesOnboarding) return true;
+
+  // Discord member flags:
+  // COMPLETED_ONBOARDING = 1 << 1
+  // STARTED_ONBOARDING   = 1 << 3
   const flags = BigInt(member.flags?.bitfield ?? 0);
-  return (flags & 2n) === 2n;
+  const completedOnboarding = (flags & 2n) === 2n;
+  const startedOnboarding = (flags & 8n) === 8n;
+
+  if (completedOnboarding) return true;
+  if (startedOnboarding) return false;
+
+  // If neither onboarding flag is present, the member is not in an
+  // onboarding flow, so do not block the configured introduction.
+  return true;
 }
 
 export async function handleCommunityPresentation(member) {
