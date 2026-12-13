@@ -135,7 +135,11 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS community_description TEXT NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS community_links JSONB NOT NULL DEFAULT '[]'::JSONB,
       ADD COLUMN IF NOT EXISTS featured_channel_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
-      ADD COLUMN IF NOT EXISTS announcements_channel_id VARCHAR(20);
+      ADD COLUMN IF NOT EXISTS announcements_channel_id VARCHAR(20),
+      ADD COLUMN IF NOT EXISTS announcements_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS announcement_message TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS announcement_publish_requested_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS announcement_published_at TIMESTAMPTZ;
 
     CREATE TABLE IF NOT EXISTS community_presentations (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
