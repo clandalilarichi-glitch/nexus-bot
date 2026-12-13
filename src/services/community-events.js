@@ -1,4 +1,4 @@
-import { EmbedBuilder } from "discord.js";
+import { EmbedBuilder, PermissionsBitField } from "discord.js";
 import { pool } from "../database/database.js";
 import {
   ensureCommunitySettings,
@@ -152,6 +152,22 @@ export async function handleCommunityPresentation(member) {
     if (!channel?.isTextBased() || !channel.send) {
       throw new Error("El canal de presentaciones no existe o no admite mensajes.");
     }
+
+    const botMember = member.guild.members.me ?? await member.guild.members.fetchMe();
+    const requiredPermissions = [
+      PermissionsBitField.Flags.ViewChannel,
+      channel.isThread?.()
+        ? PermissionsBitField.Flags.SendMessagesInThreads
+        : PermissionsBitField.Flags.SendMessages
+    ];
+    const channelPermissions = channel.permissionsFor(botMember);
+    if (!channelPermissions?.has(requiredPermissions)) {
+      throw new Error(
+        "NEXUS BOT necesita permisos para ver el canal y enviar mensajes" +
+        (channel.isThread?.() ? " en hilos." : ".")
+      );
+    }
+
     const formatIntroduction = (value) => String(value || "")
       .replaceAll("{username}", member.user.username)
       .replaceAll("{server}", member.guild.name)
