@@ -120,8 +120,9 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
     control_updated_at: timestamp.toISOString()
   };
 
-  const current = await getCommunitySettings(guildId);
-  if (!current) return null;
+  // Crea la fila antes de aplicar la configuración remota. Así los servidores
+  // recién registrados reciben sus ajustes sin esperar a que entre un miembro.
+  const current = await ensureCommunitySettings(guildId);
   if (current.control_updated_at && new Date(current.control_updated_at).getTime() >= timestamp.getTime()) {
     return current;
   }
