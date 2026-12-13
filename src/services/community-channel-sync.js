@@ -1,0 +1,68 @@
+import { env } from "../config/env.js";
+
+function getCommunityChannelsUrl() {
+  if (!env.controlStatsUrl || !env.botStatsSecret) return null;
+  try {
+    const url = new URL(env.controlStatsUrl);
+    if (!url.pathname.endsWith("/api/internal/bot-stats")) return null;
+    url.pathname = url.pathname.replace(/\/api\/internal\/bot-stats$/, "/api/internal/community-channels");
+    url.search = "";
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+let syncInProgress = false;
+
+export async function syncCommunityChannels(client) {
+  const url = getCommunityChannelsUrl();
+  if (!url || !client) return { skipped: true };
+  if (syncInProgress) return { skipped: true, reason: "sync_in_progress" };
+
+  syncInProgress = true;
+  try {
+    const guilds = [];
+    for (const guild of client.guilds.cache.values()) {
+      try {
+        const channels = await guild.channels.fetch();
+        guilds.push({
+          guildId: guild.id,
+          channels: [...channels.values()]
+            .filter((channel) => channel && [0, 5].includes(channel.type))
+            .map((channel) => ({
+              id: channel.id,
+              name: channel.name,
+              type: channel.type,
+              position: channel.position ?? 0
+            }))
+        });
+      } catch (error) {
+        console.error("[COMUNIDAD] No se pudieron consultar los canales de " + guild.id + ":", error);
+      }
+    }
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.botStatsSecret}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ guilds }),
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error(`NEXUS CONTROL respondió HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
+    }
+    const result = await response.json();
+    console.log(`[COMUNIDAD] Canales sincronizados en NEXUS CONTROL: ${result.guildsUpdated ?? 0} servidor(es).`);
+    return { success: true, guildsUpdated: result.guildsUpdated ?? 0 };
+  } catch (error) {
+    console.error("[COMUNIDAD] No se pudieron sincronizar los canales:", error);
+    return { success: false, error };
+  } finally {
+    syncInProgress = false;
+  }
+}
