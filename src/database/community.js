@@ -37,6 +37,7 @@ const ALLOWED_FIELDS = new Set([
   "guide_channel_id",
   "guide_content",
   "guide_publish_requested_at",
+  "daily_questions_enabled", "daily_questions_channel_id", "daily_questions_frequency", "daily_questions_time", "daily_questions_custom",
   "control_updated_at"
 ]);
 
@@ -113,7 +114,7 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
   }
 
   const settings = {
-    enabled: Boolean(config.welcome_enabled || config.goodbye_enabled || config.autorole_enabled || config.presentation_enabled || config.announcements_enabled || config.rules_enabled || config.guide_enabled),
+    enabled: Boolean(config.welcome_enabled || config.goodbye_enabled || config.autorole_enabled || config.presentation_enabled || config.announcements_enabled || config.rules_enabled || config.guide_enabled || config.daily_questions_enabled),
     welcome_enabled: Boolean(config.welcome_enabled),
     welcome_channel_id: config.welcome_channel_id || null,
     welcome_message: typeof config.welcome_message === "string" ? config.welcome_message : "¡Bienvenido/a {user} a {server}!",
@@ -143,6 +144,11 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
     guide_channel_id: config.guide_channel_id || null,
     guide_content: typeof config.guide_content === "string" ? config.guide_content : "",
     guide_publish_requested_at: config.guide_publish_requested_at ? new Date(config.guide_publish_requested_at).toISOString() : null,
+    daily_questions_enabled: Boolean(config.daily_questions_enabled),
+    daily_questions_channel_id: config.daily_questions_channel_id || null,
+    daily_questions_frequency: config.daily_questions_frequency === "weekly" ? "weekly" : "daily",
+    daily_questions_time: typeof config.daily_questions_time === "string" ? config.daily_questions_time : "18:00",
+    daily_questions_custom: typeof config.daily_questions_custom === "string" ? config.daily_questions_custom : "",
     control_updated_at: timestamp.toISOString()
   };
 
