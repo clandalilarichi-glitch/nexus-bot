@@ -88,8 +88,17 @@ client.on("guildMemberAdd", (member) => {
   void handleCommunityMemberAdd(member);
 });
 
-client.on("guildMemberUpdate", (_oldMember, newMember) => {
-  void handleCommunityPresentation(newMember);
+client.on("guildMemberUpdate", (oldMember, newMember) => {
+  const oldFlags = oldMember.flags?.bitfield ?? 0;
+  const newFlags = newMember.flags?.bitfield ?? 0;
+  const onboardingChanged =
+    oldFlags !== newFlags ||
+    Boolean(oldMember.pending) !== Boolean(newMember.pending);
+
+  // Avoid querying PostgreSQL for unrelated profile or role changes.
+  if (onboardingChanged) {
+    void handleCommunityPresentation(newMember);
+  }
 });
 
 client.on("guildMemberRemove", (member) => {
