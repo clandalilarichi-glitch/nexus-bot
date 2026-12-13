@@ -63,14 +63,15 @@ export async function applyCommunityRolePanelConfig(guildId, panel, updatedAt) {
   }
   const result = await pool.query(
     `INSERT INTO community_role_panel_configs
-       (guild_id, channel_id, title, panel_type, selection_mode, role_options, control_updated_at, enabled)
-     VALUES ($1, $2, $3, $4, $5, $6::JSONB, $7, TRUE)
+       (guild_id, channel_id, title, panel_type, selection_mode, role_options, image_url, control_updated_at, enabled)
+     VALUES ($1, $2, $3, $4, $5, $6::JSONB, $7, $8, TRUE)
      ON CONFLICT (guild_id) DO UPDATE SET
        channel_id = EXCLUDED.channel_id,
        title = EXCLUDED.title,
        panel_type = EXCLUDED.panel_type,
        selection_mode = EXCLUDED.selection_mode,
        role_options = EXCLUDED.role_options,
+       image_url = EXCLUDED.image_url,
        control_updated_at = EXCLUDED.control_updated_at,
        enabled = TRUE,
        updated_at = NOW()
@@ -83,6 +84,7 @@ export async function applyCommunityRolePanelConfig(guildId, panel, updatedAt) {
       panel.type,
       panel.selection_mode,
       JSON.stringify(panel.role_options),
+      panel.image_url || null,
       timestamp.toISOString()
     ]
   );
