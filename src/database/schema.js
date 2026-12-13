@@ -130,7 +130,8 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS control_updated_at TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS welcome_image_url TEXT,
       ADD COLUMN IF NOT EXISTS goodbye_image_url TEXT,
-      ADD COLUMN IF NOT EXISTS presentation_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+      ADD COLUMN IF NOT EXISTS presentation_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS presentation_questions TEXT NOT NULL DEFAULT '';
 
     CREATE TABLE IF NOT EXISTS community_presentations (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
