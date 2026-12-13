@@ -10,7 +10,7 @@ export async function publishPendingCommunityAnnouncements(client) {
   try {
     const result = await pool.query(`
       SELECT guild_id, announcements_channel_id, announcement_message,
-             announcement_publish_requested_at
+             announcement_image_url, announcement_publish_requested_at
       FROM community_settings
       WHERE announcements_enabled = TRUE
         AND announcements_channel_id IS NOT NULL
@@ -34,6 +34,7 @@ export async function publishPendingCommunityAnnouncements(client) {
 
         await channel.send({
           content: announcement.announcement_message,
+          embeds: announcement.announcement_image_url ? [{ image: { url: announcement.announcement_image_url } }] : [],
           allowedMentions: { parse: [] }
         });
 
