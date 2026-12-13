@@ -100,7 +100,8 @@ export async function initializeDatabase() {
 
     ALTER TABLE community_role_panel_configs
       ADD COLUMN IF NOT EXISTS published_channel_id VARCHAR(20),
-      ADD COLUMN IF NOT EXISTS published_hash VARCHAR(64);
+      ADD COLUMN IF NOT EXISTS published_hash VARCHAR(64),
+      ADD COLUMN IF NOT EXISTS image_url TEXT;
 
     CREATE TABLE IF NOT EXISTS community_settings (
       guild_id VARCHAR(20) PRIMARY KEY
@@ -140,22 +141,26 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS announcement_message TEXT NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS announcement_publish_requested_at TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS announcement_published_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS announcement_image_url TEXT,
       ADD COLUMN IF NOT EXISTS rules_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS rules_channel_id VARCHAR(20),
       ADD COLUMN IF NOT EXISTS rules_content TEXT NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS rules_publish_requested_at TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS rules_published_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS rules_image_url TEXT,
       ADD COLUMN IF NOT EXISTS guide_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS guide_channel_id VARCHAR(20),
       ADD COLUMN IF NOT EXISTS guide_content TEXT NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS guide_publish_requested_at TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS guide_published_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS guide_image_url TEXT,
       ADD COLUMN IF NOT EXISTS daily_questions_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS daily_questions_channel_id VARCHAR(20),
       ADD COLUMN IF NOT EXISTS daily_questions_frequency VARCHAR(10) NOT NULL DEFAULT 'daily',
       ADD COLUMN IF NOT EXISTS daily_questions_time VARCHAR(5) NOT NULL DEFAULT '18:00',
       ADD COLUMN IF NOT EXISTS daily_questions_custom TEXT NOT NULL DEFAULT '',
-      ADD COLUMN IF NOT EXISTS daily_questions_last_sent_date DATE;
+      ADD COLUMN IF NOT EXISTS daily_questions_last_sent_date DATE,
+      ADD COLUMN IF NOT EXISTS daily_questions_image_url TEXT;
 
     CREATE TABLE IF NOT EXISTS community_presentations (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
