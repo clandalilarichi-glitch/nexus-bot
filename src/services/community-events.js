@@ -1,4 +1,5 @@
 import { EmbedBuilder } from "discord.js";
+import { pool } from "../database/database.js";
 import {
   ensureCommunitySettings,
   getCommunitySettings
@@ -62,6 +63,8 @@ export async function handleCommunityMemberAdd(member) {
       }
     }
 
+    await handleCommunityPresentation(member);
+
     if (settings.welcome_enabled) {
       const content = formatMessage(
         settings.welcome_message,
@@ -105,5 +108,51 @@ export async function handleCommunityMemberRemove(member) {
       "[COMUNIDAD] Error procesando la salida de " + member.id + ":",
       error
     );
+  }
+}
+
+
+function hasCompletedOnboarding(member) {
+  const guildUsesOnboarding = member.guild.features?.includes("COMMUNITY");
+  if (member.pending) return false;
+  if (!guildUsesOnboarding) return true;
+  const flags = BigInt(member.flags?.bitfield ?? 0);
+  return (flags & 2n) === 2n;
+}
+
+export async function handleCommunityPresentation(member) {
+  let reserved = false;
+  try {
+    if (!hasCompletedOnboarding(member)) return;
+    const settings = await getCommunitySettings(member.guild.id);
+    if (!settings?.presentation_enabled || !settings.presentation_channel_id) return;
+
+    const reservation = await pool.query(
+      `INSERT INTO community_presentations (guild_id, user_id)
+       VALUES ($1, $2)
+       ON CONFLICT (guild_id, user_id) DO NOTHING
+       RETURNING user_id`,
+      [member.guild.id, member.id]
+    );
+    if (reservation.rowCount === 0) return;
+    reserved = true;
+
+    const channel = await member.guild.channels.fetch(settings.presentation_channel_id);
+    if (!channel?.isTextBased() || !channel.send) {
+      throw new Error("El canal de presentaciones no existe o no admite mensajes.");
+    }
+    const content = String(settings.presentation_prompt || "¡Demos la bienvenida a {username}!")
+      .replaceAll("{username}", member.user.username)
+      .replaceAll("{server}", member.guild.name);
+    await channel.send({ content, allowedMentions: { parse: [] } });
+    console.log("[COMUNIDAD] Presentación publicada para " + member.id + " en " + member.guild.id + ".");
+  } catch (error) {
+    if (reserved) {
+      await pool.query(
+        "DELETE FROM community_presentations WHERE guild_id = $1 AND user_id = $2",
+        [member.guild.id, member.id]
+      ).catch(() => {});
+    }
+    console.error("[COMUNIDAD] No se pudo publicar la presentación de " + member.id + ":", error);
   }
 }
