@@ -141,9 +141,13 @@ export async function handleCommunityPresentation(member) {
     if (!channel?.isTextBased() || !channel.send) {
       throw new Error("El canal de presentaciones no existe o no admite mensajes.");
     }
-    const content = String(settings.presentation_prompt || "¡Demos la bienvenida a {username}!")
+    const formatIntroduction = (value) => String(value || "")
       .replaceAll("{username}", member.user.username)
-      .replaceAll("{server}", member.guild.name);
+      .replaceAll("{server}", member.guild.name)
+      .replaceAll("{membercount}", String(member.guild.memberCount));
+    const prompt = formatIntroduction(settings.presentation_prompt || "¡Demos la bienvenida a {username}!");
+    const questions = formatIntroduction(settings.presentation_questions || "");
+    const content = [prompt, questions].filter(Boolean).join("\\n\\n").slice(0, 2000);
     await channel.send({ content, allowedMentions: { parse: [] } });
     console.log("[COMUNIDAD] Presentación publicada para " + member.id + " en " + member.guild.id + ".");
   } catch (error) {
