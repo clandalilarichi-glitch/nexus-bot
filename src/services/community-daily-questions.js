@@ -48,7 +48,7 @@ export async function publishScheduledCommunityQuestion(client) {
     const result = await pool.query(`
       SELECT settings.guild_id, settings.daily_questions_channel_id,
              settings.daily_questions_frequency, settings.daily_questions_time,
-             settings.daily_questions_custom, settings.daily_questions_last_sent_date,
+             settings.daily_questions_custom, settings.daily_questions_image_url, settings.daily_questions_last_sent_date,
              COALESCE(guild_settings.timezone, 'Europe/Madrid') AS timezone
       FROM community_settings AS settings
       LEFT JOIN guild_settings ON guild_settings.guild_id = settings.guild_id
@@ -82,6 +82,7 @@ export async function publishScheduledCommunityQuestion(client) {
 
         await channel.send({
           content: "💬 **Pregunta de la comunidad**\n" + question,
+          embeds: config.daily_questions_image_url ? [{ image: { url: config.daily_questions_image_url } }] : [],
           allowedMentions: { parse: [] }
         });
 
