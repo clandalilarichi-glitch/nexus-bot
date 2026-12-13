@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
 import { applyCommunityControlConfig } from "../database/community.js";
 import { applyCommunityRolePanelConfig } from "../database/community-role-panels.js";
+import { getGuildSettings } from "../database/guilds.js";
 import { deactivateCommunityRolePanel, publishCommunityRolePanel } from "./community-role-panel-publisher.js";
 import { publishPendingCommunityAnnouncements } from "./community-announcements.js";
 import { publishPendingCommunityRules } from "./community-rules.js";
@@ -61,7 +62,18 @@ export async function syncCommunityConfigurations(client) {
       if (result && client && entry.config.role_panel) {
         try {
           if (entry.config.role_panel.enabled === true) {
-            await applyCommunityRolePanelConfig(entry.guildId, entry.config.role_panel, entry.updatedAt);
+            const panel = entry.config.role_panel;
+            const requiresPremium = panel.type === "menu" || panel.selection_mode === "multiple";
+            if (requiresPremium) {
+              const guildSettings = await getGuildSettings(entry.guildId);
+              const premiumActive = Boolean(guildSettings?.premium_status && guildSettings.premium_status !== "free");
+              if (!premiumActive) {
+                await deactivateCommunityRolePanel(client, entry.guildId, entry.updatedAt);
+                console.warn("[PREMIUM] El panel de roles con menú o selección múltiple requiere NEXUS BOT PREMIUM en " + entry.guildId + ".");
+                continue;
+              }
+            }
+            await applyCommunityRolePanelConfig(entry.guildId, panel, entry.updatedAt);
             await publishCommunityRolePanel(client, entry.guildId);
           } else if (entry.config.role_panel.enabled === false) {
             await deactivateCommunityRolePanel(client, entry.guildId, entry.updatedAt);
