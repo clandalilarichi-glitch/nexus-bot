@@ -147,7 +147,7 @@ export async function handleCommunityPresentation(member) {
       .replaceAll("{membercount}", String(member.guild.memberCount));
     const prompt = formatIntroduction(settings.presentation_prompt || "¡Demos la bienvenida a {username}!");
     const questions = formatIntroduction(settings.presentation_questions || "");
-    const content = [prompt, questions].filter(Boolean).join("\\n\\n").slice(0, 2000);
+    const content = [prompt, questions].filter(Boolean).join("\n\n").slice(0, 2000);
     await channel.send({ content, allowedMentions: { parse: [] } });
     console.log("[COMUNIDAD] Presentación publicada para " + member.id + " en " + member.guild.id + ".");
   } catch (error) {
