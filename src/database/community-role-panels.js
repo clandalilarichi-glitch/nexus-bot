@@ -89,6 +89,25 @@ export async function applyCommunityRolePanelConfig(guildId, panel, updatedAt) {
   return result.rows[0] ?? null;
 }
 
+export async function disableCommunityRolePanelConfig(guildId, updatedAt) {
+  const timestamp = new Date(updatedAt);
+  if (Number.isNaN(timestamp.getTime())) {
+    throw new TypeError("La fecha de desactivación del panel no es válida.");
+  }
+  const result = await pool.query(
+    `UPDATE community_role_panel_configs
+        SET enabled = FALSE, control_updated_at = $2, updated_at = NOW()
+      WHERE guild_id = $1 AND control_updated_at < $2
+      RETURNING *`,
+    [guildId, timestamp.toISOString()]
+  );
+  const panel = result.rows[0] ?? null;
+  if (panel?.message_id) {
+    await disableCommunityRolePanel(panel.message_id);
+  }
+  return panel;
+}
+
 export async function getCommunityRolePanelConfig(guildId) {
   const result = await pool.query(
     `SELECT * FROM community_role_panel_configs
