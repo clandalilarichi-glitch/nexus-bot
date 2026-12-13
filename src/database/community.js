@@ -37,6 +37,7 @@ const ALLOWED_FIELDS = new Set([
   "guide_channel_id",
   "guide_content",
   "guide_publish_requested_at",
+  "announcement_image_url", "rules_image_url", "guide_image_url", "daily_questions_image_url",
   "daily_questions_enabled", "daily_questions_channel_id", "daily_questions_frequency", "daily_questions_time", "daily_questions_custom",
   "control_updated_at"
 ]);
@@ -136,19 +137,23 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
     announcements_enabled: Boolean(config.announcements_enabled),
     announcement_message: typeof config.announcement_message === "string" ? config.announcement_message : "",
     announcement_publish_requested_at: config.announcement_publish_requested_at ? new Date(config.announcement_publish_requested_at).toISOString() : null,
+    announcement_image_url: typeof config.announcement_image_url === "string" ? config.announcement_image_url : null,
     rules_enabled: Boolean(config.rules_enabled),
     rules_channel_id: config.rules_channel_id || null,
     rules_content: typeof config.rules_content === "string" ? config.rules_content : "",
     rules_publish_requested_at: config.rules_publish_requested_at ? new Date(config.rules_publish_requested_at).toISOString() : null,
+    rules_image_url: typeof config.rules_image_url === "string" ? config.rules_image_url : null,
     guide_enabled: Boolean(config.guide_enabled),
     guide_channel_id: config.guide_channel_id || null,
     guide_content: typeof config.guide_content === "string" ? config.guide_content : "",
     guide_publish_requested_at: config.guide_publish_requested_at ? new Date(config.guide_publish_requested_at).toISOString() : null,
+    guide_image_url: typeof config.guide_image_url === "string" ? config.guide_image_url : null,
     daily_questions_enabled: Boolean(config.daily_questions_enabled),
     daily_questions_channel_id: config.daily_questions_channel_id || null,
     daily_questions_frequency: config.daily_questions_frequency === "weekly" ? "weekly" : "daily",
     daily_questions_time: typeof config.daily_questions_time === "string" ? config.daily_questions_time : "18:00",
     daily_questions_custom: typeof config.daily_questions_custom === "string" ? config.daily_questions_custom : "",
+    daily_questions_image_url: typeof config.daily_questions_image_url === "string" ? config.daily_questions_image_url : null,
     control_updated_at: timestamp.toISOString()
   };
 
