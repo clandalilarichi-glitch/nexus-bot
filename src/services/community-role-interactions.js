@@ -108,25 +108,17 @@ export async function handleCommunityRoleInteraction(interaction) {
       return true;
     }
 
-    const selectedIds = new Set(selected);
+    // En selección múltiple, cada opción elegida actúa como un interruptor:
+    // asigna el rol si no lo tiene y lo retira si ya lo tiene. No se eliminan
+    // otros roles que el miembro haya elegido en interacciones anteriores.
     const additions = roles.filter((role) => !member.roles.cache.has(role.id));
-    const configuredCurrent = configuredRoles
-      .map((option) => option.roleId)
-      .filter((id) => member.roles.cache.has(id) && !selectedIds.has(id));
-    const removals = await Promise.all(
-      configuredCurrent.map((id) => interaction.guild.roles.fetch(id))
-    );
-
-    if (removals.some((role) => !isManageableRole(member, role))) {
-      await replyEphemeral(interaction, "No se pudo actualizar tu selección de roles.");
-      return true;
-    }
+    const removals = roles.filter((role) => member.roles.cache.has(role.id));
 
     if (removals.length) {
-      await member.roles.remove(removals, "Actualización de selección múltiple de Comunidad");
+      await member.roles.remove(removals, "Retirada de roles mediante panel de Comunidad");
     }
     if (additions.length) {
-      await member.roles.add(additions, "Selección múltiple de roles de Comunidad");
+      await member.roles.add(additions, "Asignación múltiple de roles de Comunidad");
     }
     await replyEphemeral(interaction, "Se han actualizado tus roles.");
     return true;
