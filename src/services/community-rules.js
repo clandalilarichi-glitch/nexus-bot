@@ -9,7 +9,7 @@ export async function publishPendingCommunityRules(client) {
 
   try {
     const result = await pool.query(`
-      SELECT guild_id, rules_channel_id, rules_content, rules_publish_requested_at
+      SELECT guild_id, rules_channel_id, rules_content, rules_image_url, rules_publish_requested_at
       FROM community_settings
       WHERE rules_enabled = TRUE
         AND rules_channel_id IS NOT NULL
@@ -33,6 +33,7 @@ export async function publishPendingCommunityRules(client) {
 
         await channel.send({
           content: rules.rules_content,
+          embeds: rules.rules_image_url ? [{ image: { url: rules.rules_image_url } }] : [],
           allowedMentions: { parse: [] }
         });
 
