@@ -126,6 +126,21 @@ export async function publishCommunityRolePanel(client, guildId) {
   if (!message) {
     message = await channel.send(payload);
     if (previousMessageId) {
+      // Si el panel cambia de canal o el mensaje anterior ya no existe,
+      // retiramos sus controles para que no quede una copia interactiva.
+      if (previousChannelId) {
+        try {
+          const previousChannel = await guild.channels.fetch(previousChannelId);
+          if (previousChannel?.messages?.fetch) {
+            const previousMessage = await previousChannel.messages.fetch(previousMessageId);
+            await previousMessage.edit({ components: [] });
+          }
+        } catch (error) {
+          if (![10008, 10003, 10004].includes(error?.code)) {
+            console.error("[COMUNIDAD] No se pudieron retirar los controles del panel anterior:", error);
+          }
+        }
+      }
       const { disableCommunityRolePanel } = await import("../database/community-role-panels.js");
       await disableCommunityRolePanel(previousMessageId);
     }
