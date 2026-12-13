@@ -15,7 +15,8 @@ import { handleCommunityRoleInteraction } from "./services/community-role-intera
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import {
   handleCommunityMemberAdd,
-  handleCommunityMemberRemove
+  handleCommunityMemberRemove,
+  handleCommunityPresentation
 } from "./services/community-events.js";
 
 const client = new Client({
@@ -85,6 +86,10 @@ client.on("interactionCreate", (interaction) => {
 
 client.on("guildMemberAdd", (member) => {
   void handleCommunityMemberAdd(member);
+});
+
+client.on("guildMemberUpdate", (_oldMember, newMember) => {
+  void handleCommunityPresentation(newMember);
 });
 
 client.on("guildMemberRemove", (member) => {
