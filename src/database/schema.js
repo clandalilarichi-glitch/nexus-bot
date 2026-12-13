@@ -129,7 +129,15 @@ export async function initializeDatabase() {
     ALTER TABLE community_settings
       ADD COLUMN IF NOT EXISTS control_updated_at TIMESTAMPTZ,
       ADD COLUMN IF NOT EXISTS welcome_image_url TEXT,
-      ADD COLUMN IF NOT EXISTS goodbye_image_url TEXT;
+      ADD COLUMN IF NOT EXISTS goodbye_image_url TEXT,
+      ADD COLUMN IF NOT EXISTS presentation_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
+    CREATE TABLE IF NOT EXISTS community_presentations (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      user_id VARCHAR(20) NOT NULL,
+      posted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, user_id)
+    );
   `);
 
   console.log("[POSTGRESQL] Esquema inicial preparado.");
