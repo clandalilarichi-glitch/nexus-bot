@@ -187,7 +187,7 @@ export async function awardMessageXp(message) {
   try {
     await client.query("BEGIN");
     const settingsResult = await client.query(
-      "SELECT enabled, xp_min, xp_max, message_cooldown_seconds, level_up_channel_id, level_up_message, role_rewards FROM levels_settings WHERE guild_id = $1 FOR SHARE",
+      "SELECT enabled, xp_min, xp_max, message_cooldown_seconds, level_up_channel_id, level_up_message, level_up_image_url, role_rewards FROM levels_settings WHERE guild_id = $1 FOR SHARE",
       [message.guild.id]
     );
     const settings = settingsResult.rows[0];
@@ -256,7 +256,8 @@ export async function awardMessageXp(message) {
           const content = String(settings.level_up_message || "¡{user} ha alcanzado el nivel {level}!")
             .replaceAll("{user}", `<@${message.author.id}>`)
             .replaceAll("{level}", String(newLevel));
-          await channel.send({ content, allowedMentions: { users: [message.author.id] } }).catch(error => {
+          const embeds = settings.level_up_image_url ? [new EmbedBuilder().setImage(settings.level_up_image_url)] : [];
+          await channel.send({ content, embeds, allowedMentions: { users: [message.author.id] } }).catch(error => {
             console.error("[NIVELES] No se pudo publicar el aviso de nivel:", error);
           });
         }
