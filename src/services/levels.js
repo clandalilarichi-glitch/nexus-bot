@@ -133,13 +133,14 @@ async function applyLevelRoleRewards(guild, userId, level, configuredRewards) {
 }
 
 export async function awardMessageXp(message) {
-  if (!message.guild || message.author.bot || message.webhookId) return;
+  if (!message.guild || message.author.bot || message.webhookId || message.system) return;
+  if (message.content.trim().length < 3) return;
 
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     const settingsResult = await client.query(
-      "SELECT enabled, xp_min, xp_max, message_cooldown_seconds, level_up_channel_id, level_up_message FROM levels_settings WHERE guild_id = $1 FOR SHARE",
+      "SELECT enabled, xp_min, xp_max, message_cooldown_seconds, level_up_channel_id, level_up_message, role_rewards FROM levels_settings WHERE guild_id = $1 FOR SHARE",
       [message.guild.id]
     );
     const settings = settingsResult.rows[0];
