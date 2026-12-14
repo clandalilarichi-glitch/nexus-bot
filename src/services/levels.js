@@ -149,10 +149,12 @@ export async function handleLevelsInteraction(interaction) {
   }
 }
 
-async function applyLevelRoleRewards(guild, userId, level, configuredRewards) {
+async function applyLevelRoleRewards(guild, userId, previousLevel, currentLevel, configuredRewards) {
   if (!Array.isArray(configuredRewards) || configuredRewards.length === 0) return;
   const rewards = configuredRewards.filter(reward =>
-    reward && Number(reward.level) === level && typeof reward.roleId === "string"
+    reward && Number.isInteger(Number(reward.level)) &&
+    Number(reward.level) > previousLevel && Number(reward.level) <= currentLevel &&
+    typeof reward.roleId === "string"
   );
   if (rewards.length === 0) return;
 
@@ -160,7 +162,7 @@ async function applyLevelRoleRewards(guild, userId, level, configuredRewards) {
   if (!member) return;
   const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
   if (!me?.permissions.has("ManageRoles")) {
-    console.warn("[NIVELES] Falta ManageRoles en " + guild.id + "; no se asignó la recompensa.");
+    console.warn("[NIVELES] Falta ManageRoles en " + guild.id + "; no se asignaron las recompensas.");
     return;
   }
 
@@ -171,7 +173,7 @@ async function applyLevelRoleRewards(guild, userId, level, configuredRewards) {
       continue;
     }
     if (member.roles.cache.has(role.id)) continue;
-    await member.roles.add(role, "Recompensa por alcanzar el nivel " + level).catch(error => {
+    await member.roles.add(role, "Recompensa por alcanzar el nivel " + reward.level).catch(error => {
       console.error("[NIVELES] No se pudo asignar el rol " + role.id + ":", error);
     });
   }
@@ -208,7 +210,7 @@ export async function awardMessageXp(message) {
          longest_streak, last_xp_at, last_active_date, daily_xp, daily_period,
          weekly_xp, weekly_period, monthly_xp, monthly_period, updated_at
        )
-       VALUES ($1, $2, $3, 0, 1, 1, NOW(), $5::date, $3, $6, $3, $7, $3, $8, NOW())
+       VALUES ($1, $2, $3, FLOOR(SQRT($3::NUMERIC / 100))::INTEGER, 1, 1, NOW(), $5::date, $3, $6, $3, $7, $3, $8, NOW())
        ON CONFLICT (guild_id, user_id) DO UPDATE SET
          total_xp = levels_members.total_xp + EXCLUDED.total_xp,
          daily_xp = CASE WHEN levels_members.daily_period = EXCLUDED.daily_period THEN levels_members.daily_xp + EXCLUDED.daily_xp ELSE EXCLUDED.daily_xp END,
@@ -246,7 +248,7 @@ export async function awardMessageXp(message) {
     const previousLevel = calculateLevel(totalXp - gainedXp);
     const newLevel = calculateLevel(totalXp);
     if (newLevel > previousLevel) {
-      await applyLevelRoleRewards(message.guild, message.author.id, newLevel, settings.role_rewards);
+      await applyLevelRoleRewards(message.guild, message.author.id, previousLevel, newLevel, settings.role_rewards);
 
       if (settings.level_up_channel_id) {
         const channel = await message.guild.channels.fetch(settings.level_up_channel_id).catch(() => null);
