@@ -54,7 +54,6 @@ export async function publishScheduledCommunityQuestion(client) {
       LEFT JOIN guild_settings ON guild_settings.guild_id = settings.guild_id
       WHERE settings.daily_questions_enabled = TRUE
         AND settings.daily_questions_channel_id IS NOT NULL
-        AND COALESCE(guild_settings.premium_status, 'free') <> 'free'
       LIMIT 100
     `);
 
