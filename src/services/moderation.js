@@ -103,8 +103,12 @@ async function handleModerationCommand(interaction) {
     unban: PermissionFlagsBits.BanMembers
   };
 
-  if (!interaction.memberPermissions?.has(requiredPermissions[action])) {
-    await interaction.editReply("No tienes permiso para utilizar este comando.");
+  const isServerOwner = interaction.user.id === interaction.guild.ownerId;
+  const isAdministrator = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ?? false;
+  const hasSpecificPermission = interaction.memberPermissions?.has(requiredPermissions[action]) ?? false;
+
+  if (!isServerOwner && !isAdministrator && !hasSpecificPermission) {
+    await interaction.editReply("Solo un moderador con el permiso correspondiente, un administrador o el dueño del servidor puede utilizar este comando.");
     return;
   }
 
