@@ -9,8 +9,7 @@ import {
   getCommunityRolePanelConfig,
   saveCommunityRolePanel,
   setCommunityRolePanelMessage,
-  disableCommunityRolePanelConfig,
-  isGuildPremium
+  disableCommunityRolePanelConfig
 } from "../database/community-role-panels.js";
 
 function buildComponents(panel) {
@@ -82,10 +81,6 @@ export async function publishCommunityRolePanel(client, guildId) {
   if (!guild) return { skipped: true, reason: "bot_not_in_guild" };
 
   const options = Array.isArray(panel.role_options) ? panel.role_options : [];
-  const requiresPremium = panel.panel_type === "menu" || panel.selection_mode === "multiple";
-  if (requiresPremium && !(await isGuildPremium(guildId))) {
-    throw new Error("Los menús desplegables y la selección múltiple requieren NEXUS BOT PREMIUM.");
-  }
   if (options.length < 1 || options.length > 25) {
     throw new Error("El panel debe tener entre 1 y 25 roles.");
   }
