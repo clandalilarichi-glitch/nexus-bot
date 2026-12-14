@@ -16,6 +16,7 @@ import { handleCommunityRoleInteraction } from "./services/community-role-intera
 import { handleModerationInteraction, registerModerationCommands } from "./services/moderation.js";
 import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } from "./services/levels.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
+import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -33,6 +34,7 @@ let statsSyncTimer = null;
 let premiumSyncTimer = null;
 let communitySyncTimer = null;
 let communityChannelsSyncTimer = null;
+let levelsSyncTimer = null;
 let isShuttingDown = false;
 
 async function syncGlobalStats() {
@@ -109,6 +111,7 @@ client.once("ready", async (readyClient) => {
   await syncGlobalStats();
   await syncPremiumEntitlements();
   await syncCommunityConfigurations(readyClient);
+  await syncLevelsConfigurations();
   await syncCommunityChannels(readyClient);
 
   if (communitySyncTimer) clearInterval(communitySyncTimer);
@@ -123,6 +126,12 @@ client.once("ready", async (readyClient) => {
     void syncCommunityChannels(client);
   }, 60 * 1000);
   communityChannelsSyncTimer.unref?.();
+
+  if (levelsSyncTimer) clearInterval(levelsSyncTimer);
+  levelsSyncTimer = setInterval(() => {
+    void syncLevelsConfigurations();
+  }, 60 * 1000);
+  levelsSyncTimer.unref?.();
 
   if (premiumSyncTimer) clearInterval(premiumSyncTimer);
   premiumSyncTimer = setInterval(() => {
@@ -217,6 +226,7 @@ async function shutdown(signal) {
   if (premiumSyncTimer) clearInterval(premiumSyncTimer);
   if (communitySyncTimer) clearInterval(communitySyncTimer);
   if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
+  if (levelsSyncTimer) clearInterval(levelsSyncTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   client.destroy();
