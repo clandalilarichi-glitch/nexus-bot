@@ -94,6 +94,34 @@ export async function handleLevelsInteraction(interaction) {
   }
 }
 
+async function applyLevelRoleRewards(guild, userId, level, configuredRewards) {
+  if (!Array.isArray(configuredRewards) || configuredRewards.length === 0) return;
+  const rewards = configuredRewards.filter(reward =>
+    reward && Number(reward.level) === level && typeof reward.roleId === "string"
+  );
+  if (rewards.length === 0) return;
+
+  const member = await guild.members.fetch(userId).catch(() => null);
+  if (!member) return;
+  const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+  if (!me?.permissions.has("ManageRoles")) {
+    console.warn("[NIVELES] Falta ManageRoles en " + guild.id + "; no se asignó la recompensa.");
+    return;
+  }
+
+  for (const reward of rewards) {
+    const role = await guild.roles.fetch(reward.roleId).catch(() => null);
+    if (!role || role.managed || role.position >= me.roles.highest.position) {
+      console.warn("[NIVELES] Rol de recompensa no válido o fuera de jerarquía: " + reward.roleId);
+      continue;
+    }
+    if (member.roles.cache.has(role.id)) continue;
+    await member.roles.add(role, "Recompensa por alcanzar el nivel " + level).catch(error => {
+      console.error("[NIVELES] No se pudo asignar el rol " + role.id + ":", error);
+    });
+  }
+}
+
 export async function awardMessageXp(message) {
   if (!message.guild || message.author.bot || message.webhookId) return;
 
@@ -150,15 +178,19 @@ export async function awardMessageXp(message) {
     const totalXp = Number(result.rows[0].total_xp);
     const previousLevel = calculateLevel(totalXp - gainedXp);
     const newLevel = calculateLevel(totalXp);
-    if (newLevel > previousLevel && settings.level_up_channel_id) {
-      const channel = await message.guild.channels.fetch(settings.level_up_channel_id).catch(() => null);
-      if (channel?.isTextBased()) {
-        const content = String(settings.level_up_message || "¡{user} ha alcanzado el nivel {level}!")
-          .replaceAll("{user}", `<@${message.author.id}>`)
-          .replaceAll("{level}", String(newLevel));
-        await channel.send({ content, allowedMentions: { users: [message.author.id] } }).catch(error => {
-          console.error("[NIVELES] No se pudo publicar el aviso de nivel:", error);
-        });
+    if (newLevel > previousLevel) {
+      await applyLevelRoleRewards(message.guild, message.author.id, newLevel, settings.role_rewards);
+
+      if (settings.level_up_channel_id) {
+        const channel = await message.guild.channels.fetch(settings.level_up_channel_id).catch(() => null);
+        if (channel?.isTextBased()) {
+          const content = String(settings.level_up_message || "¡{user} ha alcanzado el nivel {level}!")
+            .replaceAll("{user}", `<@${message.author.id}>`)
+            .replaceAll("{level}", String(newLevel));
+          await channel.send({ content, allowedMentions: { users: [message.author.id] } }).catch(error => {
+            console.error("[NIVELES] No se pudo publicar el aviso de nivel:", error);
+          });
+        }
       }
     }
   } catch (error) {
