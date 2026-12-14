@@ -1,4 +1,4 @@
-import { getCommunityRolePanel } from "../database/community-role-panels.js";
+import { getCommunityRolePanel, isGuildPremium } from "../database/community-role-panels.js";
 
 function isManageableRole(member, role) {
   return Boolean(role && role.editable && !role.managed && role.id !== member.guild.id);
@@ -46,6 +46,12 @@ export async function handleCommunityRoleInteraction(interaction) {
     const panel = await getCommunityRolePanel(interaction.message.id);
     if (!panel || panel.guild_id !== interaction.guildId) {
       await replyEphemeral(interaction, "Este panel de roles ya no está disponible.");
+      return true;
+    }
+
+    const requiresPremium = panel.panel_type === "menu" || panel.selection_mode === "multiple";
+    if (requiresPremium && !(await isGuildPremium(interaction.guildId))) {
+      await replyEphemeral(interaction, "Esta función requiere una suscripción NEXUS BOT PREMIUM.");
       return true;
     }
 
