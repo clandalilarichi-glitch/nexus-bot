@@ -216,10 +216,24 @@ export async function initializeDatabase() {
       longest_streak INTEGER NOT NULL DEFAULT 0 CHECK (longest_streak >= 0),
       last_xp_at TIMESTAMPTZ,
       last_active_date DATE,
+      daily_xp BIGINT NOT NULL DEFAULT 0 CHECK (daily_xp >= 0),
+      daily_period VARCHAR(10),
+      weekly_xp BIGINT NOT NULL DEFAULT 0 CHECK (weekly_xp >= 0),
+      weekly_period VARCHAR(10),
+      monthly_xp BIGINT NOT NULL DEFAULT 0 CHECK (monthly_xp >= 0),
+      monthly_period VARCHAR(7),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (guild_id, user_id)
     );
+
+    ALTER TABLE levels_members
+      ADD COLUMN IF NOT EXISTS daily_xp BIGINT NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS daily_period VARCHAR(10),
+      ADD COLUMN IF NOT EXISTS weekly_xp BIGINT NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS weekly_period VARCHAR(10),
+      ADD COLUMN IF NOT EXISTS monthly_xp BIGINT NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS monthly_period VARCHAR(7);
 
     CREATE INDEX IF NOT EXISTS idx_levels_members_leaderboard
       ON levels_members(guild_id, total_xp DESC, user_id);
