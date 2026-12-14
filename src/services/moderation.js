@@ -61,7 +61,9 @@ function canModerateTarget(interaction, moderatorMember, member, action) {
   if (member.id === interaction.user.id) return "No puedes aplicar esta sanción sobre ti mismo.";
   if (member.id === interaction.client.user.id) return "No puedes aplicar sanciones al propio NEXUS BOT.";
   if (member.id === interaction.guild.ownerId) return "No puedes sancionar al propietario del servidor.";
-  if (interaction.user.id !== interaction.guild.ownerId &&
+  const isServerOwner = interaction.user.id === interaction.guild.ownerId;
+  const isAdministrator = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ?? false;
+  if (!isServerOwner && !isAdministrator &&
       moderatorMember.roles.highest.comparePositionTo(member.roles.highest) <= 0) {
     return "Tu rol debe estar por encima del rol más alto del usuario.";
   }
