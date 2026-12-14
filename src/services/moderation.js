@@ -95,9 +95,28 @@ async function handleModerationCommand(interaction) {
   }
   await interaction.deferReply({ ephemeral: true });
 
+  const requiredPermissions = {
+    warn: PermissionFlagsBits.ModerateMembers,
+    kick: PermissionFlagsBits.KickMembers,
+    timeout: PermissionFlagsBits.ModerateMembers,
+    ban: PermissionFlagsBits.BanMembers,
+    unban: PermissionFlagsBits.BanMembers
+  };
+
+  if (!interaction.memberPermissions?.has(requiredPermissions[action])) {
+    await interaction.editReply("No tienes permiso para utilizar este comando.");
+    return;
+  }
+
   let actionApplied = false;
   try {
     if (action === "unban") {
+      const botMember = interaction.guild.members.me;
+      if (!botMember?.permissions.has(PermissionFlagsBits.BanMembers)) {
+        await interaction.editReply("NEXUS BOT necesita el permiso Banear miembros para retirar un baneo.");
+        return;
+      }
+
       const userId = interaction.options.getString("usuario_id", true).trim();
       const ban = await interaction.guild.bans.fetch(userId).catch(() => null);
       if (!ban) {
