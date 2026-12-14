@@ -59,23 +59,28 @@ export async function syncCommunityConfigurations(client) {
       if (result) applied += 1;
       else skipped += 1;
 
-      if (result && client && entry.config.role_panel) {
+      if (client && entry.config.role_panel) {
         try {
-          if (entry.config.role_panel.enabled === true) {
-            const panel = entry.config.role_panel;
+          const panel = entry.config.role_panel;
+          if (panel.enabled === true) {
             const requiresPremium = panel.type === "menu" || panel.selection_mode === "multiple";
             if (requiresPremium) {
               const guildSettings = await getGuildSettings(entry.guildId);
               const premiumActive = Boolean(guildSettings?.premium_status && guildSettings.premium_status !== "free");
               if (!premiumActive) {
-                await deactivateCommunityRolePanel(client, entry.guildId, entry.updatedAt);
-                console.warn("[PREMIUM] El panel de roles con menú o selección múltiple requiere NEXUS BOT PREMIUM en " + entry.guildId + ".");
+                // La caducidad de Premium debe retirar los controles aunque
+                // NEXUS CONTROL no haya cambiado la configuración del panel.
+                await deactivateCommunityRolePanel(client, entry.guildId, new Date().toISOString());
+                console.warn("[PREMIUM] Panel de roles desactivado por pérdida de Premium en " + entry.guildId + ".");
                 continue;
               }
             }
-            await applyCommunityRolePanelConfig(entry.guildId, panel, entry.updatedAt);
-            await publishCommunityRolePanel(client, entry.guildId);
-          } else if (entry.config.role_panel.enabled === false) {
+
+            if (result) {
+              await applyCommunityRolePanelConfig(entry.guildId, panel, entry.updatedAt);
+              await publishCommunityRolePanel(client, entry.guildId);
+            }
+          } else if (panel.enabled === false && result) {
             await deactivateCommunityRolePanel(client, entry.guildId, entry.updatedAt);
           }
         } catch (error) {
