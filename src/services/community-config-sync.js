@@ -1,7 +1,6 @@
 import { env } from "../config/env.js";
 import { applyCommunityControlConfig } from "../database/community.js";
 import { applyCommunityRolePanelConfig } from "../database/community-role-panels.js";
-import { getGuildSettings } from "../database/guilds.js";
 import { deactivateCommunityRolePanel, publishCommunityRolePanel } from "./community-role-panel-publisher.js";
 import { publishPendingCommunityAnnouncements } from "./community-announcements.js";
 import { publishPendingCommunityRules } from "./community-rules.js";
@@ -63,19 +62,6 @@ export async function syncCommunityConfigurations(client) {
         try {
           const panel = entry.config.role_panel;
           if (panel.enabled === true) {
-            const requiresPremium = panel.type === "menu" || panel.selection_mode === "multiple";
-            if (requiresPremium) {
-              const guildSettings = await getGuildSettings(entry.guildId);
-              const premiumActive = Boolean(guildSettings?.premium_status && guildSettings.premium_status !== "free");
-              if (!premiumActive) {
-                // La caducidad de Premium debe retirar los controles aunque
-                // NEXUS CONTROL no haya cambiado la configuración del panel.
-                await deactivateCommunityRolePanel(client, entry.guildId, new Date().toISOString());
-                console.warn("[PREMIUM] Panel de roles desactivado por pérdida de Premium en " + entry.guildId + ".");
-                continue;
-              }
-            }
-
             if (result) {
               await applyCommunityRolePanelConfig(entry.guildId, panel, entry.updatedAt);
               await publishCommunityRolePanel(client, entry.guildId);
