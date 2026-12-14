@@ -189,6 +189,42 @@ export async function initializeDatabase() {
       posted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (guild_id, user_id)
     );
+
+    CREATE TABLE IF NOT EXISTS levels_settings (
+      guild_id VARCHAR(20) PRIMARY KEY
+        REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      xp_min INTEGER NOT NULL DEFAULT 15 CHECK (xp_min BETWEEN 1 AND 1000),
+      xp_max INTEGER NOT NULL DEFAULT 25 CHECK (xp_max BETWEEN xp_min AND 1000),
+      message_cooldown_seconds INTEGER NOT NULL DEFAULT 60
+        CHECK (message_cooldown_seconds BETWEEN 10 AND 3600),
+      level_up_channel_id VARCHAR(20),
+      level_up_message TEXT NOT NULL DEFAULT '¡{user} ha alcanzado el nivel {level}!',
+      role_rewards JSONB NOT NULL DEFAULT '[]'::JSONB,
+      voice_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      control_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS levels_members (
+      guild_id VARCHAR(20) NOT NULL
+        REFERENCES guilds(id) ON DELETE CASCADE,
+      user_id VARCHAR(20) NOT NULL,
+      total_xp BIGINT NOT NULL DEFAULT 0 CHECK (total_xp >= 0),
+      current_level INTEGER NOT NULL DEFAULT 0 CHECK (current_level >= 0),
+      current_streak INTEGER NOT NULL DEFAULT 0 CHECK (current_streak >= 0),
+      longest_streak INTEGER NOT NULL DEFAULT 0 CHECK (longest_streak >= 0),
+      last_xp_at TIMESTAMPTZ,
+      last_active_date DATE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, user_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_levels_members_leaderboard
+      ON levels_members(guild_id, total_xp DESC, user_id);
+    CREATE INDEX IF NOT EXISTS idx_levels_members_activity
+      ON levels_members(guild_id, last_active_date DESC);
   `);
 
   console.log("[POSTGRESQL] Esquema inicial preparado.");
