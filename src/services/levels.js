@@ -1,0 +1,170 @@
+import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
+import { pool } from "../database/database.js";
+
+const XP_PER_LEVEL = 100;
+
+export const levelsCommandDefinitions = [
+  new SlashCommandBuilder()
+    .setName("rank")
+    .setDescription("Consulta tu nivel, experiencia y racha.")
+    .addUserOption(option => option.setName("usuario").setDescription("Miembro que quieres consultar.").setRequired(false))
+    .toJSON(),
+  new SlashCommandBuilder()
+    .setName("leaderboard")
+    .setDescription("Muestra el top 10 de experiencia del servidor.")
+    .toJSON()
+];
+
+function calculateLevel(totalXp) {
+  return Math.floor(Math.sqrt(Math.max(0, Number(totalXp)) / XP_PER_LEVEL));
+}
+
+async function handleRank(interaction) {
+  const target = interaction.options.getUser("usuario") ?? interaction.user;
+  const result = await pool.query(
+    "SELECT total_xp, current_streak, longest_streak FROM levels_members WHERE guild_id = $1 AND user_id = $2",
+    [interaction.guildId, target.id]
+  );
+  const progress = result.rows[0];
+
+  if (!progress) {
+    await interaction.reply({
+      content: target.id === interaction.user.id
+        ? "Todavía no tienes experiencia registrada en este servidor."
+        : "Ese miembro todavía no tiene experiencia registrada.",
+      ephemeral: true
+    });
+    return;
+  }
+
+  const totalXp = Number(progress.total_xp);
+  const level = calculateLevel(totalXp);
+  const currentLevelXp = totalXp - XP_PER_LEVEL * level ** 2;
+  const requiredXp = XP_PER_LEVEL * ((level + 1) ** 2 - level ** 2);
+  const embed = new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setAuthor({ name: `Progreso de ${target.username}`, iconURL: target.displayAvatarURL() })
+    .setDescription(`**Nivel ${level}**\n${totalXp.toLocaleString("es-ES")} XP totales\nProgreso: ${currentLevelXp} / ${requiredXp} XP`)
+    .addFields(
+      { name: "Racha actual", value: `${progress.current_streak} días`, inline: true },
+      { name: "Mejor racha", value: `${progress.longest_streak} días`, inline: true }
+    );
+  await interaction.reply({ embeds: [embed] });
+}
+
+async function handleLeaderboard(interaction) {
+  const result = await pool.query(
+    "SELECT user_id, total_xp, current_level FROM levels_members WHERE guild_id = $1 AND total_xp > 0 ORDER BY total_xp DESC, user_id ASC LIMIT 10",
+    [interaction.guildId]
+  );
+
+  if (result.rowCount === 0) {
+    await interaction.reply({ content: "Todavía no hay experiencia registrada en este servidor.", ephemeral: true });
+    return;
+  }
+
+  const lines = await Promise.all(result.rows.map(async (row, index) => {
+    const member = await interaction.guild.members.fetch(row.user_id).catch(() => null);
+    const name = member?.displayName ?? "Miembro no disponible";
+    return `**${index + 1}.** ${name} — Nivel ${row.current_level} · ${Number(row.total_xp).toLocaleString("es-ES")} XP`;
+  }));
+
+  const embed = new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setTitle(`Clasificación de ${interaction.guild.name}`)
+    .setDescription(lines.join("\n"));
+  await interaction.reply({ embeds: [embed] });
+}
+
+export async function handleLevelsInteraction(interaction) {
+  if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
+  if (interaction.commandName !== "rank" && interaction.commandName !== "leaderboard") return;
+
+  try {
+    if (interaction.commandName === "rank") await handleRank(interaction);
+    else await handleLeaderboard(interaction);
+  } catch (error) {
+    console.error("[NIVELES] Error procesando comando:", error);
+    const message = "No se pudo consultar el progreso. Inténtalo de nuevo más tarde.";
+    if (interaction.deferred || interaction.replied) {
+      await interaction.followUp({ content: message, ephemeral: true }).catch(() => {});
+    } else {
+      await interaction.reply({ content: message, ephemeral: true }).catch(() => {});
+    }
+  }
+}
+
+export async function awardMessageXp(message) {
+  if (!message.guild || message.author.bot || message.webhookId) return;
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const settingsResult = await client.query(
+      "SELECT enabled, xp_min, xp_max, message_cooldown_seconds, level_up_channel_id, level_up_message FROM levels_settings WHERE guild_id = $1 FOR SHARE",
+      [message.guild.id]
+    );
+    const settings = settingsResult.rows[0];
+    if (!settings?.enabled) {
+      await client.query("ROLLBACK");
+      return;
+    }
+
+    const xpMin = Number(settings.xp_min);
+    const xpMax = Number(settings.xp_max);
+    const cooldown = Number(settings.message_cooldown_seconds);
+    const gainedXp = Math.floor(Math.random() * (xpMax - xpMin + 1)) + xpMin;
+    const result = await client.query(
+      `INSERT INTO levels_members (
+         guild_id, user_id, total_xp, current_level, current_streak,
+         longest_streak, last_xp_at, last_active_date, updated_at
+       )
+       VALUES ($1, $2, $3, 0, 1, 1, NOW(), CURRENT_DATE, NOW())
+       ON CONFLICT (guild_id, user_id) DO UPDATE SET
+         total_xp = levels_members.total_xp + EXCLUDED.total_xp,
+         current_level = FLOOR(SQRT((levels_members.total_xp + EXCLUDED.total_xp)::NUMERIC / 100))::INTEGER,
+         current_streak = CASE
+           WHEN levels_members.last_active_date = CURRENT_DATE THEN levels_members.current_streak
+           WHEN levels_members.last_active_date = CURRENT_DATE - 1 THEN levels_members.current_streak + 1
+           ELSE 1
+         END,
+         longest_streak = GREATEST(
+           levels_members.longest_streak,
+           CASE
+             WHEN levels_members.last_active_date = CURRENT_DATE THEN levels_members.current_streak
+             WHEN levels_members.last_active_date = CURRENT_DATE - 1 THEN levels_members.current_streak + 1
+             ELSE 1
+           END
+         ),
+         last_xp_at = NOW(),
+         last_active_date = CURRENT_DATE,
+         updated_at = NOW()
+       WHERE levels_members.last_xp_at IS NULL
+          OR levels_members.last_xp_at <= NOW() - ($4 * INTERVAL '1 second')
+       RETURNING total_xp`,
+      [message.guild.id, message.author.id, gainedXp, cooldown]
+    );
+    await client.query("COMMIT");
+    if (result.rowCount === 0) return;
+
+    const totalXp = Number(result.rows[0].total_xp);
+    const previousLevel = calculateLevel(totalXp - gainedXp);
+    const newLevel = calculateLevel(totalXp);
+    if (newLevel > previousLevel && settings.level_up_channel_id) {
+      const channel = await message.guild.channels.fetch(settings.level_up_channel_id).catch(() => null);
+      if (channel?.isTextBased()) {
+        const content = String(settings.level_up_message || "¡{user} ha alcanzado el nivel {level}!")
+          .replaceAll("{user}", `<@${message.author.id}>`)
+          .replaceAll("{level}", String(newLevel));
+        await channel.send({ content, allowedMentions: { users: [message.author.id] } }).catch(error => {
+          console.error("[NIVELES] No se pudo publicar el aviso de nivel:", error);
+        });
+      }
+    }
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("[NIVELES] No se pudo conceder XP por mensaje:", error);
+  } finally {
+    client.release();
+  }
+}
