@@ -162,6 +162,22 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS daily_questions_last_sent_date DATE,
       ADD COLUMN IF NOT EXISTS daily_questions_image_url TEXT;
 
+    CREATE TABLE IF NOT EXISTS moderation_actions (
+      id BIGSERIAL PRIMARY KEY,
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      action VARCHAR(20) NOT NULL CHECK (action IN ('warn', 'kick', 'timeout', 'ban', 'unban')),
+      target_id VARCHAR(20) NOT NULL,
+      target_tag VARCHAR(100),
+      moderator_id VARCHAR(20) NOT NULL,
+      moderator_tag VARCHAR(100),
+      reason TEXT NOT NULL,
+      duration_minutes INTEGER,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_moderation_actions_guild_created
+      ON moderation_actions(guild_id, created_at DESC);
+
     CREATE TABLE IF NOT EXISTS community_presentations (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
       user_id VARCHAR(20) NOT NULL,
