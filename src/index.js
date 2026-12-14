@@ -34,16 +34,55 @@ let communityChannelsSyncTimer = null;
 let isShuttingDown = false;
 
 async function syncGlobalStats() {
-  const result = await publishGlobalStats();
+  try {
+    console.log("[NEXUS CONTROL] Iniciando sincronización de estadísticas...");
 
-  if (result.skipped && result.reason === "integration_not_configured") {
-    return;
+    const result = await publishGlobalStats();
+
+    if (result?.skipped) {
+      if (result.reason === "integration_not_configured") {
+        console.error(
+          "[NEXUS CONTROL] Sincronización omitida: falta CONTROL_STATS_URL o BOT_STATS_SECRET."
+        );
+      } else {
+        console.log(
+          `[NEXUS CONTROL] Sincronización omitida: ${result.reason ?? "motivo no indicado"}.`
+        );
+      }
+      return;
+    }
+
+    if (result?.success) {
+      console.log(
+        `[NEXUS CONTROL] Sincronización confirmada: ${result.guildCount} servidores | ${result.estimatedUserCount} usuarios estimados.`
+      );
+      return;
+    }
+
+    if (result?.success === false) {
+      console.error(
+        "[NEXUS CONTROL] La publicación de estadísticas ha fallado. Consulta el error anterior para ver el motivo."
+      );
+      return;
+    }
+
+    console.warn(
+      "[NEXUS CONTROL] La función de estadísticas terminó sin confirmar el resultado."
+    );
+  } catch (error) {
+    console.error(
+      "[NEXUS CONTROL] Error inesperado durante la sincronización:",
+      error
+    );
   }
 }
 
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
   console.log(`[NEXUS BOT] Entorno: ${env.nodeEnv}`);
+  console.log(
+    `[NEXUS CONTROL] Configuración: URL ${env.controlStatsUrl ? "configurada" : "NO configurada"} | secreto ${env.botStatsSecret ? "configurado" : "NO configurado"}.`
+  );
 
   for (const guild of readyClient.guilds.cache.values()) {
     try {
@@ -162,6 +201,7 @@ async function shutdown(signal) {
   if (statsSyncTimer) clearInterval(statsSyncTimer);
   if (premiumSyncTimer) clearInterval(premiumSyncTimer);
   if (communitySyncTimer) clearInterval(communitySyncTimer);
+  if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   client.destroy();
