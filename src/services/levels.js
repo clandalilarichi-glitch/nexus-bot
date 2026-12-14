@@ -82,7 +82,7 @@ async function handleRank(interaction) {
   const today = getGuildLocalDate(timezoneResult.rows[0]?.timezone || 'Europe/Madrid');
   const lastActive = progress.last_active_date ? new Date(progress.last_active_date).toISOString().slice(0, 10) : null;
   const daysSinceActive = lastActive ? (Date.parse(today + 'T00:00:00Z') - Date.parse(lastActive + 'T00:00:00Z')) / 86400000 : Infinity;
-  const currentStreak = daysSinceActive <= 1 ? Number(progress.current_streak) : 0;
+  const currentStreak = daysSinceActive >= 0 && daysSinceActive <= 1 ? Number(progress.current_streak) : 0;
   const embed = new EmbedBuilder()
     .setColor(0x5865f2)
     .setAuthor({ name: `Progreso de ${target.username}`, iconURL: target.displayAvatarURL() })
