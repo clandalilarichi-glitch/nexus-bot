@@ -15,6 +15,16 @@ export const levelsCommandDefinitions = [
     .toJSON()
 ];
 
+function getGuildLocalDate(timeZone) {
+  let formatter;
+  try {
+    formatter = new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' });
+  } catch {
+    formatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' });
+  }
+  const parts = Object.fromEntries(formatter.formatToParts(new Date()).map(part => [part.type, part.value]));
+  return parts.year + '-' + parts.month + '-' + parts.day;
+}
 function calculateLevel(totalXp) {
   return Math.floor(Math.sqrt(Math.max(0, Number(totalXp)) / XP_PER_LEVEL));
 }
@@ -138,6 +148,9 @@ export async function awardMessageXp(message) {
       return;
     }
 
+    const timezoneResult = await client.query("SELECT timezone FROM guild_settings WHERE guild_id = $1", [message.guild.id]);
+    const localDate = getGuildLocalDate(timezoneResult.rows[0]?.timezone || "Europe/Madrid");
+
     const xpMin = Number(settings.xp_min);
     const xpMax = Number(settings.xp_max);
     const cooldown = Number(settings.message_cooldown_seconds);
@@ -147,30 +160,30 @@ export async function awardMessageXp(message) {
          guild_id, user_id, total_xp, current_level, current_streak,
          longest_streak, last_xp_at, last_active_date, updated_at
        )
-       VALUES ($1, $2, $3, 0, 1, 1, NOW(), CURRENT_DATE, NOW())
+       VALUES ($1, $2, $3, 0, 1, 1, NOW(), $5::date, NOW())
        ON CONFLICT (guild_id, user_id) DO UPDATE SET
          total_xp = levels_members.total_xp + EXCLUDED.total_xp,
          current_level = FLOOR(SQRT((levels_members.total_xp + EXCLUDED.total_xp)::NUMERIC / 100))::INTEGER,
          current_streak = CASE
-           WHEN levels_members.last_active_date = CURRENT_DATE THEN levels_members.current_streak
-           WHEN levels_members.last_active_date = CURRENT_DATE - 1 THEN levels_members.current_streak + 1
+           WHEN levels_members.last_active_date = $5::date THEN levels_members.current_streak
+           WHEN levels_members.last_active_date = $5::date - 1 THEN levels_members.current_streak + 1
            ELSE 1
          END,
          longest_streak = GREATEST(
            levels_members.longest_streak,
            CASE
-             WHEN levels_members.last_active_date = CURRENT_DATE THEN levels_members.current_streak
-             WHEN levels_members.last_active_date = CURRENT_DATE - 1 THEN levels_members.current_streak + 1
+             WHEN levels_members.last_active_date = $5::date THEN levels_members.current_streak
+             WHEN levels_members.last_active_date = $5::date - 1 THEN levels_members.current_streak + 1
              ELSE 1
            END
          ),
          last_xp_at = NOW(),
-         last_active_date = CURRENT_DATE,
+         last_active_date = $5::date,
          updated_at = NOW()
        WHERE levels_members.last_xp_at IS NULL
           OR levels_members.last_xp_at <= NOW() - ($4 * INTERVAL '1 second')
        RETURNING total_xp`,
-      [message.guild.id, message.author.id, gainedXp, cooldown]
+      [message.guild.id, message.author.id, gainedXp, cooldown, localDate]
     );
     await client.query("COMMIT");
     if (result.rowCount === 0) return;
