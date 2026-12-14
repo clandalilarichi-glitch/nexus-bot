@@ -28,7 +28,7 @@ export async function publishGlobalStats(guildIds = []) {
       throw new Error("Las estadísticas globales contienen valores no válidos.");
     }
 
-    if (!Array.isArray(guildIds) || guildIds.some((id) => typeof id !== "string" || !/^\\d{17,20}$/.test(id))) {
+    if (!Array.isArray(guildIds) || guildIds.some((id) => typeof id !== "string" || !/^\d{17,20}$/.test(id))) {
       throw new Error("La lista de servidores contiene identificadores no válidos.");
     }
 
