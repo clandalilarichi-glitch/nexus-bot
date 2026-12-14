@@ -13,6 +13,7 @@ import {
 import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
 import { handleCommunityRoleInteraction } from "./services/community-role-interactions.js";
+import { handleModerationInteraction, registerModerationCommands } from "./services/moderation.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import {
@@ -79,6 +80,11 @@ async function syncGlobalStats() {
 
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
+  try {
+    await registerModerationCommands();
+  } catch (error) {
+    console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
+  }
   console.log(`[NEXUS BOT] Entorno: ${env.nodeEnv}`);
   console.log(
     `[NEXUS CONTROL] Configuración: URL ${env.controlStatsUrl ? "configurada" : "NO configurada"} | secreto ${env.botStatsSecret ? "configurado" : "NO configurado"}.`
@@ -132,6 +138,9 @@ client.once("ready", async (readyClient) => {
 
 client.on("interactionCreate", (interaction) => {
   void handleCommunityRoleInteraction(interaction);
+  void handleModerationInteraction(interaction).catch((error) => {
+    console.error("[MODERACIÓN] Error procesando comando:", error);
+  });
 });
 
 client.on("guildMemberAdd", (member) => {
