@@ -10,6 +10,7 @@ export async function applyLevelsControlConfig(guildId, config, updatedAt) {
     message_cooldown_seconds: Number.isInteger(config.message_cooldown_seconds) ? config.message_cooldown_seconds : 60,
     level_up_channel_id: typeof config.level_up_channel_id === "string" ? config.level_up_channel_id : null,
     level_up_message: typeof config.level_up_message === "string" ? config.level_up_message : "¡{user} ha alcanzado el nivel {level}!",
+    level_up_image_url: typeof config.level_up_image_url === "string" ? config.level_up_image_url : "",
     role_rewards: Array.isArray(config.role_rewards) ? config.role_rewards : [],
     control_updated_at: timestamp.toISOString()
   };
@@ -28,12 +29,12 @@ export async function applyLevelsControlConfig(guildId, config, updatedAt) {
   const result = await pool.query(
     `UPDATE levels_settings SET
        enabled = $2, xp_min = $3, xp_max = $4, message_cooldown_seconds = $5,
-       level_up_channel_id = $6, level_up_message = $7, role_rewards = $8::JSONB,
-       control_updated_at = $9, updated_at = NOW()
+       level_up_channel_id = $6, level_up_message = $7, level_up_image_url = $8, role_rewards = $9::JSONB,
+       control_updated_at = $10, updated_at = NOW()
      WHERE guild_id = $1 AND (control_updated_at IS NULL OR control_updated_at < $9)
      RETURNING guild_id`,
     [guildId, settings.enabled, settings.xp_min, settings.xp_max, settings.message_cooldown_seconds,
-      settings.level_up_channel_id, settings.level_up_message, JSON.stringify(settings.role_rewards), settings.control_updated_at]
+      settings.level_up_channel_id, settings.level_up_message, settings.level_up_image_url, JSON.stringify(settings.role_rewards), settings.control_updated_at]
   );
   return result.rowCount > 0;
 }
