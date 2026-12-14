@@ -56,17 +56,18 @@ async function saveModerationAction(data) {
   );
 }
 
-function canModerateTarget(interaction, member, action) {
+function canModerateTarget(interaction, moderatorMember, member, action) {
   if (!member) return "No encuentro a ese usuario como miembro de este servidor.";
   if (member.id === interaction.user.id) return "No puedes aplicar esta sanción sobre ti mismo.";
   if (member.id === interaction.client.user.id) return "No puedes aplicar sanciones al propio NEXUS BOT.";
   if (member.id === interaction.guild.ownerId) return "No puedes sancionar al propietario del servidor.";
   if (interaction.user.id !== interaction.guild.ownerId &&
-      interaction.member.roles.highest.comparePositionTo(member.roles.highest) <= 0) {
+      moderatorMember.roles.highest.comparePositionTo(member.roles.highest) <= 0) {
     return "Tu rol debe estar por encima del rol más alto del usuario.";
   }
   const botMember = interaction.guild.members.me;
-  if (!botMember || botMember.roles.highest.comparePositionTo(member.roles.highest) <= 0) {
+  if (action !== "warn" &&
+      (!botMember || botMember.roles.highest.comparePositionTo(member.roles.highest) <= 0)) {
     return "El rol de NEXUS BOT debe estar por encima del rol más alto del usuario.";
   }
   const permissionByAction = {
@@ -75,7 +76,7 @@ function canModerateTarget(interaction, member, action) {
     timeout: PermissionFlagsBits.ModerateMembers,
     ban: PermissionFlagsBits.BanMembers
   };
-  if (!botMember.permissions.has(permissionByAction[action])) {
+  if (action !== "warn" && !botMember.permissions.has(permissionByAction[action])) {
     return "NEXUS BOT no tiene el permiso necesario para realizar esta acción.";
   }
   return null;
@@ -94,6 +95,7 @@ async function handleModerationCommand(interaction) {
   }
   await interaction.deferReply({ ephemeral: true });
 
+  let actionApplied = false;
   try {
     if (action === "unban") {
       const userId = interaction.options.getString("usuario_id", true).trim();
@@ -103,6 +105,7 @@ async function handleModerationCommand(interaction) {
         return;
       }
       await interaction.guild.members.unban(userId, reason);
+      actionApplied = true;
       await saveModerationAction({
         guildId: interaction.guildId, action, targetId: userId, targetTag: ban.user.tag,
         moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason
@@ -112,8 +115,9 @@ async function handleModerationCommand(interaction) {
     }
 
     const user = interaction.options.getUser("usuario", true);
+    const moderatorMember = await interaction.guild.members.fetch(interaction.user.id);
     const member = await interaction.guild.members.fetch(user.id).catch(() => null);
-    const restriction = canModerateTarget(interaction, member, action);
+    const restriction = canModerateTarget(interaction, moderatorMember, member, action);
     if (restriction) {
       await interaction.editReply(restriction);
       return;
@@ -126,6 +130,7 @@ async function handleModerationCommand(interaction) {
       await member.timeout(durationMinutes * 60 * 1000, reason);
     }
     if (action === "ban") await interaction.guild.members.ban(user.id, { reason });
+    actionApplied = true;
 
     await saveModerationAction({
       guildId: interaction.guildId, action, targetId: user.id, targetTag: user.tag,
@@ -141,7 +146,11 @@ async function handleModerationCommand(interaction) {
     await interaction.editReply(actionText + " " + user.tag + "." + durationText + " Motivo: " + reason);
   } catch (error) {
     console.error("[MODERACIÓN] Error en /" + action + ":", error);
-    await interaction.editReply("No se pudo completar la acción. Comprueba los permisos y la jerarquía de roles de NEXUS BOT.");
+    if (actionApplied) {
+      await interaction.editReply("La sanción se aplicó en Discord, pero no se pudo guardar en el historial. Avisa al administrador del bot.");
+    } else {
+      await interaction.editReply("No se pudo completar la acción. Comprueba los permisos y la jerarquía de roles de NEXUS BOT.");
+    }
   }
 }
 
