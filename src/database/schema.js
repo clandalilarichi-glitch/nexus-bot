@@ -67,6 +67,8 @@ export async function initializeDatabase() {
         REFERENCES guilds(id) ON DELETE CASCADE,
       channel_id VARCHAR(20) NOT NULL,
       message_id VARCHAR(20) NOT NULL UNIQUE,
+      panel_type VARCHAR(10) NOT NULL DEFAULT 'buttons'
+        CHECK (panel_type IN ('buttons', 'menu')),
       selection_mode VARCHAR(10) NOT NULL DEFAULT 'single'
         CHECK (selection_mode IN ('single', 'multiple')),
       role_options JSONB NOT NULL DEFAULT '[]'::JSONB,
@@ -76,6 +78,9 @@ export async function initializeDatabase() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE community_role_panels
+      ADD COLUMN IF NOT EXISTS panel_type VARCHAR(10) NOT NULL DEFAULT 'buttons';
 
     CREATE INDEX IF NOT EXISTS idx_community_role_panels_guild
       ON community_role_panels(guild_id);
