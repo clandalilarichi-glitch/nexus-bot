@@ -9,7 +9,7 @@ import { pool } from "../database/database.js";
 
 const MAX_TIMEOUT_MINUTES = 40320;
 
-const commandDefinitions = [
+export const moderationCommandDefinitions = [
   new SlashCommandBuilder()
     .setName("warn")
     .setDescription("Advertir a un miembro del servidor.")
@@ -43,10 +43,11 @@ const commandDefinitions = [
     .addStringOption(option => option.setName("motivo").setDescription("Motivo para retirar el baneo.").setRequired(true).setMaxLength(1000))
 ].map(command => command.toJSON());
 
-export async function registerModerationCommands() {
+export async function registerModerationCommands(additionalCommands = []) {
   const rest = new REST({ version: "10" }).setToken(env.discordToken);
-  await rest.put(Routes.applicationCommands(env.clientId), { body: commandDefinitions });
-  console.log("[MODERACIÓN] Comandos /warn, /kick, /timeout, /ban y /unban registrados.");
+  const commands = [...moderationCommandDefinitions, ...additionalCommands];
+  await rest.put(Routes.applicationCommands(env.clientId), { body: commands });
+  console.log(`[NEXUS BOT] ${commands.length} comandos globales registrados.`);
 }
 
 async function saveModerationAction(data) {
