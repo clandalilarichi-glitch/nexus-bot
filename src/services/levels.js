@@ -32,7 +32,7 @@ function calculateLevel(totalXp) {
 async function handleRank(interaction) {
   const target = interaction.options.getUser("usuario") ?? interaction.user;
   const result = await pool.query(
-    "SELECT total_xp, current_streak, longest_streak FROM levels_members WHERE guild_id = $1 AND user_id = $2",
+    "SELECT total_xp, current_streak, longest_streak, last_active_date FROM levels_members WHERE guild_id = $1 AND user_id = $2",
     [interaction.guildId, target.id]
   );
   const progress = result.rows[0];
@@ -51,13 +51,25 @@ async function handleRank(interaction) {
   const level = calculateLevel(totalXp);
   const currentLevelXp = totalXp - XP_PER_LEVEL * level ** 2;
   const requiredXp = XP_PER_LEVEL * ((level + 1) ** 2 - level ** 2);
+  const percent = Math.min(100, Math.floor((currentLevelXp / requiredXp) * 100));
+  const filled = Math.round(percent / 10);
+  const progressBar = '▰'.repeat(filled) + '▱'.repeat(10 - filled);
+  const rankResult = await pool.query(
+    'SELECT COUNT(*)::INTEGER + 1 AS position FROM levels_members WHERE guild_id = $1 AND total_xp > $2',
+    [interaction.guildId, totalXp]
+  );
+  const timezoneResult = await pool.query('SELECT timezone FROM guild_settings WHERE guild_id = $1', [interaction.guildId]);
+  const today = getGuildLocalDate(timezoneResult.rows[0]?.timezone || 'Europe/Madrid');
+  const lastActive = progress.last_active_date ? new Date(progress.last_active_date).toISOString().slice(0, 10) : null;
+  const daysSinceActive = lastActive ? (Date.parse(today + 'T00:00:00Z') - Date.parse(lastActive + 'T00:00:00Z')) / 86400000 : Infinity;
+  const currentStreak = daysSinceActive <= 1 ? Number(progress.current_streak) : 0;
   const embed = new EmbedBuilder()
     .setColor(0x5865f2)
     .setAuthor({ name: `Progreso de ${target.username}`, iconURL: target.displayAvatarURL() })
-    .setDescription(`**Nivel ${level}**\n${totalXp.toLocaleString("es-ES")} XP totales\nProgreso: ${currentLevelXp} / ${requiredXp} XP`)
+    .setDescription(`**Nivel ${level}** · Puesto **#${rankResult.rows[0].position}**\n${totalXp.toLocaleString('es-ES')} XP totales\n${progressBar} **${percent}%**\n${currentLevelXp} / ${requiredXp} XP para el siguiente nivel`)
     .addFields(
-      { name: "Racha actual", value: `${progress.current_streak} días`, inline: true },
-      { name: "Mejor racha", value: `${progress.longest_streak} días`, inline: true }
+      { name: 'Racha actual', value: `${currentStreak} días`, inline: true },
+      { name: 'Mejor racha', value: `${progress.longest_streak} días`, inline: true }
     );
   await interaction.reply({ embeds: [embed] });
 }
