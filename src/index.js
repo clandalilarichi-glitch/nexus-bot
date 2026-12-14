@@ -14,6 +14,7 @@ import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
 import { handleCommunityRoleInteraction } from "./services/community-role-interactions.js";
 import { handleModerationInteraction, registerModerationCommands } from "./services/moderation.js";
+import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } from "./services/levels.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import {
@@ -23,7 +24,7 @@ import {
 } from "./services/community-events.js";
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages]
 });
 
 const STATS_SYNC_INTERVAL = 5 * 60 * 1000;
@@ -81,7 +82,7 @@ async function syncGlobalStats() {
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
   try {
-    await registerModerationCommands();
+    await registerModerationCommands(levelsCommandDefinitions);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -138,9 +139,14 @@ client.once("ready", async (readyClient) => {
 
 client.on("interactionCreate", (interaction) => {
   void handleCommunityRoleInteraction(interaction);
+  void handleLevelsInteraction(interaction);
   void handleModerationInteraction(interaction).catch((error) => {
     console.error("[MODERACIÓN] Error procesando comando:", error);
   });
+});
+
+client.on("messageCreate", (message) => {
+  void awardMessageXp(message);
 });
 
 client.on("guildMemberAdd", (member) => {
