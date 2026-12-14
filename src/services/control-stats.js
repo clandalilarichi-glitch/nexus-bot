@@ -3,7 +3,7 @@ import { getGuildUsageStats } from "../database/guilds.js";
 
 let syncInProgress = false;
 
-export async function publishGlobalStats() {
+export async function publishGlobalStats(guildIds = []) {
   if (!env.controlStatsUrl || !env.botStatsSecret) {
     return { skipped: true, reason: "integration_not_configured" };
   }
@@ -28,13 +28,17 @@ export async function publishGlobalStats() {
       throw new Error("Las estadísticas globales contienen valores no válidos.");
     }
 
+    if (!Array.isArray(guildIds) || guildIds.some((id) => typeof id !== "string" || !/^\\d{17,20}$/.test(id))) {
+      throw new Error("La lista de servidores contiene identificadores no válidos.");
+    }
+
     const response = await fetch(env.controlStatsUrl, {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${env.botStatsSecret}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ guildCount, estimatedUserCount }),
+      body: JSON.stringify({ guildCount, estimatedUserCount, guildIds: [...new Set(guildIds)] }),
       signal: AbortSignal.timeout(10000)
     });
 
