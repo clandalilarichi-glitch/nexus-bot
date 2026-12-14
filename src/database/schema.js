@@ -43,8 +43,14 @@ export async function initializeDatabase() {
       guild_id VARCHAR(20) PRIMARY KEY
         REFERENCES guilds(id) ON DELETE CASCADE,
       status VARCHAR(30) NOT NULL DEFAULT 'premium_permanent',
+      expires_at TIMESTAMPTZ,
+      trial_used BOOLEAN NOT NULL DEFAULT FALSE,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE control_premium_entitlements
+      ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS trial_used BOOLEAN NOT NULL DEFAULT FALSE;
 
     CREATE TABLE IF NOT EXISTS module_settings (
       id BIGSERIAL PRIMARY KEY,
