@@ -1,4 +1,4 @@
-import { getCommunityRolePanel, isGuildPremium } from "../database/community-role-panels.js";
+import { getCommunityRolePanel } from "../database/community-role-panels.js";
 
 function isManageableRole(member, role) {
   return Boolean(role && role.editable && !role.managed && role.id !== member.guild.id);
@@ -49,12 +49,6 @@ export async function handleCommunityRoleInteraction(interaction) {
       return true;
     }
 
-    const requiresPremium = panel.panel_type === "menu" || panel.selection_mode === "multiple";
-    if (requiresPremium && !(await isGuildPremium(interaction.guildId))) {
-      await replyEphemeral(interaction, "Esta función requiere una suscripción NEXUS BOT PREMIUM.");
-      return true;
-    }
-
     const configuredRoles = Array.isArray(panel.role_options)
       ? panel.role_options
       : [];
@@ -98,7 +92,6 @@ export async function handleCommunityRoleInteraction(interaction) {
         await member.roles.remove(selectedRole, "Selección de rol de Comunidad");
         await replyEphemeral(interaction, "Se ha retirado el rol **" + selectedRole.name + "**.");
       } else {
-        const removeRoles = roles.filter((role) => member.roles.cache.has(role.id));
         const otherCurrentRoles = currentRoleIds.filter((id) => id !== selectedRole.id);
         const toRemove = await Promise.all(otherCurrentRoles.map((id) => interaction.guild.roles.fetch(id)));
         if (toRemove.some((role) => !isManageableRole(member, role))) {
