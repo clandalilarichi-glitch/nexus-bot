@@ -200,11 +200,14 @@ export async function initializeDatabase() {
         CHECK (message_cooldown_seconds BETWEEN 10 AND 3600),
       level_up_channel_id VARCHAR(20),
       level_up_message TEXT NOT NULL DEFAULT '¡{user} ha alcanzado el nivel {level}!',
+      level_up_image_url TEXT NOT NULL DEFAULT '',
       role_rewards JSONB NOT NULL DEFAULT '[]'::JSONB,
       voice_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       control_updated_at TIMESTAMPTZ,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE levels_settings ADD COLUMN IF NOT EXISTS level_up_image_url TEXT NOT NULL DEFAULT '';
 
     CREATE TABLE IF NOT EXISTS levels_members (
       guild_id VARCHAR(20) NOT NULL
