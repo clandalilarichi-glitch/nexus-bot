@@ -17,12 +17,18 @@ const ACTIVITIES = {
     key: "exploration", type: "exploration", config: "exploration", cooldownKey: "exploration",
     defaultCooldown: 420, defaultXp: 16, mission: "exploration", emoji: "🧭", title: "¡Exploración completada!",
     description: "Has explorado", zoneDefault: "whispering_forest", disabledMessage: "La exploración RPG está desactivada en este servidor."
+  },
+  chop: {
+    key: "woodcutting", type: "woodcutting", config: "woodcutting", cooldownKey: "woodcutting",
+    defaultCooldown: 360, defaultXp: 12, mission: "woodcutting", emoji: "🪓", title: "¡Madera recolectada!",
+    description: "Has talado árboles en", zoneDefault: "forest_grove", disabledMessage: "La tala RPG está desactivada en este servidor."
   }
 };
 const CHOICES = {
   fish: [{ name: "Ribera tranquila", value: "riverbank" }],
   mine: [{ name: "Mina de cobre", value: "copper_mine" }],
-  explore: [{ name: "Bosque susurrante", value: "whispering_forest" }]
+  explore: [{ name: "Bosque susurrante", value: "whispering_forest" }],
+  chop: [{ name: "Arboleda del roble", value: "forest_grove" }]
 };
 
 export const economyRpgActivityCommandDefinitions = [
@@ -31,7 +37,9 @@ export const economyRpgActivityCommandDefinitions = [
   new SlashCommandBuilder().setName("mine").setDescription("Extrae minerales y materiales para tu inventario global.")
     .addStringOption(o => o.setName("zona").setDescription("Mina donde quieres trabajar.").setRequired(false).addChoices(...CHOICES.mine)).toJSON(),
   new SlashCommandBuilder().setName("explore").setDescription("Explora lugares y encuentra materiales y tesoros.")
-    .addStringOption(o => o.setName("zona").setDescription("Lugar que quieres explorar.").setRequired(false).addChoices(...CHOICES.explore)).toJSON()
+    .addStringOption(o => o.setName("zona").setDescription("Lugar que quieres explorar.").setRequired(false).addChoices(...CHOICES.explore)).toJSON(),
+  new SlashCommandBuilder().setName("chop").setDescription("Tala árboles y consigue madera para tu inventario global.")
+    .addStringOption(o => o.setName("zona").setDescription("Bosque donde quieres talar.").setRequired(false).addChoices(...CHOICES.chop)).toJSON()
 ];
 
 function chooseWeighted(rows) {
