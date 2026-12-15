@@ -1,5 +1,6 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from "discord.js";
 import { pool } from "../database/database.js";
+import { applyGlobalEconomyTransaction } from "../database/economy-rpg.js";
 
 const DEFAULT_ROBBERY_SETTINGS = { success_chance_percent: 50, cooldown_minutes: 60, max_amount: 5000, fine_percent: 25 };
 
@@ -33,36 +34,33 @@ export const economyExtraCommandDefinitions = [
 
 async function handleEconomyRanking(interaction) {
   const result = await pool.query(
-    `SELECT user_id, balance,
-            ROW_NUMBER() OVER (ORDER BY balance DESC, updated_at ASC, user_id ASC) AS position
-     FROM economy_wallets
-     WHERE guild_id=$1 AND balance > 0
-     ORDER BY balance DESC, updated_at ASC, user_id ASC
-     LIMIT 10`,
-    [interaction.guildId]
+    `SELECT w.user_id,w.balance,
+            ROW_NUMBER() OVER (ORDER BY w.balance DESC,w.updated_at ASC,w.user_id ASC) AS position
+     FROM economy_global_wallets w
+     WHERE w.balance > 0
+     ORDER BY w.balance DESC,w.updated_at ASC,w.user_id ASC
+     LIMIT 10`
   );
   if (!result.rowCount) {
-    await interaction.reply({ content: "Todavía no hay miembros con monedas para mostrar en el ranking.", ephemeral: true });
+    await interaction.reply({ content: "Todavía no hay miembros con monedas para mostrar en el ranking global.", ephemeral: true });
     return;
   }
-  const lines = result.rows.map((row, index) =>
-    (index + 1) + ". <@" + row.user_id + "> — **" + Number(row.balance).toLocaleString("es-ES") + " 🪙**"
+  const lines = result.rows.map((row,index) =>
+    (index+1) + ". <@" + row.user_id + "> — **" + Number(row.balance).toLocaleString("es-ES") + " 🪙**"
   );
   const ownPosition = await pool.query(
-    `SELECT position, balance FROM (
-       SELECT user_id, balance,
-              ROW_NUMBER() OVER (ORDER BY balance DESC, updated_at ASC, user_id ASC) AS position
-       FROM economy_wallets WHERE guild_id=$1 AND balance > 0
-     ) ranked WHERE user_id=$2`,
-    [interaction.guildId, interaction.user.id]
+    `SELECT position,balance FROM (
+       SELECT user_id,balance,
+              ROW_NUMBER() OVER (ORDER BY balance DESC,updated_at ASC,user_id ASC) AS position
+       FROM economy_global_wallets WHERE balance > 0
+     ) ranked WHERE user_id=$1`,
+    [interaction.user.id]
   );
   let footer = "";
-  if (ownPosition.rowCount) {
-    footer = "\\n\\nTu posición: **#" + ownPosition.rows[0].position +
-      "** · Saldo: **" + Number(ownPosition.rows[0].balance).toLocaleString("es-ES") + " 🪙**";
-  }
+  if (ownPosition.rowCount) footer = "\\n\\nTu posición global: **#" + ownPosition.rows[0].position +
+    "** · Saldo: **" + Number(ownPosition.rows[0].balance).toLocaleString("es-ES") + " 🪙**";
   await interaction.reply({
-    content: "**🏆 Ranking de economía · Top 10**\\n\\n" + lines.join("\\n") + footer,
+    content: "**🏆 Ranking global de economía · Top 10**\\n\\n" + lines.join("\\n") + footer,
     allowedMentions: { parse: [] }
   });
 }
@@ -217,45 +215,22 @@ async function handleAddMoney(interaction) {
     await interaction.reply({ content: "Debes indicar el motivo de la entrega.", ephemeral: true });
     return;
   }
-  const client = await pool.connect();
-  let balance;
-  try {
-    await client.query("BEGIN");
-    await client.query(
-      `INSERT INTO economy_wallets (guild_id,user_id) VALUES ($1,$2)
-       ON CONFLICT (guild_id,user_id) DO NOTHING`,
-      [interaction.guildId, target.id]
-    );
-    const wallet = await client.query(
-      "SELECT balance FROM economy_wallets WHERE guild_id=$1 AND user_id=$2 FOR UPDATE",
-      [interaction.guildId, target.id]
-    );
-    const current = Number(wallet.rows[0].balance);
-    balance = current + amount;
-    if (!Number.isSafeInteger(balance)) throw new Error("El saldo supera el límite admitido.");
-    await client.query(
-      `UPDATE economy_wallets SET balance=$3,lifetime_earned=lifetime_earned+$4,updated_at=NOW()
-       WHERE guild_id=$1 AND user_id=$2`,
-      [interaction.guildId, target.id, balance, amount]
-    );
-    await client.query(
-      `INSERT INTO economy_transactions
-       (guild_id,user_id,amount,balance_after,transaction_type,idempotency_key,metadata)
-       VALUES ($1,$2,$3,$4,'admin_add',$5,$6::jsonb)`,
-      [interaction.guildId, target.id, amount, balance, "admin-add:" + interaction.id,
-       JSON.stringify({ moderatorId: interaction.user.id, reason })]
-    );
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw error;
-  } finally {
-    client.release();
+  const result = await applyGlobalEconomyTransaction({
+    userId: target.id,
+    amount,
+    transactionType: "admin_add",
+    idempotencyKey: "admin-add:" + interaction.id,
+    sourceGuildId: interaction.guildId,
+    metadata: { moderatorId: interaction.user.id, reason }
+  });
+  if (!result.success) {
+    await interaction.reply({ content: "No se pudo completar la entrega de monedas.", ephemeral: true });
+    return;
   }
   await interaction.reply({
     content: "✅ " + interaction.user.toString() + " ha entregado **" + amount.toLocaleString("es-ES") +
       " 🪙** a " + target.toString() + ".\\nMotivo: " + reason +
-      "\\nNuevo saldo: **" + balance.toLocaleString("es-ES") + " 🪙**.",
+      "\\nNuevo saldo global: **" + result.balance.toLocaleString("es-ES") + " 🪙**.",
     allowedMentions: { users: [target.id] }
   });
 }
