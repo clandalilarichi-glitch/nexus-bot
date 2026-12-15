@@ -251,12 +251,12 @@ async function runActivity(interaction, commandName, activity) {
     amount: commandName === "explore" ? 1 : result.quantity
   });
   const toolBonusText = result.toolLevel > 0
-    ? "\\n**Bonificación herramienta nivel " + result.toolLevel + ":** +" + (result.toolLevel * 4) + "% de peso para botines poco comunes o superiores y " + (result.toolLevel * 10) + "% de probabilidad de una unidad extra."
+    ? "\n**Bonificación herramienta nivel " + result.toolLevel + ":** +" + (result.toolLevel * 4) + "% de peso para botines poco comunes o superiores y " + (result.toolLevel * 10) + "% de probabilidad de una unidad extra."
     : "";
   const embed = new EmbedBuilder()
     .setColor(0x3498db)
     .setTitle(activity.emoji + " " + activity.title)
-    .setDescription(activity.description + " **" + result.location + "** y conseguido **" + result.quantity + " × " + result.item + "**." + (result.bonusYield ? "\\n¡La herramienta ha conseguido una unidad adicional!" : "") + toolBonusText)
+    .setDescription(activity.description + " **" + result.location + "** y conseguido **" + result.quantity + " × " + result.item + "**." + (result.bonusYield ? "\n¡La herramienta ha conseguido una unidad adicional!" : "") + toolBonusText)
     .addFields(
       { name: "Rareza", value: result.rarity, inline: true },
       { name: "Experiencia", value: "+" + result.xpGain + " XP", inline: true },
