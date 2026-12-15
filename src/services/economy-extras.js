@@ -1,9 +1,12 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from "discord.js";
 import { pool } from "../database/database.js";
 
-const ROB_SUCCESS_CHANCE = 0.5;
-const ROB_COOLDOWN_MS = 60 * 60 * 1000;
-const ROB_FINE_RATE = 0.25;
+const DEFAULT_ROBBERY_SETTINGS = { success_chance_percent: 50, cooldown_minutes: 60, max_amount: 5000, fine_percent: 25 };
+
+async function getRobberySettings(guildId) {
+  const result = await pool.query("SELECT settings->'robbery' AS robbery FROM economy_settings WHERE guild_id=$1", [guildId]);
+  return { ...DEFAULT_ROBBERY_SETTINGS, ...(result.rows[0]?.robbery || {}) };
+}
 
 export const economyExtraCommandDefinitions = [
   new SlashCommandBuilder()
@@ -72,6 +75,11 @@ async function handleRob(interaction) {
     return;
   }
 
+  const robberySettings = await getRobberySettings(interaction.guildId);
+  if (amount > robberySettings.max_amount) {
+    await interaction.reply({ content: "El límite máximo de robo de este servidor es **" + Number(robberySettings.max_amount).toLocaleString("es-ES") + " 🪙**.", ephemeral: true });
+    return;
+  }
   const client = await pool.connect();
   let outcome;
   try {
@@ -108,7 +116,7 @@ async function handleRob(interaction) {
       [interaction.guildId, interaction.user.id]
     );
     const lastAttempt = previous.rows[0]?.claimed_at ? new Date(previous.rows[0].claimed_at) : null;
-    const nextAttempt = lastAttempt ? new Date(lastAttempt.getTime() + ROB_COOLDOWN_MS) : null;
+    const nextAttempt = lastAttempt ? new Date(lastAttempt.getTime() + Number(robberySettings.cooldown_minutes) * 60 * 1000) : null;
     if (nextAttempt && nextAttempt > new Date()) {
       await client.query("ROLLBACK");
       await interaction.reply({
@@ -118,7 +126,7 @@ async function handleRob(interaction) {
       return;
     }
 
-    const success = Math.random() < ROB_SUCCESS_CHANCE;
+    const success = Math.random() < Number(robberySettings.success_chance_percent) / 100;
     const claimKey = "rob:" + interaction.id;
     await client.query(
       `INSERT INTO economy_claims (guild_id,user_id,claim_type,claim_key,reward_amount)
@@ -149,7 +157,7 @@ async function handleRob(interaction) {
       );
       outcome = { success: true, amount, balance: thiefAfter };
     } else {
-      const fine = Math.min(thiefBalance, Math.max(1, Math.floor(amount * ROB_FINE_RATE)));
+      const fine = Math.min(thiefBalance, Math.max(1, Math.floor(amount * Number(robberySettings.fine_percent) / 100)));
       const thiefAfter = thiefBalance - fine;
       if (fine > 0) {
         await client.query(
