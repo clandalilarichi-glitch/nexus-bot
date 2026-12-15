@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
-import { getEconomyWallet, transferEconomyCoins } from "../database/economy.js";
+import { getGlobalEconomyWallet, transferGlobalEconomyCoins, claimGlobalDailyReward } from "../database/economy-rpg.js";
 
 const DAILY_REWARD = 100;
 const WEEKLY_MISSIONS = [
@@ -535,77 +535,28 @@ export const economyCommandDefinitions = [
 
 async function handleBalance(interaction) {
   const target = interaction.options.getUser("usuario") ?? interaction.user;
-  const wallet = await getEconomyWallet(interaction.guildId, target.id);
+  const wallet = await getGlobalEconomyWallet(target.id);
   const embed = new EmbedBuilder()
     .setColor(0x5865f2)
-    .setAuthor({ name: "Monedero de " + target.username, iconURL: target.displayAvatarURL() })
+    .setAuthor({ name: "Monedero global de " + target.username, iconURL: target.displayAvatarURL() })
     .setDescription("**" + wallet.balance.toLocaleString("es-ES") + " 🪙**")
     .addFields(
+      { name: "En banco", value: wallet.bank_balance.toLocaleString("es-ES") + " 🪙", inline: true },
+      { name: "Nivel / XP", value: wallet.level.toLocaleString("es-ES") + " / " + wallet.xp.toLocaleString("es-ES"), inline: true },
       { name: "Total ganado", value: wallet.lifetime_earned.toLocaleString("es-ES") + " 🪙", inline: true },
       { name: "Total gastado", value: wallet.lifetime_spent.toLocaleString("es-ES") + " 🪙", inline: true }
     );
   await interaction.reply({ embeds: [embed], ephemeral: target.id !== interaction.user.id });
 }
 
-async function claimDaily(guildId, userId) {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    await client.query(
-      `INSERT INTO economy_wallets (guild_id, user_id)
-       VALUES ($1, $2) ON CONFLICT (guild_id, user_id) DO NOTHING`,
-      [guildId, userId]
-    );
-    await client.query(
-      "SELECT balance FROM economy_wallets WHERE guild_id = $1 AND user_id = $2 FOR UPDATE",
-      [guildId, userId]
-    );
-    const previous = await client.query(
-      `SELECT claimed_at FROM economy_claims
-       WHERE guild_id = $1 AND user_id = $2 AND claim_type = 'daily'
-       ORDER BY claimed_at DESC LIMIT 1`,
-      [guildId, userId]
-    );
-    const now = new Date();
-    const lastClaim = previous.rows[0]?.claimed_at ? new Date(previous.rows[0].claimed_at) : null;
-    const nextClaimAt = lastClaim ? new Date(lastClaim.getTime() + DAILY_COOLDOWN_MS) : null;
-    if (nextClaimAt && nextClaimAt > now) {
-      await client.query("ROLLBACK");
-      return { success: false, nextClaimAt };
-    }
-
-    const walletResult = await client.query(
-      "SELECT balance FROM economy_wallets WHERE guild_id = $1 AND user_id = $2",
-      [guildId, userId]
-    );
-    const balance = Number(walletResult.rows[0].balance) + DAILY_REWARD;
-    const claimKey = "daily:" + now.toISOString();
-    const transaction = await client.query(
-      `INSERT INTO economy_transactions
-       (guild_id, user_id, amount, balance_after, transaction_type, idempotency_key, metadata)
-       VALUES ($1, $2, $3, $4, 'daily_reward', $5, $6::jsonb)
-       RETURNING id`,
-      [guildId, userId, DAILY_REWARD, balance, claimKey, JSON.stringify({ source: "daily_command" })]
-    );
-    await client.query(
-      `INSERT INTO economy_claims (guild_id, user_id, claim_type, claim_key, reward_amount)
-       VALUES ($1, $2, 'daily', $3, $4)`,
-      [guildId, userId, claimKey, DAILY_REWARD]
-    );
-    await client.query(
-      `UPDATE economy_wallets
-       SET balance = $3, lifetime_earned = lifetime_earned + $4, updated_at = NOW()
-       WHERE guild_id = $1 AND user_id = $2`,
-      [guildId, userId, balance, DAILY_REWARD]
-    );
-    await client.query("COMMIT");
-    return { success: true, balance, transactionId: Number(transaction.rows[0].id) };
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
+async function claimDaily(guildId, userId, interactionId, sourceGuildId) {
+  return claimGlobalDailyReward({
+    userId,
+    reward: DAILY_REWARD,
+    cooldownHours: 24,
+    idempotencyKey: "daily:" + interactionId,
+    sourceGuildId
+  });
 }
 
 async function handlePay(interaction) {
@@ -619,11 +570,11 @@ async function handlePay(interaction) {
     await interaction.reply({ content: "No puedes transferirte monedas a ti mismo.", ephemeral: true });
     return;
   }
-  const result = await transferEconomyCoins({
-    guildId: interaction.guildId,
+  const result = await transferGlobalEconomyCoins({
     fromUserId: interaction.user.id,
     toUserId: recipient.id,
     amount,
+    sourceGuildId: interaction.guildId,
     idempotencyKey: "pay:" + interaction.id
   });
   if (!result.success) {
@@ -635,13 +586,13 @@ async function handlePay(interaction) {
   }
   await interaction.reply({
     content: "Has transferido **" + amount.toLocaleString("es-ES") + " 🪙** a " + recipient.toString() +
-      ". Tu nuevo saldo es **" + result.senderBalance.toLocaleString("es-ES") + " 🪙**.",
+      ". Tu nuevo saldo global es **" + result.senderBalance.toLocaleString("es-ES") + " 🪙**.",
     allowedMentions: { users: [recipient.id] }
   });
 }
 
 async function handleDaily(interaction) {
-  const result = await claimDaily(interaction.guildId, interaction.user.id);
+  const result = await claimDaily(interaction.guildId, interaction.user.id, interaction.id, interaction.guildId);
   if (!result.success) {
     const timestamp = Math.floor(result.nextClaimAt.getTime() / 1000);
     await interaction.reply({
