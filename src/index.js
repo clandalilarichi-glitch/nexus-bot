@@ -17,6 +17,8 @@ import { handleModerationInteraction, registerModerationCommands } from "./servi
 import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } from "./services/levels.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
+import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
+import { handleTicketsInteraction, processInactiveTickets, recordTicketActivity } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -35,6 +37,8 @@ let premiumSyncTimer = null;
 let communitySyncTimer = null;
 let communityChannelsSyncTimer = null;
 let levelsSyncTimer = null;
+let ticketsSyncTimer = null;
+let ticketsSweepTimer = null;
 let isShuttingDown = false;
 
 async function syncGlobalStats() {
@@ -112,6 +116,8 @@ client.once("ready", async (readyClient) => {
   await syncPremiumEntitlements();
   await syncCommunityConfigurations(readyClient);
   await syncLevelsConfigurations();
+  await syncTicketsConfigurations(readyClient);
+  await processInactiveTickets(readyClient);
   await syncCommunityChannels(readyClient);
 
   if (communitySyncTimer) clearInterval(communitySyncTimer);
@@ -126,6 +132,14 @@ client.once("ready", async (readyClient) => {
     void syncCommunityChannels(client);
   }, 60 * 1000);
   communityChannelsSyncTimer.unref?.();
+
+  if (ticketsSyncTimer) clearInterval(ticketsSyncTimer);
+  ticketsSyncTimer = setInterval(() => { void syncTicketsConfigurations(client); }, 60 * 1000);
+  ticketsSyncTimer.unref?.();
+
+  if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
+  ticketsSweepTimer = setInterval(() => { void processInactiveTickets(client); }, 60 * 1000);
+  ticketsSweepTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
   levelsSyncTimer = setInterval(() => {
@@ -149,6 +163,7 @@ client.once("ready", async (readyClient) => {
 client.on("interactionCreate", (interaction) => {
   void handleCommunityRoleInteraction(interaction);
   void handleLevelsInteraction(interaction);
+  void handleTicketsInteraction(interaction);
   void handleModerationInteraction(interaction).catch((error) => {
     console.error("[MODERACIÓN] Error procesando comando:", error);
   });
@@ -156,6 +171,7 @@ client.on("interactionCreate", (interaction) => {
 
 client.on("messageCreate", (message) => {
   void awardMessageXp(message);
+  void recordTicketActivity(message);
 });
 
 client.on("guildMemberAdd", (member) => {
