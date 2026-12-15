@@ -87,7 +87,7 @@ const ECONOMY_RPG_SCHEMA = `
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (user_id, item_key)
   );
-  CREATE INDEX IF NOT EXISTS idx_economy_global_inventory_item ON economy_inventory(item_key);
+  CREATE INDEX IF NOT EXISTS idx_economy_global_inventory_item ON economy_global_inventory(item_key);
 
   CREATE TABLE IF NOT EXISTS economy_item_instances (
     instance_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -707,4 +707,76 @@ export async function settleGlobalCasinoBet({ userId, bet, payout, game, choice 
   } finally {
     client.release();
   }
+}
+
+
+export async function purchaseGuildShopItem({ guildId, userId, itemKey, quantity = 1, idempotencyKey }) {
+  validateDiscordUserId(guildId);
+  validateDiscordUserId(userId);
+  if (typeof itemKey !== "string" || !/^[a-z0-9_-]{1,80}$/i.test(itemKey)) throw new TypeError("Artículo no válido.");
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100) throw new TypeError("Cantidad no válida.");
+  if (typeof idempotencyKey !== "string" || !idempotencyKey) throw new TypeError("Falta la clave de idempotencia.");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    await client.query("INSERT INTO economy_global_wallets (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    const duplicate = await client.query("SELECT balance_after FROM economy_global_transactions WHERE user_id=$1 AND idempotency_key=$2", [userId,idempotencyKey]);
+    if (duplicate.rowCount) {
+      await client.query("COMMIT");
+      return { success: true, duplicate: true, balance: Number(duplicate.rows[0].balance_after) };
+    }
+    const itemResult = await client.query(
+      "SELECT item_key,name,description,category,price,stock,active,metadata FROM economy_shop_items WHERE guild_id=$1 AND item_key=$2 AND active=TRUE FOR UPDATE",
+      [guildId,itemKey]
+    );
+    const item = itemResult.rows[0];
+    if (!item) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: "item_not_found" };
+    }
+    if (item.stock !== null && Number(item.stock) < quantity) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: "out_of_stock" };
+    }
+    const total = Number(item.price) * quantity;
+    if (!Number.isSafeInteger(total) || total <= 0) throw new Error("Importe de compra no válido.");
+    const wallet = await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE", [userId]);
+    const before = Number(wallet.rows[0].balance);
+    if (before < total) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: "insufficient_funds", balance: before, total };
+    }
+    const after = before-total;
+    await client.query(
+      `INSERT INTO economy_items (item_key,name,description,item_type,base_value,metadata)
+       VALUES ($1,$2,$3,'other',$4,$5::jsonb)
+       ON CONFLICT (item_key) DO UPDATE SET name=EXCLUDED.name,description=EXCLUDED.description,
+         base_value=EXCLUDED.base_value,metadata=EXCLUDED.metadata,updated_at=NOW()`,
+      [itemKey,item.name,item.description || "",Number(item.price),JSON.stringify({guildShopCategory:item.category,sourceGuildId:guildId,shopMetadata:item.metadata || {}})]
+    );
+    await client.query(
+      "INSERT INTO economy_global_transactions (user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES ($1,$2,$3,'shop_purchase',$4,$5,$6::jsonb)",
+      [userId,-total,after,guildId,idempotencyKey,JSON.stringify({itemKey,quantity,unitPrice:Number(item.price),shopGuildId:guildId})]
+    );
+    await client.query(
+      "UPDATE economy_global_wallets SET balance=$2,lifetime_spent=lifetime_spent+$3,updated_at=NOW() WHERE user_id=$1",
+      [userId,after,total]
+    );
+    await client.query(
+      `INSERT INTO economy_global_inventory (user_id,item_key,quantity)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (user_id,item_key) DO UPDATE
+       SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()`,
+      [userId,itemKey,quantity]
+    );
+    if (item.stock !== null) {
+      await client.query("UPDATE economy_shop_items SET stock=stock-$3,updated_at=NOW() WHERE guild_id=$1 AND item_key=$2", [guildId,itemKey,quantity]);
+    }
+    await client.query("COMMIT");
+    return { success:true, name:item.name, quantity, total, balance:after };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { client.release(); }
 }
