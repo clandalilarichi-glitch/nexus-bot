@@ -1,5 +1,5 @@
 import { SlashCommandBuilder } from "discord.js";
-import { pool } from "../database/database.js";
+import { settleGlobalCasinoBet } from "../database/economy-rpg.js";
 
 const MAX_CASINO_BET = 100000;
 
@@ -101,60 +101,25 @@ export async function handleEconomyCasinoInteraction(interaction) {
       return;
     }
 
-    const client = await pool.connect();
-    let result;
-    try {
-      await client.query("BEGIN");
-      await client.query(
-        "INSERT INTO economy_wallets (guild_id,user_id) VALUES ($1,$2) ON CONFLICT (guild_id,user_id) DO NOTHING",
-        [interaction.guildId, interaction.user.id]
-      );
-      const wallet = await client.query(
-        "SELECT balance FROM economy_wallets WHERE guild_id=$1 AND user_id=$2 FOR UPDATE",
-        [interaction.guildId, interaction.user.id]
-      );
-      const balanceBefore = Number(wallet.rows[0].balance);
-      if (balanceBefore < bet) {
-        await client.query("ROLLBACK");
-        await interaction.reply({ content: "No tienes suficientes monedas para esa apuesta. Tu saldo es **" +
-          balanceBefore.toLocaleString("es-ES") + " 🪙**.", ephemeral: true });
-        return;
-      }
-
-      const payout = Math.floor(bet * outcome.multiplier);
-      const balanceAfter = balanceBefore - bet + payout;
-      if (!Number.isSafeInteger(balanceAfter) || balanceAfter < 0) throw new Error("Saldo de casino no válido.");
-      const transactionDelta = payout - bet;
-      if (transactionDelta !== 0) {
-        await client.query(
-          `INSERT INTO economy_transactions
-           (guild_id,user_id,amount,balance_after,transaction_type,idempotency_key,metadata)
-           VALUES ($1,$2,$3,$4,'casino_play',$5,$6::jsonb)`,
-          [interaction.guildId, interaction.user.id, transactionDelta, balanceAfter, "casino:" + interaction.id,
-            JSON.stringify({ game, bet, payout, multiplier: outcome.multiplier, choice })]
-        );
-      }
-      await client.query(
-        `UPDATE economy_wallets SET balance=$3,
-          lifetime_earned=lifetime_earned+$4,
-          lifetime_spent=lifetime_spent+$5,
-          updated_at=NOW()
-         WHERE guild_id=$1 AND user_id=$2`,
-        [interaction.guildId, interaction.user.id, balanceAfter, payout, bet]
-      );
-      await client.query(
-        `INSERT INTO economy_claims (guild_id,user_id,claim_type,claim_key,reward_amount)
-         VALUES ($1,$2,'casino',$3,$4)`,
-        [interaction.guildId, interaction.user.id, "casino:" + interaction.id, payout]
-      );
-      await client.query("COMMIT");
-      result = { payout, balanceAfter, net: transactionDelta };
-    } catch (error) {
-      await client.query("ROLLBACK").catch(() => {});
-      throw error;
-    } finally {
-      client.release();
+    const payout = Math.floor(bet * outcome.multiplier);
+    const settled = await settleGlobalCasinoBet({
+      userId: interaction.user.id,
+      bet,
+      payout,
+      game,
+      choice,
+      sourceGuildId: interaction.guildId,
+      idempotencyKey: "casino:" + interaction.id
+    });
+    if (!settled.success) {
+      await interaction.reply({
+        content: "No tienes suficientes monedas para esa apuesta. Tu saldo global es **" +
+          settled.balance.toLocaleString("es-ES") + " 🪙**.",
+        ephemeral: true
+      });
+      return;
     }
+    const result = { payout, balanceAfter: settled.balanceAfter, net: settled.net };
 
     const status = result.net > 0 ? "🎉 Has ganado **" + result.net.toLocaleString("es-ES") + " 🪙** netas." :
       result.net < 0 ? "Has perdido **" + Math.abs(result.net).toLocaleString("es-ES") + " 🪙**." :
