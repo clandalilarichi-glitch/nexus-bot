@@ -12,11 +12,18 @@ const ECONOMY_RPG_SCHEMA = `
     level INTEGER NOT NULL DEFAULT 1 CHECK (level >= 1),
     xp BIGINT NOT NULL DEFAULT 0 CHECK (xp >= 0),
     reputation BIGINT NOT NULL DEFAULT 0,
+    energy INTEGER NOT NULL DEFAULT 100 CHECK (energy >= 0),
+    max_energy INTEGER NOT NULL DEFAULT 100 CHECK (max_energy >= 1),
+    energy_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     total_messages BIGINT NOT NULL DEFAULT 0 CHECK (total_messages >= 0),
     total_voice_minutes BIGINT NOT NULL DEFAULT 0 CHECK (total_voice_minutes >= 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+
+  ALTER TABLE economy_profiles ADD COLUMN IF NOT EXISTS energy INTEGER NOT NULL DEFAULT 100;
+  ALTER TABLE economy_profiles ADD COLUMN IF NOT EXISTS max_energy INTEGER NOT NULL DEFAULT 100;
+  ALTER TABLE economy_profiles ADD COLUMN IF NOT EXISTS energy_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
   CREATE TABLE IF NOT EXISTS economy_global_wallets (
     user_id VARCHAR(20) PRIMARY KEY REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
