@@ -18,7 +18,7 @@ import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } fro
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
-import { handleTicketsInteraction, processInactiveTickets, recordTicketActivity } from "./services/tickets.js";
+import { handleTicketsInteraction, processInactiveTickets, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -88,7 +88,7 @@ async function syncGlobalStats() {
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
   try {
-    await registerModerationCommands(levelsCommandDefinitions);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
