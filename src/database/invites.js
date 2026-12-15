@@ -128,17 +128,29 @@ export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId,
 }
 
 export async function recordInviteLeave(guildId, userId) {
-  const result = await pool.query(
-    `UPDATE invite_uses SET left_at = NOW()
-     WHERE id = (
-       SELECT id FROM invite_uses
-       WHERE guild_id = $1 AND invited_user_id = $2 AND left_at IS NULL
-       ORDER BY joined_at DESC LIMIT 1
-     )
-     RETURNING id`,
-    [guildId, userId]
-  );
-  return result.rowCount > 0;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    // Usa el mismo bloqueo que recordInviteJoin para evitar carreras entre salida y reincorporación.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", [guildId, userId]);
+    const result = await client.query(
+      `UPDATE invite_uses SET left_at = NOW()
+       WHERE id = (
+         SELECT id FROM invite_uses
+         WHERE guild_id = $1 AND invited_user_id = $2 AND left_at IS NULL
+         ORDER BY joined_at DESC LIMIT 1
+       )
+       RETURNING id`,
+      [guildId, userId]
+    );
+    await client.query("COMMIT");
+    return result.rowCount > 0;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function getInvitesSettings(guildId) {
