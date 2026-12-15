@@ -14,7 +14,17 @@ async function getInteractionMember(interaction) {
 
 function isStaff(member, roleIds = []) {
   if (!member) return false;
-  return roleIds.some(id => member.roles.cache.has(id));
+  if (member.id === member.guild.ownerId) return true;
+  const staffPermissions = [
+    PermissionFlagsBits.Administrator,
+    PermissionFlagsBits.ManageGuild,
+    PermissionFlagsBits.ManageMessages,
+    PermissionFlagsBits.ModerateMembers,
+    PermissionFlagsBits.KickMembers,
+    PermissionFlagsBits.BanMembers
+  ];
+  return staffPermissions.some(permission => member.permissions.has(permission)) ||
+    roleIds.some(id => member.roles.cache.has(id));
 }
 
 async function logTicketEvent(client, guildId, content) {
@@ -162,8 +172,13 @@ async function beginClose(client, ticket, actorId, channel, automatic=false) {
   if(!changed.rowCount) return false;
   await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'closed',$3::jsonb)",[ticket.id,actorId,JSON.stringify({automatic})]);
   await logTicketEvent(client, ticket.guild_id, "🔒 Ticket #" + ticket.id + " cerrado" + (automatic ? " automáticamente" : "") + " · <#" + ticket.channel_id + ">");
-  const staffText=ticket.claimed_by?`La persona que atendió tu ticket fue <@${ticket.claimed_by}>.`:"No se registró una persona asignada a este ticket.";
-  const content=`<@${ticket.user_id}> · Tu ticket se ha cerrado${automatic?" automáticamente":""}. ${staffText}\n\n**Valora la atención recibida seleccionando de 1 a 5 estrellas:**`;
+  const staffText=ticket.claimed_by?`<@\${ticket.claimed_by}>`:"No se registró una persona asignada.";
+  const closeEmbed=new EmbedBuilder()
+    .setColor(0x397de8)
+    .setTitle("🔒 Ticket cerrado")
+    .setDescription(`Tu ticket se ha cerrado${automatic?" automáticamente":""}.\n\n**Persona que atendió:** ${staffText}\n\n**Valora la atención recibida seleccionando de 1 a 5 estrellas:**`)
+    .addFields({name:"Solicitante",value:`<@\${ticket.user_id}>`,inline:true},{name:"Ticket",value:`#\${ticket.id}`,inline:true})
+    .setFooter({text:"NEXUS TICKETS · Tu opinión nos ayuda a mejorar"});
   if (channel?.isTextBased() && !channel.isDMBased()) {
     await channel.permissionOverwrites.edit(ticket.user_id, {
       SendMessages: false,
@@ -171,7 +186,8 @@ async function beginClose(client, ticket, actorId, channel, automatic=false) {
       ReadMessageHistory: true
     }).catch(error => console.error("[TICKETS] No se pudieron ajustar los permisos al cerrar:", error));
     await channel.send({
-      content,
+      content: `<@\${ticket.user_id}>`,
+      embeds: [closeEmbed],
       components: [ratingControls(ticket.id)],
       allowedMentions: { users: [ticket.user_id] }
     });
