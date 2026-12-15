@@ -13,18 +13,8 @@ async function getInteractionMember(interaction) {
 }
 
 function isStaff(member, roleIds = []) {
-  if (!member) return false;
-  if (member.id === member.guild.ownerId) return true;
-  const staffPermissions = [
-    PermissionFlagsBits.Administrator,
-    PermissionFlagsBits.ManageGuild,
-    PermissionFlagsBits.ManageMessages,
-    PermissionFlagsBits.ModerateMembers,
-    PermissionFlagsBits.KickMembers,
-    PermissionFlagsBits.BanMembers
-  ];
-  return staffPermissions.some(permission => member.permissions.has(permission)) ||
-    roleIds.some(id => member.roles.cache.has(id));
+  if (!member || !Array.isArray(roleIds) || roleIds.length === 0) return false;
+  return roleIds.some(id => member.roles.cache.has(id));
 }
 
 async function logTicketEvent(client, guildId, content) {
@@ -120,19 +110,8 @@ async function openTicket(interaction, type) {
   }
   const guild = interaction.guild;
   const configuredStaffRoles = Array.isArray(settings.staff_role_ids) ? settings.staff_role_ids : [];
-  const staffPermissions = [
-    PermissionFlagsBits.Administrator,
-    PermissionFlagsBits.ManageGuild,
-    PermissionFlagsBits.ManageMessages,
-    PermissionFlagsBits.ModerateMembers,
-    PermissionFlagsBits.KickMembers,
-    PermissionFlagsBits.BanMembers
-  ];
-  // Los permisos nativos que autorizan al staff también deben permitirle ver el canal privado.
-  const permissionStaffRoles = [...guild.roles.cache.values()]
-    .filter(role => role.id !== guild.roles.everyone.id && staffPermissions.some(permission => role.permissions.has(permission)))
-    .map(role => role.id);
-  const staffRoles = [...new Set([...configuredStaffRoles, ...permissionStaffRoles])];
+  // Solo los roles configurados como staff reciben acceso a los tickets privados.
+  const staffRoles = [...new Set(configuredStaffRoles)];
   const overwrites = [
     { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
     { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles] },
