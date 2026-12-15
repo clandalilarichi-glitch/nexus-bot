@@ -407,15 +407,36 @@ const ECONOMY_RPG_SCHEMA = `
     ('explore_amulet','Amuleto antiguo','Un hallazgo excepcional de una expedición.','treasure','epic',180),
     ('wood_oak','Madera de roble','Madera resistente obtenida de robles de la arboleda.','wood','common',14),
     ('wood_pine','Madera de pino','Madera ligera y aromática.','wood','uncommon',24),
-    ('wood_ancient','Madera ancestral','Una madera muy rara de árboles centenarios.','wood','rare',110)
+    ('wood_ancient','Madera ancestral','Una madera muy rara de árboles centenarios.','wood','rare',110),
+    ('fish_silver_carp','Carpa plateada','Un pez resistente de aguas profundas.','fish','uncommon',38),
+    ('fish_moon_eel','Anguila lunar','Una captura extraña que brilla bajo la luna.','fish','epic',165),
+    ('fish_abyssal','Pez abisal','Una especie extraordinariamente difícil de encontrar.','fish','legendary',420),
+    ('ore_silver','Mineral de plata','Una veta de plata hallada en galerías profundas.','ore','uncommon',52),
+    ('ore_gold','Pepita de oro','Un metal valioso poco frecuente.','ore','rare',145),
+    ('ore_obsidian','Obsidiana','Una roca volcánica muy resistente.','ore','epic',210),
+    ('ore_mithril','Fragmento de mitril','Un metal legendario de enorme pureza.','ore','legendary',520),
+    ('explore_fossil','Fósil antiguo','Un fósil parcialmente conservado.','treasure','uncommon',58),
+    ('explore_compass','Brújula olvidada','Una brújula antigua que aún conserva su magia.','collectible','rare',155),
+    ('explore_dragon_scale','Escama de dragón','Una escama extraordinaria de una criatura misteriosa.','treasure','legendary',560),
+    ('wood_ebony','Madera de ébano','Una madera oscura, densa y muy resistente.','wood','uncommon',48),
+    ('wood_redwood','Madera roja','Madera de árboles gigantes de gran calidad.','wood','rare',135),
+    ('wood_worldtree','Madera del árbol mundo','Una madera mítica casi imposible de obtener.','wood','legendary',500)
   ON CONFLICT (item_key) DO NOTHING;
 
-  INSERT INTO economy_locations (location_key,name,description,activity_type,required_level,energy_cost,cooldown_seconds,active)
+  INSERT INTO economy_locations (location_key,name,description,activity_type,required_level,energy_cost,cooldown_seconds,active,metadata)
   VALUES
-    ('riverbank','Ribera tranquila','Una zona segura para aprender a pescar.','fishing',1,0,300,TRUE),
-    ('copper_mine','Mina de cobre','Galerías iniciales con vetas de cobre y hierro.','mining',1,0,360,TRUE),
-    ('whispering_forest','Bosque susurrante','Un bosque antiguo lleno de pequeños hallazgos.','exploration',1,0,420,TRUE),
-    ('forest_grove','Arboleda del roble','Una arboleda tranquila con robles, pinos y árboles centenarios.','woodcutting',1,0,360,TRUE)
+    ('riverbank','Ribera tranquila','Una zona segura para aprender a pescar.','fishing',1,0,300,TRUE,'{}'::jsonb),
+    ('copper_mine','Mina de cobre','Galerías iniciales con vetas de cobre y hierro.','mining',1,0,360,TRUE,'{}'::jsonb),
+    ('whispering_forest','Bosque susurrante','Un bosque antiguo lleno de pequeños hallazgos.','exploration',1,0,420,TRUE,'{}'::jsonb),
+    ('forest_grove','Arboleda del roble','Una arboleda tranquila con robles, pinos y árboles centenarios.','woodcutting',1,0,360,TRUE,'{}'::jsonb),
+    ('silver_lake','Lago de plata','Un lago frío y profundo donde habitan peces poco comunes.','fishing',5,10,600,TRUE,'{"requires_location_key":"riverbank"}'::jsonb),
+    ('moonlit_coast','Costa lunar','Una costa remota donde aparecen criaturas marinas excepcionales.','fishing',10,20,900,TRUE,'{"requires_location_key":"silver_lake"}'::jsonb),
+    ('deep_iron_mine','Galería de hierro','Una mina profunda con vetas de metales valiosos.','mining',5,10,600,TRUE,'{"requires_location_key":"copper_mine"}'::jsonb),
+    ('obsidian_depths','Profundidades de obsidiana','Cavernas volcánicas con minerales extremadamente raros.','mining',10,20,900,TRUE,'{"requires_location_key":"deep_iron_mine"}'::jsonb),
+    ('ancient_ruins','Ruinas antiguas','Restos de una civilización perdida entre la vegetación.','exploration',5,10,600,TRUE,'{"requires_location_key":"whispering_forest"}'::jsonb),
+    ('dragon_vale','Valle del dragón','Un valle remoto lleno de vestigios de criaturas legendarias.','exploration',10,20,900,TRUE,'{"requires_location_key":"ancient_ruins"}'::jsonb),
+    ('redwood_grove','Arboleda roja','Un bosque de árboles gigantes y madera resistente.','woodcutting',5,10,600,TRUE,'{"requires_location_key":"forest_grove"}'::jsonb),
+    ('worldtree_sanctuary','Santuario del árbol mundo','Un santuario protegido donde crecen árboles ancestrales.','woodcutting',10,20,900,TRUE,'{"requires_location_key":"redwood_grove"}'::jsonb)
   ON CONFLICT (location_key) DO NOTHING;
 
   INSERT INTO economy_loot_tables (location_key,item_key,min_quantity,max_quantity,drop_weight)
@@ -431,7 +452,28 @@ const ECONOMY_RPG_SCHEMA = `
     ('whispering_forest','explore_amulet',1,1,7),
     ('forest_grove','wood_oak',1,3,68),
     ('forest_grove','wood_pine',1,2,27),
-    ('forest_grove','wood_ancient',1,1,5)
+    ('forest_grove','wood_ancient',1,1,5),
+    ('silver_lake','fish_silver_carp',1,2,70),
+    ('silver_lake','fish_moon_eel',1,1,25),
+    ('silver_lake','fish_abyssal',1,1,5),
+    ('moonlit_coast','fish_moon_eel',1,2,75),
+    ('moonlit_coast','fish_abyssal',1,1,25),
+    ('deep_iron_mine','ore_silver',1,2,65),
+    ('deep_iron_mine','ore_gold',1,1,28),
+    ('deep_iron_mine','ore_obsidian',1,1,7),
+    ('obsidian_depths','ore_gold',1,2,60),
+    ('obsidian_depths','ore_obsidian',1,1,32),
+    ('obsidian_depths','ore_mithril',1,1,8),
+    ('ancient_ruins','explore_fossil',1,2,65),
+    ('ancient_ruins','explore_compass',1,1,30),
+    ('ancient_ruins','explore_dragon_scale',1,1,5),
+    ('dragon_vale','explore_compass',1,2,70),
+    ('dragon_vale','explore_dragon_scale',1,1,30),
+    ('redwood_grove','wood_ebony',1,2,65),
+    ('redwood_grove','wood_redwood',1,1,30),
+    ('redwood_grove','wood_worldtree',1,1,5),
+    ('worldtree_sanctuary','wood_redwood',1,2,70),
+    ('worldtree_sanctuary','wood_worldtree',1,1,30)
   ON CONFLICT (location_key,item_key) DO NOTHING;
 
   INSERT INTO economy_rpg_schema_version(version)
