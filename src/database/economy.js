@@ -40,6 +40,38 @@ const ECONOMY_SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_economy_transactions_history
     ON economy_transactions(guild_id, user_id, created_at DESC);
 
+
+  CREATE TABLE IF NOT EXISTS economy_weekly_missions (
+    guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    week_key VARCHAR(10) NOT NULL,
+    mission_key VARCHAR(50) NOT NULL,
+    title VARCHAR(100) NOT NULL,
+    description VARCHAR(240) NOT NULL,
+    mission_type VARCHAR(30) NOT NULL,
+    target BIGINT NOT NULL CHECK (target > 0),
+    reward BIGINT NOT NULL CHECK (reward >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (guild_id, week_key, mission_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS economy_mission_progress (
+    guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    user_id VARCHAR(20) NOT NULL,
+    week_key VARCHAR(10) NOT NULL,
+    mission_key VARCHAR(50) NOT NULL,
+    progress BIGINT NOT NULL DEFAULT 0 CHECK (progress >= 0),
+    completed_at TIMESTAMPTZ,
+    claimed_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (guild_id, user_id, week_key, mission_key),
+    FOREIGN KEY (guild_id, week_key, mission_key)
+      REFERENCES economy_weekly_missions(guild_id, week_key, mission_key)
+      ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_economy_mission_progress_user
+    ON economy_mission_progress(guild_id, user_id, week_key);
+
   CREATE TABLE IF NOT EXISTS economy_claims (
     guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
     user_id VARCHAR(20) NOT NULL,
