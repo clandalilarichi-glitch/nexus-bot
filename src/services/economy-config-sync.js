@@ -40,7 +40,12 @@ export async function syncEconomyConfigurations() {
       for (const command of ["work", "crime", "slut"]) {
         const messages = activities[command] || {};
         for (const key of ["success", "failure"]) {
-          if (messages[key] !== undefined && (typeof messages[key] !== "string" || messages[key].length > 1500)) throw new Error("Mensaje personalizado inválido para " + command + ".");
+          if (messages[key] !== undefined) {
+            const list = Array.isArray(messages[key]) ? messages[key] : [messages[key]];
+            if (!list.length || list.length > 20 || list.some(message => typeof message !== "string" || !message.trim() || message.length > 1500)) {
+              throw new Error("Lista de mensajes personalizados inválida para " + command + ".");
+            }
+          }
         }
       }
       const client = await pool.connect();
