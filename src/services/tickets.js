@@ -8,7 +8,11 @@ import { pool } from "../database/database.js";
 const TYPE_LABELS = { support: "Soporte", reports: "Reportes", questions: "Dudas" };
 const TYPE_EMOJIS = { support: "🛟", reports: "🚩", questions: "❓" };
 
-async function getInteractionMember(interaction) {\n  return interaction.guild?.members.fetch(interaction.user.id).catch(() => null) ?? null;\n}\n\nfunction isStaff(member, roleIds = []) {
+async function getInteractionMember(interaction) {
+  return interaction.guild?.members.fetch(interaction.user.id).catch(() => null) ?? null;
+}
+
+function isStaff(member, roleIds = []) {
   if (!member) return false;
   return member.permissions.has(PermissionFlagsBits.Administrator) ||
     roleIds.some(id => member.roles.cache.has(id));
@@ -131,7 +135,8 @@ async function claimTicket(interaction, ticketId) {
   if(!ticket){await interaction.reply({content:"Este ticket ya no está disponible.",ephemeral:true});return;}
   const cfg=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
   const roles=Array.isArray(cfg?.staff_role_ids)?cfg.staff_role_ids:[];
-  const member=await getInteractionMember(interaction);\n  if(!isStaff(member,roles)){await interaction.reply({content:"Solo el staff puede reclamar este ticket.",ephemeral:true});return;}
+  const member=await getInteractionMember(interaction);
+  if(!isStaff(member,roles)){await interaction.reply({content:"Solo el staff puede reclamar este ticket.",ephemeral:true});return;}
   if(ticket.claimed_by && ticket.claimed_by!==interaction.user.id){await interaction.reply({content:`Este ticket ya lo está atendiendo <@${ticket.claimed_by}>.`,ephemeral:true});return;}
   await pool.query("UPDATE tickets SET claimed_by=$2,last_activity_at=NOW() WHERE id=$1",[ticketId,interaction.user.id]);
   await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'claimed')",[ticketId,interaction.user.id]);
@@ -155,7 +160,10 @@ async function closeTicket(interaction,ticketId) {
   if(!ticket){await interaction.reply({content:"Este ticket ya está cerrado.",ephemeral:true});return;}
   const cfg=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
   const roles=Array.isArray(cfg?.staff_role_ids)?cfg.staff_role_ids:[];
-  if(interaction.user.id!==ticket.user_id){\n    const member=await getInteractionMember(interaction);\n    if(!isStaff(member,roles)){await interaction.reply({content:"No tienes permiso para cerrar este ticket.",ephemeral:true});return;}\n  }
+  if(interaction.user.id!==ticket.user_id){
+    const member=await getInteractionMember(interaction);
+    if(!isStaff(member,roles)){await interaction.reply({content:"No tienes permiso para cerrar este ticket.",ephemeral:true});return;}
+  }
   await interaction.reply({content:"Cerrando el ticket y solicitando la valoración…",ephemeral:true});
   await beginClose(interaction.client,ticket,interaction.user.id,interaction.channel,false);
 }
@@ -185,7 +193,7 @@ async function submitTicketRating(interaction,ticketId,rating) {
   if(ticket.claimed_by){
     const settings=(await pool.query("SELECT log_channel_id FROM tickets_settings WHERE guild_id=$1",[ticket.guild_id])).rows[0];
     const logChannel=settings?.log_channel_id?await guild?.channels.fetch(settings.log_channel_id).catch(()=>null):null;
-    if(logChannel?.isTextBased()) await logChannel.send(`⭐ Valoración de ticket #${ticket.id}: **${rating}/5** · Staff: <@${ticket.claimed_by}> · Usuario: <@${ticket.user_id}>.${comment?`\\nComentario: ${comment}`:""}`).catch(()=>{});
+    if(logChannel?.isTextBased()) await logChannel.send(`⭐ Valoración de ticket #${ticket.id}: **${rating}/5** · Staff: <@${ticket.claimed_by}> · Usuario: <@${ticket.user_id}>.${comment?`\nComentario: ${comment}`:""}`).catch(()=>{});
   }
 }
 
