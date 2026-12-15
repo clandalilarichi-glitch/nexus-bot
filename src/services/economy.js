@@ -51,8 +51,9 @@ export async function recordWeeklyMissionProgress({ guildId, userId, type, amoun
   await ensureWeeklyMissions(guildId, weekKey);
   await pool.query(
     `INSERT INTO economy_mission_progress
-     (guild_id, user_id, week_key, mission_key, progress)
-     SELECT $1, $2, $3, mission_key, LEAST($4, target)
+     (guild_id, user_id, week_key, mission_key, progress, completed_at)
+     SELECT $1, $2, $3, mission_key, LEAST($4, target),
+            CASE WHEN LEAST($4, target) >= target THEN NOW() ELSE NULL END
      FROM economy_weekly_missions
      WHERE guild_id = $1 AND week_key = $3 AND mission_type = $5
      ON CONFLICT (guild_id, user_id, week_key, mission_key)
@@ -216,9 +217,6 @@ async function handleBuy(interaction) {
     await interaction.reply({ content: message, ephemeral: true });
     return;
   }
-  await recordWeeklyMissionProgress({
-    guildId: interaction.guildId, userId: interaction.user.id, type: "shop_purchase"
-  });
   await interaction.reply({
     content: "¡Compra realizada! Has adquirido **" + purchase.quantity + " × " + purchase.name +
       "** por **" + purchase.total.toLocaleString("es-ES") + " 🪙**.\nTu saldo global: **" +
@@ -388,7 +386,9 @@ async function handleEconomyActivity(interaction, command) {
   }
 
   if (command === "work" && result.success) {
-    await recordWeeklyMissionProgress({ guildId: interaction.guildId, userId: interaction.user.id, type: "work" });
+    await recordWeeklyMissionProgress({
+      guildId: interaction.guildId, userId: interaction.user.id, type: "profession_work"
+    });
   }
   await interaction.reply({
     content: renderActivityMessage(result.template, {
