@@ -7,6 +7,8 @@ export async function applyTicketsControlConfig(guildId, config, updatedAt) {
     enabled: config.enabled === true,
     panel_channel_id: config.panel_channel_id || null,
     category_id: config.category_id || null,
+    open_channel_id: config.open_channel_id || null,
+    closed_channel_id: config.closed_channel_id || null,
     staff_role_ids: Array.isArray(config.staff_role_ids) ? config.staff_role_ids : [],
     log_channel_id: config.log_channel_id || null,
     image_url: typeof config.image_url === "string" ? config.image_url : "",
@@ -29,13 +31,13 @@ export async function applyTicketsControlConfig(guildId, config, updatedAt) {
   if (currentTimestamp && new Date(currentTimestamp).getTime() >= timestamp.getTime()) return false;
   const result = await pool.query(
     `UPDATE tickets_settings SET enabled=$2,panel_channel_id=$3,category_id=$4,
-      staff_role_ids=$5::JSONB,log_channel_id=$6,image_url=$7,panel_title=$8,
-      panel_description=$9,support_enabled=$10,reports_enabled=$11,questions_enabled=$12,
-      control_updated_at=$13,updated_at=NOW()
+      open_channel_id=$5,closed_channel_id=$6,staff_role_ids=$7::JSONB,log_channel_id=$8,image_url=$9,panel_title=$10,
+      panel_description=$11,support_enabled=$12,reports_enabled=$13,questions_enabled=$14,
+      control_updated_at=$15,updated_at=NOW()
      WHERE guild_id=$1 AND (control_updated_at IS NULL OR control_updated_at < $13)
      RETURNING guild_id`,
     [guildId,settings.enabled,settings.panel_channel_id,settings.category_id,
-     JSON.stringify(settings.staff_role_ids),settings.log_channel_id,settings.image_url,
+     settings.open_channel_id,settings.closed_channel_id,JSON.stringify(settings.staff_role_ids),settings.log_channel_id,settings.image_url,
      settings.panel_title,settings.panel_description,settings.support_enabled,
      settings.reports_enabled,settings.questions_enabled,timestamp.toISOString()]
   );
