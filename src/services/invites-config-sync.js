@@ -37,6 +37,7 @@ export async function syncInvitesConfigurations(client = null, syncChangedVanity
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !entry?.config || !entry?.updatedAt) { skipped++; continue; }
       try {
+        const previousSettings = syncChangedVanityRoles && client ? await getInvitesSettings(entry.guildId) : null;
         const wasApplied = await applyInvitesControlConfig(entry.guildId, entry.config, entry.updatedAt);
         if (wasApplied) {
           applied++;
@@ -44,9 +45,9 @@ export async function syncInvitesConfigurations(client = null, syncChangedVanity
           if (syncChangedVanityRoles && client) {
             const guild = client.guilds.cache.get(entry.guildId);
             const settings = await getInvitesSettings(entry.guildId);
-            if (guild && settings?.vanity_enabled) {
-              const currentLevel = await getVanityCurrentLevel(entry.guildId);
-              await syncVanityCommunityRoles(guild, settings, currentLevel);
+            if (guild) {
+              const currentLevel = settings?.vanity_enabled ? await getVanityCurrentLevel(entry.guildId) : 0;
+              await syncVanityCommunityRoles(guild, settings, currentLevel, previousSettings);
             }
           }
         } else skipped++;
