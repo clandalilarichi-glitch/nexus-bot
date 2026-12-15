@@ -40,7 +40,8 @@ export const economyRpgActivityCommandDefinitions = [
     .addStringOption(o => o.setName("zona").setDescription("Lugar que quieres explorar.").setRequired(false).addChoices(...CHOICES.explore)).toJSON(),
   new SlashCommandBuilder().setName("chop").setDescription("Tala árboles y consigue madera para tu inventario global.")
     .addStringOption(o => o.setName("zona").setDescription("Bosque donde quieres talar.").setRequired(false).addChoices(...CHOICES.chop)).toJSON(),
-  new SlashCommandBuilder().setName("zones").setDescription("Consulta las zonas RPG desbloqueadas y los requisitos de las demás.").toJSON()
+  new SlashCommandBuilder().setName("zones").setDescription("Consulta las zonas RPG desbloqueadas y los requisitos de las demás.").toJSON(),
+  new SlashCommandBuilder().setName("energy").setDescription("Consulta tu energía RPG y cuánto falta para recuperarla.").toJSON()
 ];
 
 function chooseWeighted(rows) {
@@ -234,6 +235,45 @@ async function runActivity(interaction, commandName, activity) {
   await interaction.reply({ embeds: [embed] });
 }
 
+async function showRpgEnergy(interaction) {
+  const userId = interaction.user.id;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    const profile = await client.query(
+      "SELECT energy,max_energy,energy_updated_at FROM economy_profiles WHERE user_id=$1 FOR UPDATE",
+      [userId]
+    );
+    const row = profile.rows[0];
+    const now = Date.now();
+    const updatedAt = new Date(row.energy_updated_at).getTime();
+    const intervals = Math.max(0, Math.floor((now - updatedAt) / 300000));
+    const maxEnergy = Number(row.max_energy);
+    const energy = Math.min(maxEnergy, Number(row.energy) + intervals);
+    const timestamp = energy >= maxEnergy ? new Date(now) : new Date(updatedAt + intervals * 300000);
+    await client.query(
+      "UPDATE economy_profiles SET energy=$2,energy_updated_at=$3 WHERE user_id=$1",
+      [userId,energy,timestamp]
+    );
+    await client.query("COMMIT");
+    const remaining = Math.max(0, 300000 - (now - timestamp.getTime()));
+    const nextPoint = energy >= maxEnergy ? "Energía completa" : "Siguiente punto en **" + Math.ceil(remaining / 60000) + " min**";
+    const fullMinutes = Math.max(0, (maxEnergy - energy) * 5);
+    const embed = new EmbedBuilder()
+      .setColor(0x3498db)
+      .setTitle("⚡ Tu energía RPG")
+      .setDescription("Energía disponible: **" + energy + "/" + maxEnergy + "**\n" + nextPoint + "\nTiempo aproximado para llenarla: **" + fullMinutes + " min**.")
+      .setFooter({ text: "La energía es global y se comparte entre todos tus servidores." });
+    await interaction.reply({ embeds: [embed], ephemeral: true });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function showRpgZones(interaction) {
   const userId = interaction.user.id;
   const client = await pool.connect();
@@ -275,6 +315,14 @@ async function showRpgZones(interaction) {
 
 export async function handleEconomyRpgActivityInteraction(interaction) {
   if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
+  if (interaction.commandName === "energy") {
+    try { await showRpgEnergy(interaction); }
+    catch (error) {
+      console.error("[ECONOMÍA RPG] Error mostrando energía:", error);
+      await interaction.reply({ content: "No se pudo consultar tu energía RPG.", ephemeral: true }).catch(() => {});
+    }
+    return;
+  }
   if (interaction.commandName === "zones") {
     try { await showRpgZones(interaction); }
     catch (error) {
