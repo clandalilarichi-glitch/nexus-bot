@@ -666,3 +666,45 @@ export async function claimGlobalDailyReward({ userId, reward = 100, cooldownHou
     client.release();
   }
 }
+
+
+export async function settleGlobalCasinoBet({ userId, bet, payout, game, choice = "", sourceGuildId = null, idempotencyKey }) {
+  validateDiscordUserId(userId);
+  if (!Number.isSafeInteger(bet) || bet <= 0 || !Number.isSafeInteger(payout) || payout < 0) throw new TypeError("Apuesta o premio no válido.");
+  if (typeof idempotencyKey !== "string" || !idempotencyKey) throw new TypeError("Falta la clave de idempotencia.");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    await client.query("INSERT INTO economy_global_wallets (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    const wallet = await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE", [userId]);
+    const duplicate = await client.query("SELECT balance_after FROM economy_global_transactions WHERE user_id=$1 AND idempotency_key=$2", [userId,idempotencyKey]);
+    if (duplicate.rowCount) {
+      await client.query("COMMIT");
+      return { success: true, duplicate: true, balanceAfter: Number(duplicate.rows[0].balance_after), net: 0 };
+    }
+    const before = Number(wallet.rows[0].balance);
+    if (before < bet) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: "insufficient_funds", balance: before };
+    }
+    const net = payout - bet;
+    const after = before + net;
+    if (!Number.isSafeInteger(after) || after < 0) throw new Error("Saldo de casino no válido.");
+    await client.query(
+      "INSERT INTO economy_global_transactions (user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES ($1,$2,$3,'casino_play',$4,$5,$6::jsonb)",
+      [userId,net,after,sourceGuildId,idempotencyKey,JSON.stringify({game,bet,payout,choice})]
+    );
+    await client.query(
+      "UPDATE economy_global_wallets SET balance=$2,lifetime_earned=lifetime_earned+$3,lifetime_spent=lifetime_spent+$4,updated_at=NOW() WHERE user_id=$1",
+      [userId,after,payout,bet]
+    );
+    await client.query("COMMIT");
+    return { success: true, payout, balanceAfter: after, net };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
