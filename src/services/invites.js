@@ -30,8 +30,12 @@ function inviteSnapshot(collection) {
 
 async function fetchVanity(guild) {
   try {
-    const data = await guild.fetchVanityData();
-    return { code: data?.code ?? null, uses: Number(data?.uses || 0) };
+    const freshGuild = await guild.fetch();
+    if (!freshGuild.features?.includes("VANITY_URL")) {
+      return { code: null, uses: 0, removed: true };
+    }
+    const data = await freshGuild.fetchVanityData();
+    return { code: data?.code ?? null, uses: Number(data?.uses || 0), removed: false };
   } catch (error) {
     if (error?.code !== 50013 && error?.code !== 50001) {
       console.warn("[INVITACIONES] No se pudo consultar Vanity en " + guild.id + ":", error.message);
@@ -175,7 +179,7 @@ async function getJoinAttribution(guild) {
   const settings = await getInvitesSettings(guild.id).catch(() => null);
   if (settings?.vanity_enabled) {
     const vanity = await fetchVanity(guild);
-    if (vanity) {
+    if (vanity && !vanity.removed) {
       const progress = await updateVanityProgress(guild.id, vanity.code, vanity.uses, settings.vanity_levels);
       if (progress?.changed) {
         await syncVanityCommunityRoles(guild, settings, 0);
