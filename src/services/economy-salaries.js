@@ -32,8 +32,6 @@ export async function syncEconomyRoleSalaries(guildId, salaries = []) {
 }
 
 export async function processRoleSalaryPayments(client) {
-  const madridDate = await pool.query("SELECT (NOW() AT TIME ZONE 'Europe/Madrid')::date AS day");
-  const claimDay = madridDate.rows[0].day;
   for (const guild of client.guilds.cache.values()) {
     let salaries;
     try {
@@ -57,23 +55,27 @@ export async function processRoleSalaryPayments(client) {
       const db = await pool.connect();
       try {
         await db.query("BEGIN");
-        const exists = await db.query(
-          "SELECT 1 FROM economy_salary_claims WHERE guild_id=$1 AND user_id=$2 AND claim_day=$3 FOR UPDATE",
-          [guild.id,member.id,claimDay]
+        await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [guild.id + ":" + member.id + ":role-salary"]);
+        const previous = await db.query(
+          "SELECT claimed_at FROM economy_salary_claims WHERE guild_id=$1 AND user_id=$2 FOR UPDATE",
+          [guild.id,member.id]
         );
-        if (exists.rowCount) { await db.query("COMMIT"); continue; }
+        if (previous.rowCount && Date.now() - new Date(previous.rows[0].claimed_at).getTime() < 24 * 60 * 60 * 1000) {
+          await db.query("COMMIT");
+          continue;
+        }
         await db.query("INSERT INTO economy_wallets (guild_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [guild.id,member.id]);
         const wallet = await db.query("SELECT balance FROM economy_wallets WHERE guild_id=$1 AND user_id=$2 FOR UPDATE", [guild.id,member.id]);
         const balance = Number(wallet.rows[0].balance) + selected.amount;
         if (!Number.isSafeInteger(balance)) throw new Error("Saldo de salario no válido.");
         await db.query(
-          "INSERT INTO economy_salary_claims (guild_id,user_id,claim_day,role_id,amount) VALUES ($1,$2,$3,$4,$5)",
-          [guild.id,member.id,claimDay,selected.roleId,selected.amount]
+          "INSERT INTO economy_salary_claims (guild_id,user_id,role_id,amount,claimed_at) VALUES ($1,$2,$3,$4,NOW()) ON CONFLICT (guild_id,user_id) DO UPDATE SET role_id=EXCLUDED.role_id,amount=EXCLUDED.amount,claimed_at=NOW()",
+          [guild.id,member.id,selected.roleId,selected.amount]
         );
         await db.query(
           `INSERT INTO economy_transactions (guild_id,user_id,amount,balance_after,transaction_type,idempotency_key,metadata)
            VALUES ($1,$2,$3,$4,'role_salary',$5,$6::jsonb)`,
-          [guild.id,member.id,selected.amount,balance,`role-salary:${guild.id}:${member.id}:${claimDay}`,JSON.stringify({roleId:selected.roleId,paidDate:String(claimDay)})]
+          [guild.id,member.id,selected.amount,balance,`role-salary:${guild.id}:${member.id}:${Date.now()}`,JSON.stringify({roleId:selected.roleId,paidAt:new Date().toISOString()})]
         );
         await db.query(
           "UPDATE economy_wallets SET balance=$3,lifetime_earned=lifetime_earned+$4,updated_at=NOW() WHERE guild_id=$1 AND user_id=$2",
