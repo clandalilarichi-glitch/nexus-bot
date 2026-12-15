@@ -215,6 +215,27 @@ export async function syncEconomyConfigurations() {
         throw error;
       } finally { client.release(); }
     }
+    if (payload.rpg_pet_settings !== undefined && payload.rpg_pet_settings !== null) {
+      const s = payload.rpg_pet_settings;
+      const ranges = {
+        egg_price:[1,1000000000], food_price:[1,1000000000], xp_per_level:[1,1000000],
+        care_hunger_reduction:[1,100], care_happiness_gain:[1,100],
+        training_xp:[1,1000000], training_cooldown_seconds:[60,604800],
+        training_happiness_cost:[0,100], training_hunger_gain:[0,100],
+        adventure_min_reward:[0,100000000], adventure_max_reward:[0,100000000],
+        adventure_xp:[0,1000000], adventure_cooldown_seconds:[60,604800],
+        adventure_hunger_cost:[0,100], adventure_happiness_gain:[0,100],
+        adventure_max_hunger:[0,100], adventure_min_happiness:[0,100]
+      };
+      for (const [key,[min,max]] of Object.entries(ranges)) {
+        if (!Number.isSafeInteger(s?.[key]) || s[key] < min || s[key] > max) throw new Error("Ajuste de mascotas RPG inválido: " + key);
+      }
+      if (s.adventure_min_reward > s.adventure_max_reward) throw new Error("El mínimo de recompensa de aventuras supera el máximo.");
+      await pool.query(
+        "INSERT INTO economy_pet_settings(settings_key,settings,updated_at) VALUES('global',$1::jsonb,NOW()) ON CONFLICT(settings_key) DO UPDATE SET settings=EXCLUDED.settings,updated_at=NOW()",
+        [JSON.stringify(s)]
+      );
+    }
     let applied = 0, skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !Array.isArray(entry?.items)) { skipped++; continue; }
