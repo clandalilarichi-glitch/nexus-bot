@@ -81,6 +81,33 @@ export async function initializeInviteTracking(client) {
   }
 }
 
+async function syncVanityCommunityRoles(guild, settings, level) {
+  const configured = Array.isArray(settings?.vanity_levels) ? settings.vanity_levels : [];
+  const roleIds = configured.map(item => item.roleId).filter(id => /^\\d{17,20}$/.test(id || ""));
+  const active = configured.find(item => Number(item.level) === Number(level));
+  const activeRoleId = active?.roleId && roleIds.includes(active.roleId) ? active.roleId : null;
+  if (!roleIds.length) return;
+  const roles = roleIds.map(id => guild.roles.cache.get(id)).filter(Boolean);
+  if (!roles.length) { console.warn("[VANITY] No se encontraron los roles configurados en " + guild.id); return; }
+  const members = await guild.members.fetch();
+  for (const member of members.values()) {
+    if (member.user.bot) continue;
+    const add = activeRoleId && !member.roles.cache.has(activeRoleId) ? [activeRoleId] : [];
+    const remove = roles.filter(role => role.id !== activeRoleId && member.roles.cache.has(role.id)).map(role => role.id);
+    if (!add.length && !remove.length) continue;
+    if (remove.length) await member.roles.remove(remove, "Actualización de recompensa comunitaria Vanity").catch(error => console.warn("[VANITY] No se pudieron retirar roles a " + member.id + ":", error.message));
+    if (add.length) await member.roles.add(add, "Recompensa comunitaria Vanity nivel " + level).catch(error => console.warn("[VANITY] No se pudo asignar el rol comunitario a " + member.id + ":", error.message));
+  }
+}
+
+async function applyCurrentVanityRole(member, settings) {
+  const result = await pool.query("SELECT current_level FROM vanity_progress WHERE guild_id = $1", [member.guild.id]);
+  const level = Number(result.rows[0]?.current_level || 0);
+  if (level <= 0) return;
+  const configured = Array.isArray(settings?.vanity_levels) ? settings.vanity_levels : [];
+  const roleId = configured.find(item => Number(item.level) === level)?.roleId;
+  if (roleId && /^\\d{17,20}$/.test(roleId)) await member.roles.add(roleId, "Rol comunitario Vanity vigente").catch(error => console.warn("[VANITY] No se pudo asignar el rol vigente al nuevo miembro:", error.message));
+}
 export async function refreshVanityProgress(client) {
   for (const guild of client.guilds.cache.values()) {
     const settings = await getInvitesSettings(guild.id).catch(() => null);
@@ -90,7 +117,11 @@ export async function refreshVanityProgress(client) {
     try {
       const progress = await updateVanityProgress(guild.id, vanity.code, vanity.uses, settings.vanity_levels);
       if (progress.changed) {
-        await logInvite(guild, settings, "Enlace Vanity modificado", "El código Vanity cambió. Se ha iniciado una nueva temporada y el progreso anterior ya no se conserva.", 0xfee75c);
+        await syncVanityCommunityRoles(guild, settings, 0);
+        await logInvite(guild, settings, "Enlace Vanity modificado", "El código Vanity cambió. Se ha iniciado una nueva temporada y los roles de recompensa anteriores se han retirado de la comunidad.", 0xfee75c);
+      } else if (progress.currentLevel > progress.previousLevel) {
+        await syncVanityCommunityRoles(guild, settings, progress.currentLevel);
+        await logInvite(guild, settings, "Nuevo nivel Vanity alcanzado", "La comunidad ha alcanzado el nivel **" + progress.currentLevel + "** con **" + progress.totalUses + "** usos. El rol correspondiente se ha actualizado para todos los miembros.", 0x57f287);
       } else if (progress.delta > 0) {
         await logInvite(guild, settings, "Progreso Vanity actualizado", "Se han registrado **" + progress.delta + "** usos nuevos. Total de temporada: **" + progress.totalUses + "** usos.", 0x57f287);
       }
@@ -177,6 +208,7 @@ export async function handleInviteMemberAdd(member) {
       inviterId: attribution.inviterId,
       inviteType: attribution.type
     });
+    if (settings.vanity_enabled) await applyCurrentVanityRole(member, settings);
     if (settings.enabled && settings.welcome_channel_id) {
       await sendConfiguredMessage(
         member.guild,
