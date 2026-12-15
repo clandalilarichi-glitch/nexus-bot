@@ -18,7 +18,7 @@ import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } fro
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
-import { handleTicketsInteraction, processInactiveTickets, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
+import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCleanup, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -39,6 +39,7 @@ let communityChannelsSyncTimer = null;
 let levelsSyncTimer = null;
 let ticketsSyncTimer = null;
 let ticketsSweepTimer = null;
+let ticketsCleanupTimer = null;
 let isShuttingDown = false;
 
 async function syncGlobalStats() {
@@ -118,6 +119,7 @@ client.once("ready", async (readyClient) => {
   await syncLevelsConfigurations();
   await syncTicketsConfigurations(readyClient);
   await processInactiveTickets(readyClient);
+  await processRatedTicketCleanup(readyClient);
   await syncCommunityChannels(readyClient);
 
   if (communitySyncTimer) clearInterval(communitySyncTimer);
@@ -138,8 +140,11 @@ client.once("ready", async (readyClient) => {
   ticketsSyncTimer.unref?.();
 
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
+  if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
   ticketsSweepTimer = setInterval(() => { void processInactiveTickets(client).catch(error => console.error("[TICKETS] Error revisando inactividad:", error)); }, 60 * 1000);
   ticketsSweepTimer.unref?.();
+  ticketsCleanupTimer = setInterval(() => { void processRatedTicketCleanup(client).catch(error => console.error("[TICKETS] Error limpiando canales valorados:", error)); }, 5 * 60 * 1000);
+  ticketsCleanupTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
   levelsSyncTimer = setInterval(() => {
