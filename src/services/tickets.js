@@ -180,14 +180,15 @@ async function openTicket(interaction, type) {
 }
 
 async function claimTicket(interaction, ticketId) {
+  await interaction.deferReply({ephemeral:true});
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND guild_id=$2 AND status='open'",[ticketId,interaction.guildId]);
   const ticket=result.rows[0];
-  if(!ticket){await interaction.reply({content:"Este ticket ya no está disponible.",ephemeral:true});return;}
+  if(!ticket){await interaction.editReply({content:"Este ticket ya no está disponible."});return;}
   const cfg=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
   const roles=Array.isArray(cfg?.staff_role_ids)?cfg.staff_role_ids:[];
   const member=await getInteractionMember(interaction);
-  if(!isStaff(member,roles)){await interaction.reply({content:"Solo el staff puede reclamar este ticket.",ephemeral:true});return;}
-  if(ticket.claimed_by && ticket.claimed_by!==interaction.user.id){await interaction.reply({content:`Este ticket ya lo está atendiendo <@${ticket.claimed_by}>.`,ephemeral:true});return;}
+  if(!isStaff(member,roles)){await interaction.editReply({content:"Solo el staff puede reclamar este ticket."});return;}
+  if(ticket.claimed_by && ticket.claimed_by!==interaction.user.id){await interaction.editReply({content:`Este ticket ya lo está atendiendo <@${ticket.claimed_by}>.`});return;}
   // Reclamo y evento se guardan juntos: evita asignaciones sin historial.
   const db=await pool.connect();
   let claimed;
@@ -209,11 +210,11 @@ async function claimTicket(interaction, ticketId) {
   }
   if(!claimed.rowCount){
     const current=(await pool.query("SELECT claimed_by FROM tickets WHERE id=$1",[ticketId])).rows[0];
-    await interaction.reply({content:current?.claimed_by? `Este ticket ya lo está atendiendo <@${current.claimed_by}>.` : "Este ticket ya no está disponible.",ephemeral:true});
+    await interaction.editReply({content:current?.claimed_by? `Este ticket ya lo está atendiendo <@${current.claimed_by}>.` : "Este ticket ya no está disponible."});
     return;
   }
   await logTicketEvent(interaction.client, interaction.guildId, "🧑‍💼 Ticket #" + ticketId + " asignado a " + interaction.user.tag + " · <#" + ticket.channel_id + ">");
-  await interaction.reply({content:`<@${interaction.user.id}> se ha hecho cargo de este ticket.`});
+  await interaction.editReply({content:`<@${interaction.user.id}> se ha hecho cargo de este ticket.`});
 }
 
 async function beginClose(client, ticket, actorId, channel, automatic=false) {
@@ -296,14 +297,15 @@ async function rateTicket(interaction,ticketId,rating) {
 }
 
 async function submitTicketRating(interaction,ticketId,rating) {
+  await interaction.deferReply({ephemeral:true});
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-    await interaction.reply({content:"La valoración debe estar entre 1 y 5 estrellas.",ephemeral:true});
+    await interaction.editReply({content:"La valoración debe estar entre 1 y 5 estrellas."});
     return;
   }
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND status='awaiting_rating'",[ticketId]);
   const ticket=result.rows[0];
-  if(!ticket||interaction.user.id!==ticket.user_id){await interaction.reply({content:"Esta valoración ya no está disponible.",ephemeral:true});return;}
-  if(interaction.channelId!==ticket.channel_id){await interaction.reply({content:"La valoración solo se puede enviar desde el canal original del ticket.",ephemeral:true});return;}
+  if(!ticket||interaction.user.id!==ticket.user_id){await interaction.editReply({content:"Esta valoración ya no está disponible."});return;}
+  if(interaction.channelId!==ticket.channel_id){await interaction.editReply({content:"La valoración solo se puede enviar desde el canal original del ticket."});return;}
   const comment=interaction.fields.getTextInputValue("comment")?.trim()||null;
   const db = await pool.connect();
   let saved;
@@ -320,8 +322,8 @@ async function submitTicketRating(interaction,ticketId,rating) {
   } finally {
     db.release();
   }
-  if(!saved.rowCount){await interaction.reply({content:"Esta valoración ya fue registrada.",ephemeral:true});return;}
-  await interaction.reply({content:`¡Gracias por valorar la atención con ${rating}/5 estrellas!`,ephemeral:true});
+  if(!saved.rowCount){await interaction.editReply({content:"Esta valoración ya fue registrada."});return;}
+  await interaction.editReply({content:`¡Gracias por valorar la atención con ${rating}/5 estrellas!`});
   const guild=await interaction.client.guilds.fetch(ticket.guild_id).catch(()=>null);
   const channel=guild?await guild.channels.fetch(ticket.channel_id).catch(()=>null):null;
   if(channel) await channel.delete("Ticket valorado; historial conservado en PostgreSQL").catch(()=>{});
@@ -342,11 +344,12 @@ export const ticketsCommandDefinitions = [
 
 async function handleTicketsCommand(interaction) {
   if (!interaction.inGuild()) return;
+  await interaction.deferReply({ephemeral:true});
   const settings=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
   const roles=Array.isArray(settings?.staff_role_ids)?settings.staff_role_ids:[];
   const member=await getInteractionMember(interaction);
   if(!isStaff(member,roles)){
-    await interaction.reply({content:"Este panel está reservado al equipo de staff.",ephemeral:true});
+    await interaction.editReply({content:"Este panel está reservado al equipo de staff."});
     return;
   }
   const [open,stats]=await Promise.all([
@@ -363,7 +366,7 @@ async function handleTicketsCommand(interaction) {
       {name:"Valoraciones recibidas",value:String(own.rated),inline:true}
     )
     .setFooter({text:"Mostrando hasta 10 tickets abiertos. Abre el canal para atenderlos."});
-  await interaction.reply({embeds:[embed],ephemeral:true});
+  await interaction.editReply({embeds:[embed]});
 }
 
 export async function handleTicketsInteraction(interaction) {
