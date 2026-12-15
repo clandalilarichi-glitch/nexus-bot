@@ -63,7 +63,7 @@ export async function syncEconomyConfigurations() {
       }
       if (!Array.isArray(entry.role_salaries || [])) { skipped++; continue; }
       const roleSalaries = entry.role_salaries || [];
-      if (roleSalaries.length > 100 || roleSalaries.some(item => !item || !/^\\d{17,20}$/.test(item.role_id || "") ||
+      if (roleSalaries.length > 100 || roleSalaries.some(item => !item || !/^\d{17,20}$/.test(item.role_id || "") ||
           !Number.isSafeInteger(item.amount) || item.amount < 1 || item.amount > 10000000 ||
           typeof item.enabled !== "boolean")) { skipped++; continue; }
       const client = await pool.connect();
