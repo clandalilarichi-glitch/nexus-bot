@@ -1,5 +1,6 @@
 import { env } from "../config/env.js";
-import { applyInvitesControlConfig } from "../database/invites.js";
+import { applyInvitesControlConfig, getInvitesSettings, getVanityCurrentLevel } from "../database/invites.js";
+import { syncVanityCommunityRoles } from "./invites.js";
 
 let syncInProgress = false;
 
@@ -15,7 +16,7 @@ function getInvitesConfigUrl() {
   } catch { return null; }
 }
 
-export async function syncInvitesConfigurations() {
+export async function syncInvitesConfigurations(client = null, syncChangedVanityRoles = false) {
   const url = getInvitesConfigUrl();
   if (!url) return { skipped: true, reason: "integration_not_configured" };
   if (syncInProgress) return { skipped: true, reason: "sync_in_progress" };
@@ -36,8 +37,19 @@ export async function syncInvitesConfigurations() {
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !entry?.config || !entry?.updatedAt) { skipped++; continue; }
       try {
-        if (await applyInvitesControlConfig(entry.guildId, entry.config, entry.updatedAt)) applied++;
-        else skipped++;
+        const wasApplied = await applyInvitesControlConfig(entry.guildId, entry.config, entry.updatedAt);
+        if (wasApplied) {
+          applied++;
+          // La primera sincronización al arrancar no reparte roles; solo aplica cambios posteriores del panel.
+          if (syncChangedVanityRoles && client) {
+            const guild = client.guilds.cache.get(entry.guildId);
+            const settings = await getInvitesSettings(entry.guildId);
+            if (guild && settings?.vanity_enabled) {
+              const currentLevel = await getVanityCurrentLevel(entry.guildId);
+              await syncVanityCommunityRoles(guild, settings, currentLevel);
+            }
+          }
+        } else skipped++;
       } catch (error) {
         skipped++;
         console.error("[INVITACIONES] Configuración inválida para " + entry.guildId + ":", error);
