@@ -3,6 +3,7 @@ import { pool } from "../database/database.js";
 import { recordWeeklyMissionProgress } from "./economy.js";
 
 const EGG_PRICE = 500;
+const PET_FOOD_PRICE = 25;
 const PET_XP_PER_LEVEL = 100;
 const PET_SPECIES = [
   { key:"pet_fox", name:"Zorrito", rarity:"common", weight:55, emoji:"🦊" },
@@ -19,6 +20,7 @@ export const economyPetCommandDefinitions = [
     .addSubcommand(s=>s.setName("list").setDescription("Consulta tu colección de mascotas."))
     .addSubcommand(s=>s.setName("active").setDescription("Elige tu mascota activa.")
       .addStringOption(o=>o.setName("mascota").setDescription("ID corto de la mascota de tu colección.").setRequired(true).setAutocomplete(true)))
+    .addSubcommand(s=>s.setName("food").setDescription("Compra comida para tus mascotas.").addIntegerOption(o=>o.setName("cantidad").setDescription("Cantidad (1-10).").setMinValue(1).setMaxValue(10)))
     .addSubcommand(s=>s.setName("care").setDescription("Cuida a tu mascota activa usando comida."))
     .addSubcommand(s=>s.setName("train").setDescription("Entrena a tu mascota activa para ganar experiencia."))
     .addSubcommand(s=>s.setName("adventure").setDescription("Envía a tu mascota activa a una aventura."))
@@ -89,13 +91,32 @@ async function activePet(c,userId,lock=false) {
   const r=await c.query("SELECT p.pet_id,p.level,p.xp,p.happiness,p.hunger,p.metadata,s.name,s.rarity FROM economy_pets p JOIN economy_pet_species s USING(species_key) WHERE p.owner_id=$1 AND p.active=TRUE LIMIT 1"+(lock?" FOR UPDATE OF p":""),[userId]);
   return r.rows[0]||null;
 }
+async function buyPetFood(interaction) {
+  const quantity=interaction.options.getInteger("cantidad")??1;
+  const cost=PET_FOOD_PRICE*quantity;
+  const c=await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await ensurePetProfile(c,interaction.user.id);
+    const wallet=await c.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
+    if(Number(wallet.rows[0].balance)<cost){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas **"+cost+" monedas** para comprar "+quantity+" comida(s).",ephemeral:true});}
+    const balance=Number(wallet.rows[0].balance)-cost;
+    await c.query("UPDATE economy_global_wallets SET balance=$2,lifetime_spent=lifetime_spent+$3,updated_at=NOW() WHERE user_id=$1",[interaction.user.id,balance,cost]);
+    await c.query("INSERT INTO economy_global_inventory(user_id,item_key,quantity) VALUES($1,'pet_food',$2) ON CONFLICT(user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",[interaction.user.id,quantity]);
+    await c.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'pet_food_purchase',$4,$5,$6::jsonb)",[interaction.user.id,-cost,balance,interaction.guildId,"pet-food:"+interaction.id,JSON.stringify({quantity,unitPrice:PET_FOOD_PRICE})]);
+    await c.query("COMMIT");
+    return interaction.reply({content:"🥣 Has comprado "+quantity+" comida(s) para mascotas por "+cost+" monedas. Saldo: "+balance+".",ephemeral:true});
+  } catch(error){await c.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{c.release();}
+}
+
 async function carePet(interaction) {
   const c=await pool.connect();
   try{await c.query("BEGIN");const pet=await activePet(c,interaction.user.id,true);
     if(!pet){await c.query("ROLLBACK");return interaction.reply({content:"No tienes una mascota activa. Usa `/pet list`.",ephemeral:true});}
-    const food=await c.query("SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key='explore_herb' FOR UPDATE",[interaction.user.id]);
-    if(!food.rowCount||Number(food.rows[0].quantity)<1){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas **1 hierba silvestre** de tu inventario para alimentar a tu mascota.",ephemeral:true});}
-    await c.query("UPDATE economy_global_inventory SET quantity=quantity-1,updated_at=NOW() WHERE user_id=$1 AND item_key='explore_herb'",[interaction.user.id]);
+    const food=await c.query("SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key='pet_food' FOR UPDATE",[interaction.user.id]);
+    if(!food.rowCount||Number(food.rows[0].quantity)<1){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas **1 comida para mascotas**. Consigue más con `/pet food`.",ephemeral:true});}
+    await c.query("UPDATE economy_global_inventory SET quantity=quantity-1,updated_at=NOW() WHERE user_id=$1 AND item_key='pet_food'",[interaction.user.id]);
     await c.query("UPDATE economy_pets SET hunger=GREATEST(0,hunger-40),happiness=LEAST(100,happiness+15),last_cared_at=NOW() WHERE pet_id=$1",[pet.pet_id]);
     await c.query("COMMIT");return interaction.reply({content:"🧡 Has cuidado de **"+pet.name+"**. Ha comido y está más feliz.",ephemeral:true});
   }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
@@ -147,6 +168,7 @@ export async function handleEconomyPetInteraction(interaction) {
     if(sub==="hatch")return await hatchEgg(interaction);
     if(sub==="list")return await listPets(interaction);
     if(sub==="active")return await selectActive(interaction);
+    if(sub==="food")return await buyPetFood(interaction);
     if(sub==="care")return await carePet(interaction);
     if(sub==="train")return await trainPet(interaction);
     if(sub==="adventure")return await petAdventure(interaction);
