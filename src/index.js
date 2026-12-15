@@ -6,7 +6,7 @@ import {
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
-import { economyCommandDefinitions, handleEconomyInteraction } from "./services/economy.js";
+import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissionProgress } from "./services/economy.js";
 import {
   markGuildAsLeft,
   registerGuild,
@@ -196,6 +196,10 @@ client.on("interactionCreate", (interaction) => {
 client.on("messageCreate", (message) => {
   void awardMessageXp(message);
   void recordTicketActivity(message);
+  if (!message.author.bot && message.guildId) {
+    void recordWeeklyMissionProgress({ guildId: message.guildId, userId: message.author.id, type: "messages" })
+      .catch(error => console.error("[ECONOMÍA] Error registrando progreso de misión:", error));
+  }
 });
 
 client.on("guildMemberAdd", (member) => {
