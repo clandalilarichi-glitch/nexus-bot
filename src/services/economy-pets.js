@@ -30,7 +30,7 @@ function pickSpecies(rows) {
   return available[0];
 }
 function rarityLabel(value) {
-  return ({common:"Común",uncommon:"Poco común",rare:"Rara",epic:"Épica",legendary:"Legendaria"})[value]||value;
+  return ({common:"Común",uncommon:"Poco común",rare:"Rara",epic:"Épica",legendary:"Legendaria",mythic:"Mítica"})[value]||value;
 }
 async function ensurePetProfile(client,userId) {
   await client.query("INSERT INTO economy_profiles(user_id) VALUES($1) ON CONFLICT DO NOTHING",[userId]);
@@ -60,7 +60,7 @@ async function hatchEgg(interaction) {
     const egg=await c.query("SELECT egg_id,metadata FROM economy_eggs WHERE owner_id=$1 AND hatched_at IS NULL AND hatches_at<=NOW() ORDER BY hatches_at LIMIT 1 FOR UPDATE",[interaction.user.id]);
     if(!egg.rowCount){const pending=await c.query("SELECT MIN(hatches_at) AS next FROM economy_eggs WHERE owner_id=$1 AND hatched_at IS NULL",[interaction.user.id]);await c.query("ROLLBACK");
       const next=pending.rows[0]?.next;return interaction.reply({content:next?"Tu huevo sigue incubándose. Podrás abrirlo <t:"+Math.floor(new Date(next).getTime()/1000)+":R>.":"No tienes huevos listos para abrir. Compra uno con `/pet egg`.",ephemeral:true});}
-    const speciesResult=await c.query("SELECT species_key,name,rarity,metadata FROM economy_pet_species WHERE species_key=$1 AND active=TRUE",[egg.rows[0].metadata?.species_key]);
+    const speciesResult=await c.query("SELECT species_key,name,rarity,metadata FROM economy_pet_species WHERE species_key=$1",[egg.rows[0].metadata?.species_key]);
     if(!speciesResult.rowCount){await c.query("ROLLBACK");return interaction.reply({content:"La especie asignada a este huevo ya no está disponible. Contacta con soporte.",ephemeral:true});}
     const species={...speciesResult.rows[0],emoji:speciesResult.rows[0].metadata?.emoji||"🐾"};
     const created=await c.query("INSERT INTO economy_pets(owner_id,species_key,active,metadata) VALUES($1,$2,NOT EXISTS(SELECT 1 FROM economy_pets WHERE owner_id=$1 AND active=TRUE),$3::jsonb) RETURNING pet_id,active",[interaction.user.id,species.species_key,JSON.stringify({rarity:species.rarity})]);
