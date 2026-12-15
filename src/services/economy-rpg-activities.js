@@ -45,15 +45,20 @@ export const economyRpgActivityCommandDefinitions = [
     .addStringOption(o => o.setName("herramienta").setDescription("Herramienta que quieres mejorar.").setRequired(true).setAutocomplete(true)).toJSON()
 ];
 
-function chooseWeighted(rows) {
-  const total = rows.reduce((sum, row) => sum + Number(row.drop_weight), 0);
+function chooseWeighted(rows, toolLevel = 0) {
+  const adjusted = rows.map(row => {
+    const rarity = String(row.rarity || "common").toLowerCase();
+    const rareTier = ["uncommon","rare","epic","legendary","mythic"].includes(rarity);
+    return { row, weight: Number(row.drop_weight) * (rareTier ? 1 + Math.min(5,toolLevel) * 0.04 : 1) };
+  });
+  const total = adjusted.reduce((sum, entry) => sum + entry.weight, 0);
   if (!total) return null;
   let roll = Math.random() * total;
-  for (const row of rows) {
-    roll -= Number(row.drop_weight);
-    if (roll < 0) return row;
+  for (const entry of adjusted) {
+    roll -= entry.weight;
+    if (roll < 0) return entry.row;
   }
-  return rows[rows.length - 1] || null;
+  return adjusted[adjusted.length - 1]?.row || null;
 }
 
 async function runActivity(interaction, commandName, activity) {
@@ -114,17 +119,23 @@ async function runActivity(interaction, commandName, activity) {
       : new Date(energyUpdatedAt + energyIntervals * 300000);
     const energyCost = Number(location.rows[0].energy_cost || 0);
     const requiredLocationTool = location.rows[0].metadata?.required_tool_key;
+    const activityToolKey = {
+      fishing: "tool_wooden_rod",
+      mining: "tool_wooden_pickaxe",
+      woodcutting: "tool_wooden_axe"
+    }[activity.type];
+    const toolKey = requiredLocationTool || activityToolKey;
     let toolInstance = null;
-    if (requiredLocationTool) {
+    if (toolKey) {
       const ownedTool = await client.query(
-        `SELECT instance_id,durability,max_durability
+        `SELECT instance_id,durability,max_durability,upgrade_level
          FROM economy_item_instances
          WHERE user_id=$1 AND item_key=$2 AND (durability IS NULL OR durability>0)
-         ORDER BY durability DESC NULLS FIRST,acquired_at
+         ORDER BY durability DESC NULLS FIRST,upgrade_level DESC,acquired_at
          LIMIT 1 FOR UPDATE`,
-        [userId, requiredLocationTool]
+        [userId, toolKey]
       );
-      if (!ownedTool.rowCount) {
+      if (requiredLocationTool && !ownedTool.rowCount) {
         await client.query("ROLLBACK");
         await interaction.reply({
           content: "Esta zona requiere una herramienta fabricada: **" + requiredLocationTool + "**. Consulta `/recipes` y fabrícala con `/craft`.",
@@ -132,7 +143,7 @@ async function runActivity(interaction, commandName, activity) {
         });
         return;
       }
-      toolInstance = ownedTool.rows[0];
+      toolInstance = ownedTool.rows[0] || null;
     }
     const prerequisite = location.rows[0].metadata?.requires_location_key;
     if (prerequisite) {
@@ -170,7 +181,8 @@ async function runActivity(interaction, commandName, activity) {
          )`,
       [locationKey,userId]
     );
-    const selected = chooseWeighted(loot.rows);
+    const toolLevel = Math.min(5,Math.max(0,Number(toolInstance?.upgrade_level || 0)));
+    const selected = chooseWeighted(loot.rows,toolLevel);
     if (!selected) {
       await client.query("ROLLBACK");
       await interaction.reply({ content: "No tienes las herramientas necesarias para obtener las recompensas de esta zona.", ephemeral: true });
@@ -195,7 +207,10 @@ async function runActivity(interaction, commandName, activity) {
         [toolInstance.instance_id]
       );
     }
-    const quantity = Number(selected.min_quantity) + Math.floor(Math.random() * (Number(selected.max_quantity) - Number(selected.min_quantity) + 1));
+    let quantity = Number(selected.min_quantity) + Math.floor(Math.random() * (Number(selected.max_quantity) - Number(selected.min_quantity) + 1));
+    const extraYieldChance = Math.min(0.5,toolLevel * 0.1);
+    const bonusYield = toolLevel > 0 && Math.random() < extraYieldChance;
+    if (bonusYield) quantity += 1;
     await client.query(
       "INSERT INTO economy_global_inventory (user_id,item_key,quantity) VALUES ($1,$2,$3) ON CONFLICT (user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",
       [userId,selected.item_key,quantity]
@@ -221,7 +236,9 @@ async function runActivity(interaction, commandName, activity) {
       energy: energyAfter, maxEnergy, energyCost,
       toolDurability: toolInstance?.durability === null || toolInstance?.durability === undefined
         ? null : Math.max(0,Number(toolInstance.durability)-1),
-      toolMaxDurability: toolInstance?.max_durability ?? null
+      toolMaxDurability: toolInstance?.max_durability ?? null,
+      toolLevel,
+      bonusYield
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
@@ -233,10 +250,13 @@ async function runActivity(interaction, commandName, activity) {
     guildId: interaction.guildId, userId, type: activity.mission,
     amount: commandName === "explore" ? 1 : result.quantity
   });
+  const toolBonusText = result.toolLevel > 0
+    ? "\\n**Bonificación herramienta nivel " + result.toolLevel + ":** +" + (result.toolLevel * 4) + "% de peso para botines poco comunes o superiores y " + (result.toolLevel * 10) + "% de probabilidad de una unidad extra."
+    : "";
   const embed = new EmbedBuilder()
     .setColor(0x3498db)
     .setTitle(activity.emoji + " " + activity.title)
-    .setDescription(activity.description + " **" + result.location + "** y conseguido **" + result.quantity + " × " + result.item + "**.")
+    .setDescription(activity.description + " **" + result.location + "** y conseguido **" + result.quantity + " × " + result.item + "**." + (result.bonusYield ? "\\n¡La herramienta ha conseguido una unidad adicional!" : "") + toolBonusText)
     .addFields(
       { name: "Rareza", value: result.rarity, inline: true },
       { name: "Experiencia", value: "+" + result.xpGain + " XP", inline: true },
