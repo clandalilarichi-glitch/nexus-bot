@@ -14,8 +14,7 @@ async function getInteractionMember(interaction) {
 
 function isStaff(member, roleIds = []) {
   if (!member) return false;
-  return member.permissions.has(PermissionFlagsBits.Administrator) ||
-    roleIds.some(id => member.roles.cache.has(id));
+  return roleIds.some(id => member.roles.cache.has(id));
 }
 
 async function logTicketEvent(client, guildId, content) {
@@ -176,10 +175,8 @@ async function closeTicket(interaction,ticketId) {
   if(!ticket){await interaction.reply({content:"Este ticket ya está cerrado.",ephemeral:true});return;}
   const cfg=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
   const roles=Array.isArray(cfg?.staff_role_ids)?cfg.staff_role_ids:[];
-  if(interaction.user.id!==ticket.user_id){
-    const member=await getInteractionMember(interaction);
-    if(!isStaff(member,roles)){await interaction.reply({content:"No tienes permiso para cerrar este ticket.",ephemeral:true});return;}
-  }
+  const member=await getInteractionMember(interaction);
+  if(!isStaff(member,roles)){await interaction.reply({content:"Solo el staff configurado puede cerrar este ticket.",ephemeral:true});return;}
   await interaction.reply({content:"Cerrando el ticket y solicitando la valoración…",ephemeral:true});
   await beginClose(interaction.client,ticket,interaction.user.id,interaction.channel,false);
 }
