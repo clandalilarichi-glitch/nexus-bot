@@ -397,7 +397,7 @@ export async function initializeEconomyRpgDatabase() {
 
 
 function validateDiscordUserId(userId) {
-  if (!/^\\d{17,20}$/.test(String(userId))) {
+  if (!/^\d{17,20}$/.test(String(userId))) {
     throw new TypeError("El usuario no tiene un ID de Discord válido.");
   }
 }
