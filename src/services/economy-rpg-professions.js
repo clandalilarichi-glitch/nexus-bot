@@ -72,7 +72,7 @@ async function professionStatus(interaction) {
   const lines=result.rows.map(row=>{
     const streak=Number(row.progress?.streak_count||0);
     const next=Number(row.metadata?.promotion_every_levels||5);
-    return (row.metadata?.emoji||"💼")+" **"+row.name+"** · Nivel "+row.profession_level+"/"+row.metadata?.max_level+" · "+Number(row.xp).toLocaleString("es-ES")+" XP · Racha "+streak+" · Próximo ascenso cada "+next+" niveles";
+    return (row.metadata?.emoji||"💼")+" **"+row.name+"** · Nivel "+row.profession_level+"/"+row.max_level+" · "+Number(row.xp).toLocaleString("es-ES")+" XP · Racha "+streak+" · Próximo ascenso cada "+next+" niveles";
   });
   await interaction.reply({content:"**Tus profesiones**\n"+lines.join("\n"),ephemeral:true});
 }
@@ -129,7 +129,7 @@ async function runProfessionMinigame(interaction, type, difficulty) {
     const selected=Number(choice.customId.split("_").at(-1));
     await choice.deferUpdate();
     const success=selected===correctIndex;
-    await interaction.editReply({content:success?"<:success:> **¡Prueba superada!** Has completado el desafío profesional.":"❌ **Prueba fallida.** Has completado el turno, pero con una recompensa reducida.",components:[]});
+    await interaction.editReply({content:success?"✅ **¡Prueba superada!** Has completado el desafío profesional.":"❌ **Prueba fallida.** Has completado el turno, pero con una recompensa reducida.",components:[]});
     return success;
   } catch(error) {
     if(error?.name!=="Error" && error?.code!=="InteractionCollectorError") throw error;
