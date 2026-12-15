@@ -44,14 +44,15 @@ async function buyEgg(interaction) {
   const c=await pool.connect();
   try {
     await c.query("BEGIN"); await ensurePetProfile(c,interaction.user.id);
+    const settings=await getPetSettings(c);
     const wallet=await c.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
-    if(Number(wallet.rows[0].balance)<EGG_PRICE){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas **500 monedas** para comprar un huevo.",ephemeral:true});}
+    if(Number(wallet.rows[0].balance)<settings.egg_price){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas **"+settings.egg_price+" monedas** para comprar un huevo.",ephemeral:true});}
     const speciesRows=await c.query("SELECT species_key,name,rarity,hatch_seconds,metadata,active FROM economy_pet_species WHERE active=TRUE");
     const species=pickSpecies(speciesRows.rows.map(row=>({...row,weight:Number(row.metadata?.weight||0),emoji:row.metadata?.emoji||"🐾"})));
-    const next=Number(wallet.rows[0].balance)-EGG_PRICE;
-    await c.query("UPDATE economy_global_wallets SET balance=$2,lifetime_spent=lifetime_spent+$3,updated_at=NOW() WHERE user_id=$1",[interaction.user.id,next,EGG_PRICE]);
+    const next=Number(wallet.rows[0].balance)-settings.egg_price;
+    await c.query("UPDATE economy_global_wallets SET balance=$2,lifetime_spent=lifetime_spent+$3,updated_at=NOW() WHERE user_id=$1",[interaction.user.id,next,settings.egg_price]);
     await c.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'pet_egg_purchase',$4,$5,$6::jsonb)",
-      [interaction.user.id,-EGG_PRICE,next,interaction.guildId,"pet-egg:"+interaction.id,JSON.stringify({price:EGG_PRICE})]);
+      [interaction.user.id,-settings.egg_price,next,interaction.guildId,"pet-egg:"+interaction.id,JSON.stringify({price:settings.egg_price})]);
     await c.query("INSERT INTO economy_eggs(owner_id,egg_item_key,started_at,hatches_at,metadata) VALUES($1,'egg_mysterious',NOW(),NOW()+($2 * INTERVAL '1 second'),$3::jsonb)",[interaction.user.id,Number(species.hatch_seconds),JSON.stringify({species_key:species.species_key})]);
     await c.query("COMMIT");
     return interaction.reply({content:"🥚 Has comprado un **Huevo misterioso**. Su incubación dura "+Math.ceil(Number(species.hatch_seconds)/60)+" minutos. Usa `/pet hatch` cuando esté listo. Saldo: **"+next+"** monedas.",ephemeral:true});
@@ -97,8 +98,9 @@ async function activePet(c,userId,lock=false) {
 }
 async function buyPetFood(interaction) {
   const quantity=interaction.options.getInteger("cantidad")??1;
-  const cost=PET_FOOD_PRICE*quantity;
   const c=await pool.connect();
+  const settings=await getPetSettings(c);
+  const cost=settings.food_price*quantity;
   try {
     await c.query("BEGIN");
     await ensurePetProfile(c,interaction.user.id);
@@ -107,7 +109,7 @@ async function buyPetFood(interaction) {
     const balance=Number(wallet.rows[0].balance)-cost;
     await c.query("UPDATE economy_global_wallets SET balance=$2,lifetime_spent=lifetime_spent+$3,updated_at=NOW() WHERE user_id=$1",[interaction.user.id,balance,cost]);
     await c.query("INSERT INTO economy_global_inventory(user_id,item_key,quantity) VALUES($1,'pet_food',$2) ON CONFLICT(user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",[interaction.user.id,quantity]);
-    await c.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'pet_food_purchase',$4,$5,$6::jsonb)",[interaction.user.id,-cost,balance,interaction.guildId,"pet-food:"+interaction.id,JSON.stringify({quantity,unitPrice:PET_FOOD_PRICE})]);
+    await c.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'pet_food_purchase',$4,$5,$6::jsonb)",[interaction.user.id,-cost,balance,interaction.guildId,"pet-food:"+interaction.id,JSON.stringify({quantity,unitPrice:settings.food_price})]);
     await c.query("COMMIT");
     return interaction.reply({content:"🥣 Has comprado "+quantity+" comida(s) para mascotas por "+cost+" monedas. Saldo: "+balance+".",ephemeral:true});
   } catch(error){await c.query("ROLLBACK").catch(()=>{});throw error;}
