@@ -1,33 +1,46 @@
 import { pool } from "./database.js";
 
 export async function applyInvitesControlConfig(guildId, config, updatedAt) {
-  const result = await pool.query(
-    `INSERT INTO invites_settings (
-       guild_id, enabled, welcome_image_url, welcome_channel_id,
-       log_channel_id, welcome_message, control_updated_at, updated_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
-     ON CONFLICT (guild_id) DO UPDATE SET
-       enabled = EXCLUDED.enabled,
-       welcome_image_url = EXCLUDED.welcome_image_url,
-       welcome_channel_id = EXCLUDED.welcome_channel_id,
-       log_channel_id = EXCLUDED.log_channel_id,
-       welcome_message = EXCLUDED.welcome_message,
-       control_updated_at = EXCLUDED.control_updated_at,
-       updated_at = NOW()
-     WHERE invites_settings.control_updated_at IS NULL
-        OR invites_settings.control_updated_at < EXCLUDED.control_updated_at
-     RETURNING guild_id`,
-    [
-      guildId,
-      config.enabled === true,
-      typeof config.welcome_image_url === "string" ? config.welcome_image_url.slice(0, 1000) : "",
-      /^\d{17,20}$/.test(config.welcome_channel_id || "") ? config.welcome_channel_id : null,
-      /^\d{17,20}$/.test(config.log_channel_id || "") ? config.log_channel_id : null,
-      typeof config.welcome_message === "string" ? config.welcome_message.slice(0, 1000) : "¡Bienvenido/a {user}! Invitado por {inviter}.",
-      new Date(updatedAt)
-    ]
-  );
-  return result.rowCount > 0;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      `INSERT INTO invites_settings (
+         guild_id, enabled, vanity_enabled, vanity_levels, welcome_image_url,
+         welcome_channel_id, log_channel_id, welcome_message, control_updated_at, updated_at
+       ) VALUES ($1,$2,$3,$4::JSONB,$5,$6,$7,$8,$9,NOW())
+       ON CONFLICT (guild_id) DO UPDATE SET
+         enabled = EXCLUDED.enabled, vanity_enabled = EXCLUDED.vanity_enabled,
+         vanity_levels = EXCLUDED.vanity_levels, welcome_image_url = EXCLUDED.welcome_image_url,
+         welcome_channel_id = EXCLUDED.welcome_channel_id, log_channel_id = EXCLUDED.log_channel_id,
+         welcome_message = EXCLUDED.welcome_message, control_updated_at = EXCLUDED.control_updated_at, updated_at = NOW()
+       WHERE invites_settings.control_updated_at IS NULL OR invites_settings.control_updated_at < EXCLUDED.control_updated_at
+       RETURNING guild_id`,
+      [guildId, config.invites_enabled === true, config.vanity_enabled === true,
+        JSON.stringify(Array.isArray(config.vanity_levels) ? config.vanity_levels : []),
+        typeof config.welcome_image_url === "string" ? config.welcome_image_url.slice(0, 2048) : "",
+        /^\\d{17,20}$/.test(config.welcome_channel_id || "") ? config.welcome_channel_id : null,
+        /^\\d{17,20}$/.test(config.log_channel_id || "") ? config.log_channel_id : null,
+        typeof config.welcome_message === "string" ? config.welcome_message.slice(0, 1000) : "¡Bienvenido/a {user}! Invitado por {inviter}.",
+        new Date(updatedAt)]
+    );
+    if (result.rowCount) {
+      for (const level of (Array.isArray(config.vanity_levels) ? config.vanity_levels : [])) {
+        await client.query(
+          `INSERT INTO vanity_level_rewards (guild_id, level, required_uses, role_id, reward_text, updated_at)
+           VALUES ($1,$2,$3,$4,$5,NOW())
+           ON CONFLICT (guild_id, level) DO UPDATE SET required_uses = EXCLUDED.required_uses,
+             role_id = EXCLUDED.role_id, reward_text = EXCLUDED.reward_text, updated_at = NOW()`,
+          [guildId, level.level, level.requiredUses, level.roleId || null, String(level.rewardText || "").slice(0, 500)]
+        );
+      }
+    }
+    await client.query("COMMIT");
+    return result.rowCount > 0;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release(); }
 }
 
 export async function cacheGuildInvites(guildId, invites) {
