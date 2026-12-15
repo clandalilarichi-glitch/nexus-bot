@@ -394,3 +394,227 @@ export async function initializeEconomyRpgDatabase() {
   await pool.query(ECONOMY_RPG_SCHEMA);
   console.log("[ECONOMÍA RPG] Esquema global preparado.");
 }
+
+
+function validateDiscordUserId(userId) {
+  if (!/^\\d{17,20}$/.test(String(userId))) {
+    throw new TypeError("El usuario no tiene un ID de Discord válido.");
+  }
+}
+
+export async function ensureGlobalEconomyProfile(userId) {
+  validateDiscordUserId(userId);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+      [userId]
+    );
+    await client.query(
+      "INSERT INTO economy_global_wallets (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+      [userId]
+    );
+    await client.query(
+      "INSERT INTO economy_bank_accounts (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+      [userId]
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function getGlobalEconomyWallet(userId) {
+  validateDiscordUserId(userId);
+  await ensureGlobalEconomyProfile(userId);
+  const result = await pool.query(
+    `SELECT w.user_id, w.balance, w.lifetime_earned, w.lifetime_spent,
+            b.balance AS bank_balance, b.capacity,
+            p.level, p.xp, p.reputation
+     FROM economy_global_wallets w
+     JOIN economy_bank_accounts b USING (user_id)
+     JOIN economy_profiles p USING (user_id)
+     WHERE w.user_id = $1`,
+    [userId]
+  );
+  const row = result.rows[0];
+  return {
+    ...row,
+    balance: Number(row.balance),
+    lifetime_earned: Number(row.lifetime_earned),
+    lifetime_spent: Number(row.lifetime_spent),
+    bank_balance: Number(row.bank_balance),
+    capacity: Number(row.capacity),
+    level: Number(row.level),
+    xp: Number(row.xp),
+    reputation: Number(row.reputation)
+  };
+}
+
+export async function applyGlobalEconomyTransaction({
+  userId, amount, transactionType, idempotencyKey = null,
+  sourceGuildId = null, metadata = {}
+}) {
+  validateDiscordUserId(userId);
+  if (!Number.isSafeInteger(amount) || amount === 0) throw new TypeError("La cantidad debe ser un entero seguro distinto de cero.");
+  if (typeof transactionType !== "string" || !/^[a-z][a-z0-9_]{1,47}$/.test(transactionType)) {
+    throw new TypeError("El tipo de transacción no es válido.");
+  }
+  if (idempotencyKey !== null && (typeof idempotencyKey !== "string" || idempotencyKey.length < 1 || idempotencyKey.length > 180)) {
+    throw new TypeError("La clave de idempotencia no es válida.");
+  }
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) throw new TypeError("Los metadatos deben ser un objeto.");
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    await client.query("INSERT INTO economy_global_wallets (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    const wallet = await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE", [userId]);
+    if (idempotencyKey) {
+      const duplicate = await client.query(
+        "SELECT id, amount, balance_after FROM economy_global_transactions WHERE user_id=$1 AND idempotency_key=$2",
+        [userId, idempotencyKey]
+      );
+      if (duplicate.rowCount) {
+        await client.query("COMMIT");
+        return { success: true, duplicate: true, balance: Number(duplicate.rows[0].balance_after), transactionId: Number(duplicate.rows[0].id) };
+      }
+    }
+    const current = Number(wallet.rows[0].balance);
+    const next = current + amount;
+    if (!Number.isSafeInteger(next) || next < 0) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: "insufficient_funds", balance: current };
+    }
+    const tx = await client.query(
+      `INSERT INTO economy_global_transactions
+       (user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING id`,
+      [userId, amount, next, transactionType, sourceGuildId, idempotencyKey, JSON.stringify(metadata)]
+    );
+    await client.query(
+      `UPDATE economy_global_wallets SET balance=$2,
+       lifetime_earned=lifetime_earned+CASE WHEN $3>0 THEN $3 ELSE 0 END,
+       lifetime_spent=lifetime_spent+CASE WHEN $3<0 THEN ABS($3) ELSE 0 END,
+       updated_at=NOW() WHERE user_id=$1`,
+      [userId, next, amount]
+    );
+    await client.query("COMMIT");
+    return { success: true, duplicate: false, balance: next, transactionId: Number(tx.rows[0].id) };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function transferGlobalEconomyCoins({ fromUserId, toUserId, amount, sourceGuildId = null, idempotencyKey }) {
+  validateDiscordUserId(fromUserId);
+  validateDiscordUserId(toUserId);
+  if (fromUserId === toUserId) throw new TypeError("No puedes transferirte monedas a ti mismo.");
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new TypeError("La cantidad debe ser un entero positivo.");
+  if (typeof idempotencyKey !== "string" || idempotencyKey.length < 1 || idempotencyKey.length > 180) throw new TypeError("La clave de idempotencia no es válida.");
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const ids = [fromUserId, toUserId].sort();
+    for (const id of ids) {
+      await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [id]);
+      await client.query("INSERT INTO economy_global_wallets (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [id]);
+    }
+    const wallets = await client.query(
+      "SELECT user_id,balance FROM economy_global_wallets WHERE user_id=ANY($1::varchar[]) ORDER BY user_id FOR UPDATE",
+      [ids]
+    );
+    const duplicate = await client.query(
+      "SELECT id FROM economy_global_transactions WHERE user_id=$1 AND idempotency_key=$2",
+      [fromUserId, idempotencyKey]
+    );
+    if (duplicate.rowCount) {
+      await client.query("COMMIT");
+      return { success: true, duplicate: true };
+    }
+    const balances = new Map(wallets.rows.map(row => [row.user_id, Number(row.balance)]));
+    const senderNext = balances.get(fromUserId) - amount;
+    const recipientNext = balances.get(toUserId) + amount;
+    if (!Number.isSafeInteger(senderNext) || !Number.isSafeInteger(recipientNext)) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: "invalid_amount", balance: balances.get(fromUserId) };
+    }
+    if (senderNext < 0) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: "insufficient_funds", balance: balances.get(fromUserId) };
+    }
+    await client.query(
+      `INSERT INTO economy_global_transactions
+       (user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata)
+       VALUES
+       ($1,$2,$3,'transfer_sent',$5,$6,$7::jsonb),
+       ($4,$8,$9,'transfer_received',$5,$10,$7::jsonb)`,
+      [fromUserId,-amount,senderNext,toUserId,sourceGuildId,idempotencyKey,
+       JSON.stringify({fromUserId,toUserId}),amount,recipientNext,`received:${idempotencyKey}`]
+    );
+    await client.query(
+      "UPDATE economy_global_wallets SET balance=CASE WHEN user_id=$1 THEN $2 ELSE $3 END, lifetime_spent=lifetime_spent+CASE WHEN user_id=$1 THEN $4 ELSE 0 END, lifetime_earned=lifetime_earned+CASE WHEN user_id=$5 THEN $4 ELSE 0 END, updated_at=NOW() WHERE user_id=ANY($6::varchar[])",
+      [fromUserId,senderNext,recipientNext,amount,toUserId,ids]
+    );
+    await client.query("COMMIT");
+    return { success: true, duplicate: false, senderBalance: senderNext, recipientBalance: recipientNext };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function moveGlobalEconomyCoinsToBank({ userId, amount, direction, idempotencyKey }) {
+  validateDiscordUserId(userId);
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new TypeError("La cantidad debe ser un entero positivo.");
+  if (!["deposit","withdraw"].includes(direction)) throw new TypeError("La operación bancaria no es válida.");
+  if (typeof idempotencyKey !== "string" || !idempotencyKey) throw new TypeError("Falta la clave de idempotencia.");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    await client.query("INSERT INTO economy_global_wallets (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    await client.query("INSERT INTO economy_bank_accounts (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    const wallet = await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE", [userId]);
+    const bank = await client.query("SELECT balance,capacity FROM economy_bank_accounts WHERE user_id=$1 FOR UPDATE", [userId]);
+    const duplicate = await client.query("SELECT id FROM economy_global_transactions WHERE user_id=$1 AND idempotency_key=$2", [userId,idempotencyKey]);
+    if (duplicate.rowCount) {
+      await client.query("COMMIT");
+      return { success: true, duplicate: true };
+    }
+    const cash = Number(wallet.rows[0].balance);
+    const stored = Number(bank.rows[0].balance);
+    const capacity = Number(bank.rows[0].capacity);
+    const nextCash = direction === "deposit" ? cash-amount : cash+amount;
+    const nextBank = direction === "deposit" ? stored+amount : stored-amount;
+    if (!Number.isSafeInteger(nextCash) || !Number.isSafeInteger(nextBank) || nextCash < 0 || nextBank < 0 || nextBank > capacity) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: direction === "deposit" && nextBank > capacity ? "bank_capacity" : "insufficient_funds", balance: cash, bankBalance: stored };
+    }
+    const signed = direction === "deposit" ? -amount : amount;
+    await client.query(
+      "INSERT INTO economy_global_transactions (user_id,amount,balance_after,transaction_type,idempotency_key,metadata) VALUES ($1,$2,$3,$4,$5,$6::jsonb)",
+      [userId,signed,nextCash,direction === "deposit" ? "bank_deposit" : "bank_withdraw",idempotencyKey,JSON.stringify({bankBalanceAfter:nextBank})]
+    );
+    await client.query("UPDATE economy_global_wallets SET balance=$2,updated_at=NOW() WHERE user_id=$1",[userId,nextCash]);
+    await client.query("UPDATE economy_bank_accounts SET balance=$2,updated_at=NOW() WHERE user_id=$1",[userId,nextBank]);
+    await client.query("COMMIT");
+    return { success: true, balance: nextCash, bankBalance: nextBank };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
