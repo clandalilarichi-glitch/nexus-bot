@@ -249,6 +249,8 @@ export async function initializeDatabase() {
       enabled BOOLEAN NOT NULL DEFAULT FALSE,
       panel_channel_id VARCHAR(20),
       category_id VARCHAR(20),
+      open_channel_id VARCHAR(20),
+      closed_channel_id VARCHAR(20),
       staff_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
       log_channel_id VARCHAR(20),
       image_url TEXT NOT NULL DEFAULT '',
@@ -261,6 +263,10 @@ export async function initializeDatabase() {
       control_updated_at TIMESTAMPTZ,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE tickets_settings
+      ADD COLUMN IF NOT EXISTS open_channel_id VARCHAR(20),
+      ADD COLUMN IF NOT EXISTS closed_channel_id VARCHAR(20);
 
     CREATE TABLE IF NOT EXISTS tickets (
       id BIGSERIAL PRIMARY KEY,
