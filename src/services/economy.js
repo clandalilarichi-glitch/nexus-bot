@@ -318,6 +318,132 @@ async function handleInventory(interaction) {
   await interaction.reply({ content: "**Tu inventario**\\n" + lines.join("\\n"), ephemeral: true });
 }
 
+
+const ACTIVITY_CONFIG = {
+  work: { cooldownMs: 60 * 60 * 1000, minReward: 80, maxReward: 140, successChance: 1 },
+  crime: { cooldownMs: 2 * 60 * 60 * 1000, minReward: 150, maxReward: 300, successChance: 0.45, minFine: 50, maxFine: 100 },
+  slut: { cooldownMs: 60 * 60 * 1000, minReward: 40, maxReward: 120, successChance: 0.5 }
+};
+
+const DEFAULT_ACTIVITY_MESSAGES = {
+  work: {
+    success: "{user}, has terminado tu jornada y has ganado {amount} 🪙. Tu saldo es {balance} 🪙.",
+    failure: "{user}, has terminado tu jornada, pero hoy no has conseguido recompensa."
+  },
+  crime: {
+    success: "{user}, ¡el golpe ha salido bien! Has conseguido {amount} 🪙. Tu saldo es {balance} 🪙.",
+    failure: "{user}, te han descubierto. Has pagado una multa de {fine} 🪙. Tu saldo es {balance} 🪙."
+  },
+  slut: {
+    success: "{user}, tu aventura de humor ha salido bien y has ganado {amount} 🪙. Tu saldo es {balance} 🪙.",
+    failure: "{user}, tu aventura de humor no ha dado recompensa esta vez."
+  }
+};
+
+function renderActivityMessage(template, values) {
+  return String(template || "")
+    .replaceAll("{user}", values.user)
+    .replaceAll("{amount}", Number(values.amount || 0).toLocaleString("es-ES"))
+    .replaceAll("{fine}", Number(values.fine || 0).toLocaleString("es-ES"))
+    .replaceAll("{balance}", Number(values.balance || 0).toLocaleString("es-ES"))
+    .replaceAll("{cooldown}", values.cooldown || "");
+}
+
+async function handleEconomyActivity(interaction, command) {
+  const config = ACTIVITY_CONFIG[command];
+  const client = await pool.connect();
+  let result;
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "INSERT INTO economy_wallets (guild_id,user_id) VALUES ($1,$2) ON CONFLICT (guild_id,user_id) DO NOTHING",
+      [interaction.guildId, interaction.user.id]
+    );
+    const walletResult = await client.query(
+      "SELECT balance FROM economy_wallets WHERE guild_id=$1 AND user_id=$2 FOR UPDATE",
+      [interaction.guildId, interaction.user.id]
+    );
+    const balanceBefore = Number(walletResult.rows[0].balance);
+    const previous = await client.query(
+      "SELECT claimed_at FROM economy_claims WHERE guild_id=$1 AND user_id=$2 AND claim_type=$3 ORDER BY claimed_at DESC LIMIT 1",
+      [interaction.guildId, interaction.user.id, command]
+    );
+    const lastAttempt = previous.rows[0]?.claimed_at ? new Date(previous.rows[0].claimed_at) : null;
+    const nextAttempt = lastAttempt ? new Date(lastAttempt.getTime() + config.cooldownMs) : null;
+    if (nextAttempt && nextAttempt > new Date()) {
+      await client.query("ROLLBACK");
+      await interaction.reply({
+        content: "Todavía no puedes volver a usar este comando. Podrás intentarlo <t:" + Math.floor(nextAttempt.getTime() / 1000) + ":R>.",
+        ephemeral: true
+      });
+      return;
+    }
+
+    const success = Math.random() < config.successChance;
+    const reward = success ? Math.floor(Math.random() * (config.maxReward - config.minReward + 1)) + config.minReward : 0;
+    const requestedFine = command === "crime" && !success
+      ? Math.floor(Math.random() * (config.maxFine - config.minFine + 1)) + config.minFine
+      : 0;
+    const fine = Math.min(balanceBefore, requestedFine);
+    const delta = reward - fine;
+    const balanceAfter = balanceBefore + delta;
+    if (!Number.isSafeInteger(balanceAfter) || balanceAfter < 0) throw new Error("Saldo de actividad no válido.");
+
+    const claimKey = "activity:" + interaction.id;
+    await client.query(
+      "INSERT INTO economy_claims (guild_id,user_id,claim_type,claim_key,reward_amount) VALUES ($1,$2,$3,$4,$5)",
+      [interaction.guildId, interaction.user.id, command, claimKey, reward]
+    );
+    if (delta !== 0) {
+      await client.query(
+        `INSERT INTO economy_transactions
+         (guild_id,user_id,amount,balance_after,transaction_type,idempotency_key,metadata)
+         VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
+        [interaction.guildId, interaction.user.id, delta, balanceAfter,
+         command + (success ? "_reward" : "_fine"), command + ":" + interaction.id,
+         JSON.stringify({ command, success, reward, fine })]
+      );
+      await client.query(
+        `UPDATE economy_wallets SET balance=$3,
+           lifetime_earned=lifetime_earned+$4,
+           lifetime_spent=lifetime_spent+$5,
+           updated_at=NOW()
+         WHERE guild_id=$1 AND user_id=$2`,
+        [interaction.guildId, interaction.user.id, balanceAfter, reward, fine]
+      );
+    }
+    const settings = await client.query(
+      "SELECT settings->'activities' AS activities FROM economy_settings WHERE guild_id=$1",
+      [interaction.guildId]
+    );
+    const custom = settings.rows[0]?.activities?.[command] || {};
+    const template = success
+      ? (custom.success || DEFAULT_ACTIVITY_MESSAGES[command].success)
+      : (custom.failure || DEFAULT_ACTIVITY_MESSAGES[command].failure);
+    result = { success, reward, fine, balance: balanceAfter, template };
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  if (command === "work" && result.success) {
+    await recordWeeklyMissionProgress({ guildId: interaction.guildId, userId: interaction.user.id, type: "work" });
+  }
+  await interaction.reply({
+    content: renderActivityMessage(result.template, {
+      user: interaction.user.toString(),
+      amount: result.reward,
+      fine: result.fine,
+      balance: result.balance,
+      cooldown: Math.round(config.cooldownMs / 60000) + " minutos"
+    }),
+    allowedMentions: { users: [interaction.user.id] }
+  });
+}
+
 const DAILY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export const economyCommandDefinitions = [
@@ -353,6 +479,9 @@ export const economyCommandDefinitions = [
     .setName("inventory")
     .setDescription("Consulta los artículos que tienes guardados.")
     .toJSON(),
+  new SlashCommandBuilder().setName("work").setDescription("Realiza una jornada de trabajo y gana monedas.").toJSON(),
+  new SlashCommandBuilder().setName("crime").setDescription("Intenta conseguir monedas con un golpe arriesgado.").toJSON(),
+  new SlashCommandBuilder().setName("slut").setDescription("Participa en una actividad de humor y gana monedas.").toJSON(),
   new SlashCommandBuilder()
     .setName("pay")
     .setDescription("Transfiere monedas a otro miembro del servidor.")
@@ -489,11 +618,12 @@ async function handleDaily(interaction) {
 
 export async function handleEconomyInteraction(interaction) {
   if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
-  if (!["balance", "daily", "pay", "missions", "missionclaim", "shop", "buy", "inventory"].includes(interaction.commandName)) return;
+  if (!["balance", "daily", "pay", "missions", "missionclaim", "shop", "buy", "inventory", "work", "crime", "slut"].includes(interaction.commandName)) return;
   try {
     if (interaction.commandName === "balance") await handleBalance(interaction);
     else if (interaction.commandName === "daily") await handleDaily(interaction);
     else if (interaction.commandName === "pay") await handlePay(interaction);
+    else if (["work", "crime", "slut"].includes(interaction.commandName)) await handleEconomyActivity(interaction, interaction.commandName);
     else if (interaction.commandName === "missions") await handleMissions(interaction);
     else if (interaction.commandName === "missionclaim") await handleMissionClaim(interaction);
     else if (interaction.commandName === "shop") await handleShop(interaction);
