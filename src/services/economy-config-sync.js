@@ -120,6 +120,64 @@ export async function syncEconomyConfigurations() {
         throw error;
       } finally { client.release(); }
     }
+    if (payload.rpg_recipes !== undefined && payload.rpg_recipes !== null) {
+      if (!Array.isArray(payload.rpg_recipes) || payload.rpg_recipes.length > 500) throw new Error("Catálogo global de recetas RPG no válido.");
+      const recipeKeys = new Set();
+      for (const recipe of payload.rpg_recipes) {
+        if (!recipe || !/^[a-z0-9_]{2,80}$/.test(recipe.recipe_key || "") || recipeKeys.has(recipe.recipe_key) ||
+            !/^[a-z0-9_]{2,80}$/.test(recipe.output_item_key || "") ||
+            !Number.isSafeInteger(recipe.output_quantity) || recipe.output_quantity < 1 || recipe.output_quantity > 1000000 ||
+            !Number.isSafeInteger(recipe.required_level) || recipe.required_level < 1 || recipe.required_level > 10000 ||
+            !Number.isSafeInteger(recipe.duration_seconds) || recipe.duration_seconds < 0 || recipe.duration_seconds > 86400 ||
+            !Number.isSafeInteger(recipe.crafting_xp) || recipe.crafting_xp < 0 || recipe.crafting_xp > 1000000 ||
+            typeof recipe.active !== "boolean" || !Array.isArray(recipe.ingredients) || recipe.ingredients.length < 1 || recipe.ingredients.length > 30) {
+          throw new Error("Definición de receta RPG inválida.");
+        }
+        recipeKeys.add(recipe.recipe_key);
+        const ingredientKeys = new Set();
+        for (const ingredient of recipe.ingredients) {
+          if (!ingredient || !/^[a-z0-9_]{2,80}$/.test(ingredient.item_key || "") || ingredientKeys.has(ingredient.item_key) ||
+              !Number.isSafeInteger(ingredient.quantity) || ingredient.quantity < 1 || ingredient.quantity > 1000000) {
+            throw new Error("Ingrediente de receta RPG inválido.");
+          }
+          ingredientKeys.add(ingredient.item_key);
+        }
+      }
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        for (const recipe of payload.rpg_recipes) {
+          const itemKeys = [recipe.output_item_key, ...recipe.ingredients.map(item => item.item_key)];
+          const foundItems = await client.query(
+            "SELECT item_key FROM economy_items WHERE item_key = ANY($1::varchar[]) AND active=TRUE",
+            [itemKeys]
+          );
+          if (foundItems.rowCount !== new Set(itemKeys).size) throw new Error("Una receta RPG utiliza objetos inexistentes o inactivos: " + recipe.recipe_key);
+          await client.query(
+            `INSERT INTO economy_recipes
+             (recipe_key,output_item_key,output_quantity,required_level,duration_seconds,active,metadata)
+             VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)
+             ON CONFLICT (recipe_key) DO UPDATE SET
+               output_item_key=EXCLUDED.output_item_key,output_quantity=EXCLUDED.output_quantity,
+               required_level=EXCLUDED.required_level,duration_seconds=EXCLUDED.duration_seconds,
+               active=EXCLUDED.active,metadata=EXCLUDED.metadata`,
+            [recipe.recipe_key,recipe.output_item_key,recipe.output_quantity,recipe.required_level,recipe.duration_seconds,recipe.active,JSON.stringify({crafting_xp:recipe.crafting_xp})]
+          );
+          await client.query("DELETE FROM economy_recipe_ingredients WHERE recipe_key=$1", [recipe.recipe_key]);
+          for (const ingredient of recipe.ingredients) {
+            await client.query(
+              "INSERT INTO economy_recipe_ingredients (recipe_key,item_key,quantity) VALUES ($1,$2,$3)",
+              [recipe.recipe_key,ingredient.item_key,ingredient.quantity]
+            );
+          }
+        }
+        await client.query("UPDATE economy_recipes SET active=FALSE WHERE NOT (recipe_key = ANY($1::varchar[]))", [payload.rpg_recipes.map(recipe=>recipe.recipe_key)]);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally { client.release(); }
+    }
     let applied = 0, skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !Array.isArray(entry?.items)) { skipped++; continue; }
