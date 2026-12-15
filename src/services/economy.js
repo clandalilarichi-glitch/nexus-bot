@@ -25,15 +25,22 @@ function getMadridWeekKey(date = new Date()) {
 }
 
 async function ensureWeeklyMissions(guildId, weekKey) {
-  for (const mission of WEEKLY_MISSIONS) {
-    await pool.query(
-      `INSERT INTO economy_weekly_missions
-       (guild_id, week_key, mission_key, title, description, mission_type, target, reward)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-       ON CONFLICT (guild_id, week_key, mission_key) DO NOTHING`,
-      [guildId, weekKey, mission.key, mission.title, mission.description, mission.type, mission.target, mission.reward]
-    );
-  }
+  await pool.query(
+    `INSERT INTO economy_weekly_missions
+     (guild_id, week_key, mission_key, title, description, mission_type, target, reward)
+     SELECT $1, $2, mission_key, title, description, mission_type, target, reward
+     FROM (VALUES
+       ('messages_100','Conversador','Envía 100 mensajes en el servidor.','messages',100,250),
+       ('messages_300','Muy activo','Envía 300 mensajes en el servidor.','messages',300,600),
+       ('daily_3','Constancia diaria','Recoge tu recompensa diaria 3 veces.','daily',3,400),
+       ('work_5','A trabajar','Completa 5 jornadas de trabajo.','work',5,350),
+       ('invite_1','Una nueva cara','Consigue 1 invitación válida.','invites',1,500),
+       ('shop_2','Cliente habitual','Compra 2 artículos en la tienda.','shop_purchase',2,300),
+       ('giveaway_1','Participa','Participa en 1 sorteo o evento.','community',1,250)
+     ) AS mission(mission_key,title,description,mission_type,target,reward)
+     ON CONFLICT (guild_id, week_key, mission_key) DO NOTHING`,
+    [guildId, weekKey]
+  );
 }
 
 export async function recordWeeklyMissionProgress({ guildId, userId, type, amount = 1 }) {
