@@ -1,15 +1,19 @@
 import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { pool } from "../database/database.js";
+import { getGuildSettings } from "../database/guilds.js";
 import {
   cacheGuildInvites,
   getInvitesSettings,
   recordInviteJoin,
   recordInviteLeave,
   updateVanityProgress,
-  getInviteLeaderboard
+  getInviteLeaderboard,
+  getInviteRewardLevels,
+  getActiveRegularInvites
 } from "../database/invites.js";
 
 const inviteCache = new Map();
+const inviteRewardCleanupCache = new Map();
 
 export const invitesCommandDefinitions = [
   new SlashCommandBuilder()
@@ -256,18 +260,60 @@ async function getJoinAttribution(guild) {
   return { type: "unknown", code: "unknown", inviterId: null };
 }
 
+export async function syncInviteRewardRoles(guild, inviterId = null, forceRemove = false) {
+  const levels = await getInviteRewardLevels(guild.id);
+  const roleIds = [...new Set(levels.map(level => level.role_id).filter(id => /^\\d{17,20}$/.test(id || "")))];
+  if (!roleIds.length) return;
+  const guildSettings = await getGuildSettings(guild.id);
+  const premium = guildSettings?.premium_status === "premium_permanent";
+  const roles = roleIds.map(id => guild.roles.cache.get(id)).filter(Boolean);
+
+  if (forceRemove || !premium) {
+    const signature = roleIds.slice().sort().join(",");
+    if (!forceRemove && inviteRewardCleanupCache.get(guild.id) === signature) return;
+    const members = await guild.members.fetch();
+    for (const member of members.values()) {
+      if (member.user.bot) continue;
+      const remove = roles.filter(role => member.roles.cache.has(role.id)).map(role => role.id);
+      if (remove.length) await member.roles.remove(remove, "Retirada de recompensas de invitaciones sin NEXUS PREMIUM").catch(error =>
+        console.warn("[INVITACIONES] No se pudieron retirar recompensas a " + member.id + ":", error.message)
+      );
+    }
+    inviteRewardCleanupCache.set(guild.id, signature);
+    return;
+  }
+
+  inviteRewardCleanupCache.delete(guild.id);
+  if (!inviterId) return;
+  const member = await guild.members.fetch(inviterId).catch(() => null);
+  if (!member || member.user.bot) return;
+  const activeInvites = await getActiveRegularInvites(guild.id, inviterId);
+  const earnedRoleIds = new Set(levels
+    .filter(level => activeInvites >= Number(level.required_invites))
+    .map(level => level.role_id));
+  const add = [...earnedRoleIds].filter(id => !member.roles.cache.has(id) && guild.roles.cache.has(id));
+  const remove = roleIds.filter(id => !earnedRoleIds.has(id) && member.roles.cache.has(id) && guild.roles.cache.has(id));
+  if (remove.length) await member.roles.remove(remove, "Recompensas de invitaciones: objetivo ya no alcanzado");
+  if (add.length) await member.roles.add(add, "Recompensa PREMIUM por invitaciones válidas");
+}
+
 export async function handleInviteMemberAdd(member) {
   try {
     const settings = await getInvitesSettings(member.guild.id);
     if (!settings) return;
     const attribution = await getJoinAttribution(member.guild);
-    await recordInviteJoin({
+    const recorded = await recordInviteJoin({
       guildId: member.guild.id,
       userId: member.id,
       inviteCode: attribution.code,
       inviterId: attribution.inviterId,
       inviteType: attribution.type
     });
+    if (recorded?.invite_type === "regular" && recorded?.inviter_id) {
+      await syncInviteRewardRoles(member.guild, recorded.inviter_id).catch(error =>
+        console.error("[INVITACIONES] No se pudieron actualizar las recompensas:", error)
+      );
+    }
     if (settings.enabled && settings.welcome_channel_id) {
       await sendConfiguredMessage(
         member.guild,
@@ -288,7 +334,12 @@ export async function handleInviteMemberAdd(member) {
 export async function handleInviteMemberRemove(member) {
   try {
     const settings = await getInvitesSettings(member.guild.id);
-    await recordInviteLeave(member.guild.id, member.id);
+    const departed = await recordInviteLeave(member.guild.id, member.id);
+    if (departed?.invite_type === "regular" && departed?.inviter_id) {
+      await syncInviteRewardRoles(member.guild, departed.inviter_id).catch(error =>
+        console.error("[INVITACIONES] No se pudieron recalcular las recompensas tras una salida:", error)
+      );
+    }
     if (settings) await logInvite(member.guild, settings, "Miembro salió", "<@" + member.id + "> ha abandonado el servidor.", 0xed4245);
   } catch (error) {
     console.error("[INVITACIONES] Error registrando salida en " + member.guild.id + ":", error);
