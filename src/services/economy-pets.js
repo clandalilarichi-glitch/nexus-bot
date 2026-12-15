@@ -5,6 +5,10 @@ import { recordWeeklyMissionProgress } from "./economy.js";
 const EGG_PRICE = 500;
 const PET_FOOD_PRICE = 25;
 const PET_XP_PER_LEVEL = 100;
+async function getPetSettings(client) {
+  const result = await client.query("SELECT settings FROM economy_pet_settings WHERE settings_key='global'");
+  return { egg_price: 500, food_price: 25, xp_per_level: 100, care_hunger_reduction: 40, care_happiness_gain: 15, training_xp: 25, training_cooldown_seconds: 7200, training_happiness_cost: 8, training_hunger_gain: 10, adventure_min_reward: 100, adventure_max_reward: 200, adventure_xp: 35, adventure_cooldown_seconds: 21600, adventure_hunger_cost: 15, adventure_happiness_gain: 5, adventure_max_hunger: 80, adventure_min_happiness: 20, ...(result.rows[0]?.settings || {}) };
+}
 
 
 export const economyPetCommandDefinitions = [
