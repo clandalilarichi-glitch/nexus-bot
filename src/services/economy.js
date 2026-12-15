@@ -134,31 +134,17 @@ async function handleMissionClaim(interaction) {
       await interaction.reply({ content: "Ya has reclamado esta recompensa.", ephemeral: true });
       return;
     }
-    await client.query(
-      `INSERT INTO economy_wallets (guild_id, user_id) VALUES ($1,$2)
-       ON CONFLICT (guild_id,user_id) DO NOTHING`,
-      [interaction.guildId, interaction.user.id]
-    );
-    const wallet = await client.query(
-      "SELECT balance FROM economy_wallets WHERE guild_id=$1 AND user_id=$2 FOR UPDATE",
-      [interaction.guildId, interaction.user.id]
-    );
     const reward = Number(mission.reward);
-    const balance = Number(wallet.rows[0].balance) + reward;
-    if (!Number.isSafeInteger(balance)) throw new Error("El saldo supera el límite admitido.");
-    const idempotencyKey = "mission:" + weekKey + ":" + missionKey;
-    await client.query(
-      `INSERT INTO economy_transactions
-       (guild_id,user_id,amount,balance_after,transaction_type,idempotency_key,metadata)
-       VALUES ($1,$2,$3,$4,'mission_reward',$5,$6::jsonb)`,
-      [interaction.guildId, interaction.user.id, reward, balance, idempotencyKey,
-       JSON.stringify({ missionKey, weekKey })]
-    );
-    await client.query(
-      `UPDATE economy_wallets SET balance=$3, lifetime_earned=lifetime_earned+$4, updated_at=NOW()
-       WHERE guild_id=$1 AND user_id=$2`,
-      [interaction.guildId, interaction.user.id, balance, reward]
-    );
+    const globalReward = await applyGlobalEconomyTransaction({
+      userId: interaction.user.id,
+      amount: reward,
+      transactionType: "mission_reward",
+      idempotencyKey: "mission:" + interaction.guildId + ":" + interaction.user.id + ":" + weekKey + ":" + missionKey,
+      sourceGuildId: interaction.guildId,
+      metadata: { missionKey, weekKey }
+    });
+    if (!globalReward.success) throw new Error("No se pudo abonar la recompensa global.");
+    const balance = globalReward.balance;
     await client.query(
       `UPDATE economy_mission_progress SET claimed_at=NOW(), updated_at=NOW()
        WHERE guild_id=$1 AND user_id=$2 AND week_key=$3 AND mission_key=$4`,
