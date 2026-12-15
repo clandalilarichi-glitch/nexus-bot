@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from "discord.js";
 import { pool } from "../database/database.js";
-import { applyGlobalEconomyTransaction } from "../database/economy-rpg.js";
+import { applyGlobalEconomyTransaction, transferGlobalEconomyCoins } from "../database/economy-rpg.js";
 
 const DEFAULT_ROBBERY_SETTINGS = { success_chance_percent: 50, cooldown_minutes: 60, max_amount: 5000, fine_percent: 25 };
 
@@ -133,45 +133,31 @@ async function handleRob(interaction) {
     );
 
     if (success) {
-      const thiefAfter = thiefBalance + amount;
-      const victimAfter = victimBalance - amount;
-      if (!Number.isSafeInteger(thiefAfter)) throw new Error("El saldo supera el límite admitido.");
-      await client.query(
-        `UPDATE economy_wallets SET balance=$3,lifetime_earned=lifetime_earned+$4,updated_at=NOW()
-         WHERE guild_id=$1 AND user_id=$2`,
-        [interaction.guildId, interaction.user.id, thiefAfter, amount]
-      );
-      await client.query(
-        `UPDATE economy_wallets SET balance=$3,lifetime_spent=lifetime_spent+$4,updated_at=NOW()
-         WHERE guild_id=$1 AND user_id=$2`,
-        [interaction.guildId, target.id, victimAfter, amount]
-      );
-      await client.query(
-        `INSERT INTO economy_transactions
-         (guild_id,user_id,amount,balance_after,transaction_type,idempotency_key,metadata)
-         VALUES ($1,$2,$3,$4,'rob_gain',$5,$6::jsonb),($1,$7,$8,$9,'rob_loss',$10,$6::jsonb)`,
-        [interaction.guildId, interaction.user.id, amount, thiefAfter, "rob:" + interaction.id + ":gain",
-         JSON.stringify({ targetId: target.id }), target.id, -amount, victimAfter, "rob:" + interaction.id + ":loss"]
-      );
-      outcome = { success: true, amount, balance: thiefAfter };
+      const transfer = await transferGlobalEconomyCoins({
+        fromUserId: target.id,
+        toUserId: interaction.user.id,
+        amount,
+        sourceGuildId: interaction.guildId,
+        idempotencyKey: "rob:" + interaction.id
+      });
+      if (!transfer.success) {
+        await client.query("ROLLBACK");
+        await interaction.reply({ content: "Ese miembro ya no tiene suficientes monedas en su monedero global.", ephemeral: true });
+        return;
+      }
+      outcome = { success: true, amount, balance: transfer.recipientBalance };
     } else {
       const fine = Math.min(thiefBalance, Math.max(1, Math.floor(amount * Number(robberySettings.fine_percent) / 100)));
-      const thiefAfter = thiefBalance - fine;
-      if (fine > 0) {
-        await client.query(
-          `UPDATE economy_wallets SET balance=$3,lifetime_spent=lifetime_spent+$4,updated_at=NOW()
-           WHERE guild_id=$1 AND user_id=$2`,
-          [interaction.guildId, interaction.user.id, thiefAfter, fine]
-        );
-        await client.query(
-          `INSERT INTO economy_transactions
-           (guild_id,user_id,amount,balance_after,transaction_type,idempotency_key,metadata)
-           VALUES ($1,$2,$3,$4,'rob_fine',$5,$6::jsonb)`,
-          [interaction.guildId, interaction.user.id, -fine, thiefAfter, "rob:" + interaction.id + ":fine",
-           JSON.stringify({ targetId: target.id, requestedAmount: amount })]
-        );
-      }
-      outcome = { success: false, fine, balance: thiefAfter };
+      const debit = fine > 0 ? await applyGlobalEconomyTransaction({
+        userId: interaction.user.id,
+        amount: -fine,
+        transactionType: "rob_fine",
+        idempotencyKey: "rob:" + interaction.id + ":fine",
+        sourceGuildId: interaction.guildId,
+        metadata: { targetId: target.id, requestedAmount: amount }
+      }) : { success: true, balance: thiefBalance };
+      if (!debit.success) throw new Error("No se pudo aplicar la multa del robo.");
+      outcome = { success: false, fine, balance: debit.balance };
     }
     await client.query("COMMIT");
   } catch (error) {
