@@ -138,11 +138,10 @@ const ECONOMY_SCHEMA = `
   CREATE TABLE IF NOT EXISTS economy_salary_claims (
     guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
     user_id VARCHAR(20) NOT NULL,
-    claim_day DATE NOT NULL,
     role_id VARCHAR(20) NOT NULL,
     amount BIGINT NOT NULL CHECK (amount > 0),
     claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (guild_id,user_id,claim_day)
+    PRIMARY KEY (guild_id,user_id)
   );
 `;
 
