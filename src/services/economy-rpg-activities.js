@@ -87,7 +87,7 @@ async function runActivity(interaction, commandName, activity) {
       return;
     }
     const location = await client.query(
-      "SELECT location_key,name,cooldown_seconds,required_level,metadata FROM economy_locations WHERE location_key=$1 AND activity_type=$2 AND active=TRUE",
+      "SELECT location_key,name,cooldown_seconds,required_level,energy_cost,metadata FROM economy_locations WHERE location_key=$1 AND activity_type=$2 AND active=TRUE",
       [locationKey,activity.type]
     );
     if (!location.rowCount) {
@@ -95,11 +95,40 @@ async function runActivity(interaction, commandName, activity) {
       await interaction.reply({ content: "Esa zona no está disponible para esta actividad.", ephemeral: true });
       return;
     }
-    const profile = await client.query("SELECT level,xp FROM economy_profiles WHERE user_id=$1 FOR UPDATE", [userId]);
+    const profile = await client.query("SELECT level,xp,energy,max_energy,energy_updated_at FROM economy_profiles WHERE user_id=$1 FOR UPDATE", [userId]);
     if (Number(profile.rows[0].level) < Number(location.rows[0].required_level)) {
       await client.query("ROLLBACK");
       await interaction.reply({ content: "Necesitas alcanzar el nivel " + location.rows[0].required_level + " para acceder a esta zona.", ephemeral: true });
       return;
+    }
+    const profileRow = profile.rows[0];
+    const energyNow = Date.now();
+    const energyUpdatedAt = new Date(profileRow.energy_updated_at).getTime();
+    const energyIntervals = Math.max(0, Math.floor((energyNow - energyUpdatedAt) / 300000));
+    const maxEnergy = Number(profileRow.max_energy);
+    const recoveredEnergy = Math.min(maxEnergy, Number(profileRow.energy) + energyIntervals);
+    const energyTimestamp = recoveredEnergy >= maxEnergy
+      ? new Date(energyNow)
+      : new Date(energyUpdatedAt + energyIntervals * 300000);
+    const energyCost = Number(location.rows[0].energy_cost || 0);
+    const requiredLocationTool = location.rows[0].metadata?.required_tool_key;
+    if (requiredLocationTool) {
+      const ownedTool = await client.query(
+        `SELECT 1
+         WHERE EXISTS (
+           SELECT 1 FROM economy_global_inventory
+           WHERE user_id=$1 AND item_key=$2 AND quantity>0
+         ) OR EXISTS (
+           SELECT 1 FROM economy_item_instances
+           WHERE user_id=$1 AND item_key=$2 AND (durability IS NULL OR durability>0)
+         )`,
+        [userId, requiredLocationTool]
+      );
+      if (!ownedTool.rowCount) {
+        await client.query("ROLLBACK");
+        await interaction.reply({ content: "Para acceder a esta zona necesitas la herramienta **" + requiredLocationTool + "**.", ephemeral: true });
+        return;
+      }
     }
     const prerequisite = location.rows[0].metadata?.requires_location_key;
     if (prerequisite) {
@@ -124,11 +153,38 @@ async function runActivity(interaction, commandName, activity) {
       );
     }
     const loot = await client.query(
-      "SELECT l.item_key,l.min_quantity,l.max_quantity,l.drop_weight,i.name,i.rarity FROM economy_loot_tables l JOIN economy_items i USING(item_key) WHERE l.location_key=$1 AND i.active=TRUE",
-      [locationKey]
+      `SELECT l.item_key,l.min_quantity,l.max_quantity,l.drop_weight,l.required_tool_key,i.name,i.rarity
+       FROM economy_loot_tables l JOIN economy_items i USING(item_key)
+       WHERE l.location_key=$1 AND i.active=TRUE
+         AND (
+           l.required_tool_key IS NULL
+           OR EXISTS (SELECT 1 FROM economy_global_inventory gi
+                      WHERE gi.user_id=$2 AND gi.item_key=l.required_tool_key AND gi.quantity>0)
+           OR EXISTS (SELECT 1 FROM economy_item_instances ii
+                      WHERE ii.user_id=$2 AND ii.item_key=l.required_tool_key
+                        AND (ii.durability IS NULL OR ii.durability>0))
+         )`,
+      [locationKey,userId]
     );
     const selected = chooseWeighted(loot.rows);
-    if (!selected) throw new Error("La zona no tiene una tabla de recompensas configurada.");
+    if (!selected) {
+      await client.query("ROLLBACK");
+      await interaction.reply({ content: "No tienes las herramientas necesarias para obtener las recompensas de esta zona.", ephemeral: true });
+      return;
+    }
+    if (recoveredEnergy < energyCost) {
+      await client.query(
+        "UPDATE economy_profiles SET energy=$2,energy_updated_at=$3 WHERE user_id=$1",
+        [userId,recoveredEnergy,energyTimestamp]
+      );
+      await client.query("COMMIT");
+      const missing = energyCost - recoveredEnergy;
+      await interaction.reply({
+        content: "No tienes suficiente energía para esta actividad. Tienes **" + recoveredEnergy + "/" + maxEnergy + "** y necesitas **" + energyCost + "**. Te faltan **" + missing + "** puntos; recuperas 1 cada 5 minutos.",
+        ephemeral: true
+      });
+      return;
+    }
     const quantity = Number(selected.min_quantity) + Math.floor(Math.random() * (Number(selected.max_quantity) - Number(selected.min_quantity) + 1));
     await client.query(
       "INSERT INTO economy_global_inventory (user_id,item_key,quantity) VALUES ($1,$2,$3) ON CONFLICT (user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",
@@ -137,7 +193,11 @@ async function runActivity(interaction, commandName, activity) {
     const xpGain = Number.isSafeInteger(activityConfig.reward_xp) ? activityConfig.reward_xp : activity.defaultXp;
     const newXp = Number(profile.rows[0].xp) + xpGain;
     const newLevel = Math.max(1,Math.floor(Math.sqrt(newXp / 100)) + 1);
-    await client.query("UPDATE economy_profiles SET xp=$2,level=$3,updated_at=NOW() WHERE user_id=$1", [userId,newXp,newLevel]);
+    const energyAfter = recoveredEnergy - energyCost;
+    await client.query(
+      "UPDATE economy_profiles SET xp=$2,level=$3,energy=$4,energy_updated_at=$5,updated_at=NOW() WHERE user_id=$1",
+      [userId,newXp,newLevel,energyAfter,energyTimestamp]
+    );
     const cooldownSeconds = Number.isSafeInteger(activityConfig.cooldown_seconds)
       ? activityConfig.cooldown_seconds : Number(location.rows[0].cooldown_seconds);
     await client.query(
@@ -147,7 +207,8 @@ async function runActivity(interaction, commandName, activity) {
     await client.query("COMMIT");
     result = {
       location: location.rows[0].name, item: selected.name, rarity: selected.rarity, quantity,
-      xpGain, level: newLevel, levelUp: newLevel > Number(profile.rows[0].level)
+      xpGain, level: newLevel, levelUp: newLevel > Number(profile.rows[0].level),
+      energy: energyAfter, maxEnergy, energyCost
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
@@ -166,7 +227,8 @@ async function runActivity(interaction, commandName, activity) {
     .addFields(
       { name: "Rareza", value: result.rarity, inline: true },
       { name: "Experiencia", value: "+" + result.xpGain + " XP", inline: true },
-      { name: "Nivel", value: String(result.level) + (result.levelUp ? " · ¡Subiste de nivel!" : ""), inline: true }
+      { name: "Nivel", value: String(result.level) + (result.levelUp ? " · ¡Subiste de nivel!" : ""), inline: true },
+      { name: "Energía", value: result.energy + "/" + result.maxEnergy + " (−" + result.energyCost + ")", inline: true }
     )
     .setFooter({ text: "Tu inventario y progreso son globales entre servidores." });
   await interaction.reply({ embeds: [embed] });
