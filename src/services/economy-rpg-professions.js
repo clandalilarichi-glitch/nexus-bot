@@ -8,8 +8,9 @@ export const economyRpgProfessionCommandDefinitions = [
   new SlashCommandBuilder().setName("profession").setDescription("Elige una profesión o consulta tu progreso.")
     .addSubcommand(s=>s.setName("join").setDescription("Empieza una profesión RPG.").addStringOption(o=>o.setName("profesion").setDescription("Profesión que quieres aprender.").setRequired(true).setAutocomplete(true)))
     .addSubcommand(s=>s.setName("status").setDescription("Consulta tus profesiones, niveles y rachas.")).toJSON(),
-  new SlashCommandBuilder().setName("shift").setDescription("Completa un turno en una de tus profesiones.")
-    .addStringOption(o=>o.setName("profesion").setDescription("Profesión en la que quieres trabajar.").setRequired(true).setAutocomplete(true)).toJSON()
+  new SlashCommandBuilder().setName("shift").setDescription("Inicia o completa un turno de profesión.")
+    .addSubcommand(s=>s.setName("start").setDescription("Inicia un turno profesional.").addStringOption(o=>o.setName("profesion").setDescription("Profesión en la que quieres trabajar.").setRequired(true).setAutocomplete(true)))
+    .addSubcommand(s=>s.setName("complete").setDescription("Completa el turno cuando haya terminado su duración.").addStringOption(o=>o.setName("profesion").setDescription("Profesión del turno que vas a completar.").setRequired(true).setAutocomplete(true))).toJSON()
 ];
 
 async function autocompleteProfessions(interaction) {
@@ -83,6 +84,7 @@ function madridDay(date=new Date()) {
 }
 
 async function workShift(interaction) {
+  const action=interaction.options.getSubcommand();
   const key=interaction.options.getString("profesion",true);
   const config=await pool.query("SELECT settings FROM economy_settings WHERE guild_id=$1",[interaction.guildId]);
   const rpg=config.rows[0]?.settings?.rpg||{enabled:true,activities:{}};
@@ -93,7 +95,7 @@ async function workShift(interaction) {
   try {
     await client.query("BEGIN");
     const result=await client.query(
-      `SELECT p.name,p.active,p.max_level,p.metadata,up.profession_level,up.xp,up.last_worked_at,up.metadata AS progress
+      `SELECT p.name,p.active,p.max_level,p.metadata,up.profession_level,up.xp,up.last_worked_at,up.shift_started_at,up.metadata AS progress
        FROM economy_professions p JOIN economy_user_professions up USING(profession_key)
        WHERE p.profession_key=$1 AND up.user_id=$2 FOR UPDATE OF up`,
       [key,interaction.user.id]
@@ -101,10 +103,36 @@ async function workShift(interaction) {
     const row=result.rows[0];
     if(!row||!row.active){await client.query("ROLLBACK");await interaction.reply({content:"No perteneces a esa profesión. Usa /profession join para apuntarte.",ephemeral:true});return;}
     const m=row.metadata||{};
+    const duration=Math.max(1,Number(m.shift_duration_minutes||10));
     const cooldown=Number(m.cooldown_seconds||1800);
-    const last=row.last_worked_at?new Date(row.last_worked_at):null;
-    const next=last?new Date(last.getTime()+cooldown*1000):null;
-    if(next&&next>new Date()){await client.query("ROLLBACK");await interaction.reply({content:"Tu próximo turno estará disponible <t:"+Math.floor(next.getTime()/1000)+":R>.",ephemeral:true});return;}
+    const now=new Date();
+    if(action==="start"){
+      if(row.shift_started_at){
+        const finish=new Date(new Date(row.shift_started_at).getTime()+duration*60000);
+        await client.query("ROLLBACK");
+        await interaction.reply({content:"Ya tienes un turno iniciado. Podrás completarlo <t:"+Math.floor(finish.getTime()/1000)+":R>.",ephemeral:true});
+        return;
+      }
+      const last=row.last_worked_at?new Date(row.last_worked_at):null;
+      const next=last?new Date(last.getTime()+cooldown*1000):null;
+      if(next&&next>now){await client.query("ROLLBACK");await interaction.reply({content:"Tu próximo turno estará disponible <t:"+Math.floor(next.getTime()/1000)+":R>.",ephemeral:true});return;}
+      await client.query("UPDATE economy_user_professions SET shift_started_at=NOW() WHERE user_id=$1 AND profession_key=$2",[interaction.user.id,key]);
+      await client.query("COMMIT");
+      const finish=new Date(now.getTime()+duration*60000);
+      await interaction.reply({content:(m.emoji||"💼")+" Has iniciado tu turno como **"+row.name+"**. Duración: **"+duration+" minutos**.\nVuelve a usar /shift complete después de <t:"+Math.floor(finish.getTime()/1000)+":R> para cobrar y recibir experiencia.",ephemeral:true});
+      return;
+    }
+    if(!row.shift_started_at){
+      await client.query("ROLLBACK");
+      await interaction.reply({content:"No tienes un turno iniciado en esta profesión. Usa /shift start primero.",ephemeral:true});
+      return;
+    }
+    const finish=new Date(new Date(row.shift_started_at).getTime()+duration*60000);
+    if(now<finish){
+      await client.query("ROLLBACK");
+      await interaction.reply({content:"Tu turno todavía está en curso. Podrás completarlo <t:"+Math.floor(finish.getTime()/1000)+":R>.",ephemeral:true});
+      return;
+    }
     const day=madridDay();
     const previousDay=row.progress?.last_shift_day||null;
     const streak=previousDay===day?Number(row.progress?.streak_count||1):previousDay===madridDay(new Date(Date.now()-86400000))?Number(row.progress?.streak_count||0)+1:1;
@@ -123,7 +151,7 @@ async function workShift(interaction) {
     });
     if(!transaction.success) throw new Error("No se pudo abonar el salario profesional.");
     await client.query(
-      "UPDATE economy_user_professions SET profession_level=$3,xp=$4,last_worked_at=NOW(),metadata=metadata || $5::jsonb WHERE user_id=$1 AND profession_key=$2",
+      "UPDATE economy_user_professions SET profession_level=$3,xp=$4,last_worked_at=NOW(),shift_started_at=NULL,metadata=metadata || $5::jsonb WHERE user_id=$1 AND profession_key=$2",
       [interaction.user.id,key,newLevel,newXp,JSON.stringify({streak_count:streak,last_shift_day:day})]
     );
     await client.query("COMMIT");
