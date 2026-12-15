@@ -10,6 +10,7 @@ import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissio
 import { economyExtraCommandDefinitions, handleEconomyExtraInteraction } from "./services/economy-extras.js";
 import { economyCasinoCommandDefinitions, handleEconomyCasinoInteraction } from "./services/economy-casino.js";
 import { processVoiceActivityRewards, rewardChatActivity, seedVoiceActivity } from "./services/economy-activity.js";
+import { processRoleSalaryPayments } from "./services/economy-salaries.js";
 import {
   markGuildAsLeft,
   registerGuild,
@@ -51,6 +52,7 @@ let ticketsCleanupTimer = null;
 let invitesSyncTimer = null;
 let economySyncTimer = null;
 let voiceActivityTimer = null;
+let roleSalaryTimer = null;
 let vanityRefreshTimer = null;
 let isShuttingDown = false;
 
@@ -166,6 +168,7 @@ client.once("ready", async (readyClient) => {
 
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
   if (voiceActivityTimer) clearInterval(voiceActivityTimer);
+  if (roleSalaryTimer) clearInterval(roleSalaryTimer);
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
   vanityRefreshTimer = setInterval(() => { void refreshVanityProgress(client); }, 5 * 60 * 1000);
   vanityRefreshTimer.unref?.();
@@ -175,7 +178,11 @@ client.once("ready", async (readyClient) => {
   economySyncTimer.unref?.();
   invitesSyncTimer.unref?.();
   if (voiceActivityTimer) clearInterval(voiceActivityTimer);
+  if (roleSalaryTimer) clearInterval(roleSalaryTimer);
   void processVoiceActivityRewards(client);
+  void processRoleSalaryPayments(client);
+  roleSalaryTimer = setInterval(() => { void processRoleSalaryPayments(client); }, 60 * 60 * 1000);
+  roleSalaryTimer.unref?.();
   voiceActivityTimer = setInterval(() => { void processVoiceActivityRewards(client); }, 60 * 1000);
   voiceActivityTimer.unref?.();
 
