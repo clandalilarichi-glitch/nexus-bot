@@ -353,6 +353,13 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_invite_uses_member
       ON invite_uses(guild_id, invited_user_id, joined_at DESC);
 
+    CREATE TABLE IF NOT EXISTS invite_reward_role_history (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      role_id VARCHAR(20) NOT NULL,
+      first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, role_id)
+    );
+
     CREATE TABLE IF NOT EXISTS invite_reward_levels (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
       required_invites INTEGER NOT NULL CHECK (required_invites > 0),
