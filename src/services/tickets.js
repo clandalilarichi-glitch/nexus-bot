@@ -1,5 +1,6 @@
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits,\n  ModalBuilder, TextInputBuilder, TextInputStyle,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits,
+  ModalBuilder, TextInputBuilder, TextInputStyle,
   ChannelType
 } from "discord.js";
 import { pool } from "../database/database.js";
