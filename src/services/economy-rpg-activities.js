@@ -283,7 +283,7 @@ async function showRpgZones(interaction) {
     const profile = await client.query("SELECT level FROM economy_profiles WHERE user_id=$1 FOR UPDATE", [userId]);
     const zones = await client.query(
       `SELECT l.location_key,l.name,l.description,l.activity_type,l.required_level,
-              l.metadata,(u.location_key IS NOT NULL) AS unlocked
+              l.energy_cost,l.cooldown_seconds,l.metadata,(u.location_key IS NOT NULL) AS unlocked
        FROM economy_locations l
        LEFT JOIN economy_user_locations u ON u.location_key=l.location_key AND u.user_id=$1
        WHERE l.active=TRUE ORDER BY l.required_level,l.name`,
@@ -293,24 +293,27 @@ async function showRpgZones(interaction) {
     const level = Number(profile.rows[0].level);
     const lines = zones.rows.map(zone => {
       const prerequisite = zone.metadata?.requires_location_key;
+      const requiredTool = zone.metadata?.required_tool_key;
+      const prerequisiteZone = prerequisite ? zones.rows.find(item => item.location_key === prerequisite) : null;
       const levelReady = level >= Number(zone.required_level);
-      const prerequisiteReady = !prerequisite || zones.rows.some(item => item.location_key === prerequisite && item.unlocked);
+      const prerequisiteReady = !prerequisite || Boolean(prerequisiteZone?.unlocked);
       const status = zone.unlocked ? "🟢 Desbloqueada"
         : !levelReady ? "🔒 Requiere nivel " + zone.required_level
-        : !prerequisiteReady ? "🔒 Requiere otra zona"
+        : !prerequisiteReady ? "🔒 Requiere desbloquear " + (prerequisiteZone?.name || prerequisite)
         : "🟡 Disponible: se desbloquea al entrar por primera vez";
-      return "**" + zone.name + "** · " + zone.activity_type + "\\n" + status;
+      const requirements = ["Nivel " + zone.required_level,"Energía " + zone.energy_cost,
+        requiredTool ? "Herramienta: " + requiredTool : "Sin herramienta obligatoria",
+        "Enfriamiento " + zone.cooldown_seconds + " s"];
+      return "**" + zone.name + "** · " + zone.activity_type + "\n" + status + "\n" + requirements.join(" · ");
     });
     const embed = new EmbedBuilder().setColor(0x3498db).setTitle("🗺️ Tus zonas RPG")
-      .setDescription("Nivel actual: **" + level + "**\\n\\n" + (lines.join("\\n\\n") || "Todavía no hay zonas disponibles."))
-      .setFooter({ text: "Las zonas y desbloqueos se comparten entre todos tus servidores." });
+      .setDescription("Nivel actual: **" + level + "**\n\n" + (lines.join("\n\n") || "Todavía no hay zonas disponibles."));
+    embed.setFooter({ text: "Las zonas y desbloqueos se comparten entre todos tus servidores." });
     await interaction.reply({ embeds: [embed], ephemeral: true });
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
-  } finally {
-    client.release();
-  }
+  } finally { client.release(); }
 }
 
 export async function handleEconomyRpgActivityInteraction(interaction) {
