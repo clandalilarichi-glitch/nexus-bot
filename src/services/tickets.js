@@ -1,0 +1,201 @@
+import {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits,
+  ChannelType
+} from "discord.js";
+import { pool } from "../database/database.js";
+
+const TYPE_LABELS = { support: "Soporte", reports: "Reportes", questions: "Dudas" };
+const TYPE_EMOJIS = { support: "🛟", reports: "🚩", questions: "❓" };
+
+function isStaff(member, roleIds = []) {
+  if (!member) return false;
+  return member.permissions.has(PermissionFlagsBits.Administrator) ||
+    member.permissions.has(PermissionFlagsBits.ManageChannels) ||
+    roleIds.some(id => member.roles.cache.has(id));
+}
+
+function ticketControls(ticketId) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`nexus_ticket_claim:${ticketId}`).setLabel("Reclamar ticket").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`nexus_ticket_close:${ticketId}`).setLabel("Cerrar ticket").setStyle(ButtonStyle.Danger)
+  );
+}
+
+function ratingControls(ticketId) {
+  return new ActionRowBuilder().addComponents(
+    ...[1,2,3,4,5].map(value => new ButtonBuilder()
+      .setCustomId(`nexus_ticket_rate:${ticketId}:${value}`)
+      .setLabel("⭐".repeat(value))
+      .setStyle(value >= 4 ? ButtonStyle.Success : ButtonStyle.Secondary))
+  );
+}
+
+export async function publishTicketPanel(client, guildId) {
+  const result = await pool.query("SELECT * FROM tickets_settings WHERE guild_id=$1", [guildId]);
+  const settings = result.rows[0];
+  if (!settings) return;
+  const guild = await client.guilds.fetch(guildId).catch(() => null);
+  if (!guild) return;
+  const oldMessageId = settings.panel_message_id;
+  if (!settings.enabled) {
+    if (oldMessageId && settings.panel_channel_id) {
+      const oldChannel = await guild.channels.fetch(settings.panel_channel_id).catch(() => null);
+      const oldMessage = oldChannel?.isTextBased() ? await oldChannel.messages.fetch(oldMessageId).catch(() => null) : null;
+      await oldMessage?.delete().catch(() => {});
+    }
+    await pool.query("UPDATE tickets_settings SET panel_message_id=NULL WHERE guild_id=$1", [guildId]);
+    return;
+  }
+  const channel = await guild.channels.fetch(settings.panel_channel_id).catch(() => null);
+  if (!channel?.isTextBased() || channel.isDMBased()) {
+    console.warn("[TICKETS] Canal del panel no disponible en " + guildId);
+    return;
+  }
+  const enabledTypes = [
+    settings.support_enabled && ["support", "Soporte"],
+    settings.reports_enabled && ["reports", "Reportes"],
+    settings.questions_enabled && ["questions", "Dudas"]
+  ].filter(Boolean);
+  const embed = new EmbedBuilder()
+    .setColor(0x397de8)
+    .setTitle(settings.panel_title || "Centro de tickets")
+    .setDescription(settings.panel_description || "Selecciona el tipo de solicitud que necesitas abrir.")
+    .addFields(enabledTypes.map(([key,label]) => ({ name: `${TYPE_EMOJIS[key]} ${label}`, value: key === "support" ? "Solicita ayuda del equipo." : key === "reports" ? "Comunica una incidencia o reporte." : "Resuelve tus dudas con el staff.", inline: true })));
+  if (settings.image_url) embed.setImage(settings.image_url);
+  const row = new ActionRowBuilder().addComponents(enabledTypes.map(([key,label]) =>
+    new ButtonBuilder().setCustomId("nexus_ticket_open:" + key).setLabel(label).setStyle(ButtonStyle.Primary)
+  ));
+  let message = oldMessageId ? await channel.messages.fetch(oldMessageId).catch(() => null) : null;
+  if (message) await message.edit({ embeds: [embed], components: [row] });
+  else message = await channel.send({ embeds: [embed], components: [row] });
+  await pool.query("UPDATE tickets_settings SET panel_message_id=$2 WHERE guild_id=$1", [guildId,message.id]);
+}
+
+async function openTicket(interaction, type) {
+  const settingsResult = await pool.query("SELECT * FROM tickets_settings WHERE guild_id=$1", [interaction.guildId]);
+  const settings = settingsResult.rows[0];
+  const flag = { support: "support_enabled", reports: "reports_enabled", questions: "questions_enabled" }[type];
+  if (!settings?.enabled || !settings[flag]) {
+    await interaction.reply({ content: "Este tipo de ticket no está disponible ahora mismo.", ephemeral: true });
+    return;
+  }
+  const existing = await pool.query(
+    "SELECT channel_id FROM tickets WHERE guild_id=$1 AND user_id=$2 AND status IN ('open','awaiting_rating') LIMIT 1",
+    [interaction.guildId, interaction.user.id]
+  );
+  if (existing.rowCount) {
+    await interaction.reply({ content: "Ya tienes una solicitud abierta: <#" + existing.rows[0].channel_id + ">.", ephemeral: true });
+    return;
+  }
+  const guild = interaction.guild;
+  const staffRoles = Array.isArray(settings.staff_role_ids) ? settings.staff_role_ids : [];
+  const overwrites = [
+    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles] },
+    { id: interaction.client.user.id, allow: [PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels] },
+    ...staffRoles.map(id => ({ id, allow: [PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory] }))
+  ];
+  const channel = await guild.channels.create({
+    name: `ticket-${type}-${interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g,"-").slice(0,90),
+    type: ChannelType.GuildText,
+    parent: settings.category_id,
+    permissionOverwrites: overwrites,
+    topic: `NEXUS TICKET | ${type} | user:${interaction.user.id}`
+  });
+  const created = await pool.query(
+    "INSERT INTO tickets (guild_id,channel_id,user_id,ticket_type) VALUES ($1,$2,$3,$4) RETURNING id",
+    [guild.id,channel.id,interaction.user.id,type]
+  );
+  const ticketId = created.rows[0].id;
+  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'opened')",[ticketId,interaction.user.id]);
+  const embed = new EmbedBuilder().setColor(0x397de8).setTitle(`${TYPE_EMOJIS[type]} ${TYPE_LABELS[type]}`)
+    .setDescription(`Hola <@${interaction.user.id}>. El equipo de NEXUS BOT atenderá tu solicitud aquí.\n\nExplica el motivo con el mayor detalle posible. Un miembro del staff podrá reclamar el ticket.`)
+    .addFields({name:"Estado",value:"Abierto",inline:true},{name:"Solicitante",value:`<@${interaction.user.id}>`,inline:true});
+  await channel.send({content:`<@${interaction.user.id}> ${staffRoles.map(id=>`<@&${id}>`).join(" ")}`.trim(),embeds:[embed],components:[ticketControls(ticketId)],allowedMentions:{users:[interaction.user.id],roles:staffRoles}});
+  await interaction.reply({content:`Tu ticket está listo: <#${channel.id}>`,ephemeral:true});
+}
+
+async function claimTicket(interaction, ticketId) {
+  const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND guild_id=$2 AND status='open'",[ticketId,interaction.guildId]);
+  const ticket=result.rows[0];
+  if(!ticket){await interaction.reply({content:"Este ticket ya no está disponible.",ephemeral:true});return;}
+  const cfg=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
+  const roles=Array.isArray(cfg?.staff_role_ids)?cfg.staff_role_ids:[];
+  if(!isStaff(interaction.member,roles)){await interaction.reply({content:"Solo el staff puede reclamar este ticket.",ephemeral:true});return;}
+  if(ticket.claimed_by && ticket.claimed_by!==interaction.user.id){await interaction.reply({content:`Este ticket ya lo está atendiendo <@${ticket.claimed_by}>.`,ephemeral:true});return;}
+  await pool.query("UPDATE tickets SET claimed_by=$2,last_activity_at=NOW() WHERE id=$1",[ticketId,interaction.user.id]);
+  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'claimed')",[ticketId,interaction.user.id]);
+  await interaction.reply({content:`<@${interaction.user.id}> se ha hecho cargo de este ticket.`});
+}
+
+async function beginClose(client, ticket, actorId, channel, automatic=false) {
+  await pool.query("UPDATE tickets SET status='awaiting_rating',closed_at=NOW() WHERE id=$1 AND status='open'",[ticket.id]);
+  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'closed',$3::jsonb)",[ticket.id,actorId,JSON.stringify({automatic})]);
+  const staffText=ticket.claimed_by?`La persona que atendió tu ticket fue <@${ticket.claimed_by}>.`:"No se registró una persona asignada a este ticket.";
+  const content=`Tu ticket se ha cerrado. ${staffText}\n\nValora la atención recibida:`;
+  const dm=await client.users.send(ticket.user_id,{content,components:[ratingControls(ticket.id)]}).catch(()=>null);
+  if(!dm && channel) await channel.send({content:`<@${ticket.user_id}> · ${content}`,components:[ratingControls(ticket.id)],allowedMentions:{users:[ticket.user_id]}});
+  if(channel && !automatic) await channel.send("El ticket está cerrado. Puedes dejar tu valoración mediante los botones anteriores.");
+}
+
+async function closeTicket(interaction,ticketId) {
+  const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND guild_id=$2 AND status='open'",[ticketId,interaction.guildId]);
+  const ticket=result.rows[0];
+  if(!ticket){await interaction.reply({content:"Este ticket ya está cerrado.",ephemeral:true});return;}
+  const cfg=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
+  const roles=Array.isArray(cfg?.staff_role_ids)?cfg.staff_role_ids:[];
+  if(interaction.user.id!==ticket.user_id&&!isStaff(interaction.member,roles)){await interaction.reply({content:"No tienes permiso para cerrar este ticket.",ephemeral:true});return;}
+  await interaction.reply({content:"Cerrando el ticket y solicitando la valoración…",ephemeral:true});
+  await beginClose(interaction.client,ticket,interaction.user.id,interaction.channel,false);
+}
+
+async function rateTicket(interaction,ticketId,rating) {
+  const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND status='awaiting_rating'",[ticketId]);
+  const ticket=result.rows[0];
+  if(!ticket){await interaction.reply({content:"Esta valoración ya no está disponible.",ephemeral:true});return;}
+  if(interaction.user.id!==ticket.user_id){await interaction.reply({content:"Solo la persona que abrió el ticket puede valorarlo.",ephemeral:true});return;}
+  await pool.query("UPDATE tickets SET rating=$2,rated_at=NOW(),status='closed' WHERE id=$1 AND status='awaiting_rating'",[ticketId,rating]);
+  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'rated',$3::jsonb)",[ticketId,interaction.user.id,JSON.stringify({rating})]);
+  await interaction.update({content:`¡Gracias por valorar la atención con ${rating}/5 estrellas!`,components:[]});
+  const guild=await interaction.client.guilds.fetch(ticket.guild_id).catch(()=>null);
+  const channel=guild?await guild.channels.fetch(ticket.channel_id).catch(()=>null):null;
+  if(channel) await channel.delete("Ticket valorado; historial conservado en PostgreSQL").catch(()=>{});
+  if(ticket.claimed_by){
+    const settings=(await pool.query("SELECT log_channel_id FROM tickets_settings WHERE guild_id=$1",[ticket.guild_id])).rows[0];
+    const logChannel=settings?.log_channel_id?await guild?.channels.fetch(settings.log_channel_id).catch(()=>null):null;
+    if(logChannel?.isTextBased()) await logChannel.send(`⭐ Valoración de ticket #${ticket.id}: **${rating}/5** · Staff: <@${ticket.claimed_by}> · Usuario: <@${ticket.user_id}>.`).catch(()=>{});
+  }
+}
+
+export async function handleTicketsInteraction(interaction) {
+  if(!interaction.isButton()) return;
+  const id=interaction.customId;
+  try {
+    if(id.startsWith("nexus_ticket_open:")){await openTicket(interaction,id.split(":")[1]);return;}
+    if(id.startsWith("nexus_ticket_claim:")){await claimTicket(interaction,id.split(":")[1]);return;}
+    if(id.startsWith("nexus_ticket_close:")){await closeTicket(interaction,id.split(":")[1]);return;}
+    if(id.startsWith("nexus_ticket_rate:")){
+      const [,ticketId,rating]=id.split(":");await rateTicket(interaction,ticketId,Number(rating));return;
+    }
+  } catch(error) {
+    console.error("[TICKETS] Error procesando interacción:",error);
+    const payload={content:"No se pudo completar esta acción de ticket. Inténtalo de nuevo.",ephemeral:true};
+    if(interaction.deferred||interaction.replied) await interaction.followUp(payload).catch(()=>{});
+    else await interaction.reply(payload).catch(()=>{});
+  }
+}
+
+export async function recordTicketActivity(message) {
+  if(!message.guild||message.author.bot||message.webhookId||!message.channelId) return;
+  await pool.query("UPDATE tickets SET last_activity_at=NOW() WHERE channel_id=$1 AND status='open'",[message.channelId]).catch(error=>console.error("[TICKETS] No se pudo actualizar actividad:",error));
+}
+
+export async function processInactiveTickets(client) {
+  const result=await pool.query(
+    "SELECT * FROM tickets WHERE status='open' AND last_activity_at <= NOW()-INTERVAL '24 hours' ORDER BY last_activity_at ASC LIMIT 50"
+  );
+  for(const ticket of result.rows){
+    const channel=await client.channels.fetch(ticket.channel_id).catch(()=>null);
+    await beginClose(client,ticket,null,channel,true).catch(error=>console.error("[TICKETS] Error en cierre automático:",error));
+  }
+}
