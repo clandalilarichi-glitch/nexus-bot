@@ -2,9 +2,6 @@ import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 import { recordWeeklyMissionProgress } from "./economy.js";
 
-const EGG_PRICE = 500;
-const PET_FOOD_PRICE = 25;
-const PET_XP_PER_LEVEL = 100;
 async function getPetSettings(client) {
   const result = await client.query("SELECT settings FROM economy_pet_settings WHERE settings_key='global'");
   return { egg_price: 500, food_price: 25, xp_per_level: 100, care_hunger_reduction: 40, care_happiness_gain: 15, training_xp: 25, training_cooldown_seconds: 7200, training_happiness_cost: 8, training_hunger_gain: 10, adventure_min_reward: 100, adventure_max_reward: 200, adventure_xp: 35, adventure_cooldown_seconds: 21600, adventure_hunger_cost: 15, adventure_happiness_gain: 5, adventure_max_hunger: 80, adventure_min_happiness: 20, ...(result.rows[0]?.settings || {}) };
@@ -124,7 +121,7 @@ async function carePet(interaction) {
     const food=await c.query("SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key='pet_food' FOR UPDATE",[interaction.user.id]);
     if(!food.rowCount||Number(food.rows[0].quantity)<1){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas **1 comida para mascotas**. Consigue más con `/pet food`.",ephemeral:true});}
     await c.query("UPDATE economy_global_inventory SET quantity=quantity-1,updated_at=NOW() WHERE user_id=$1 AND item_key='pet_food'",[interaction.user.id]);
-    await c.query("UPDATE economy_pets SET hunger=GREATEST(0,hunger-40),happiness=LEAST(100,happiness+15),last_cared_at=NOW() WHERE pet_id=$1",[pet.pet_id]);
+    await c.query("UPDATE economy_pets SET hunger=GREATEST(0,hunger-$2),happiness=LEAST(100,happiness+$3),last_cared_at=NOW() WHERE pet_id=$1",[pet.pet_id,settings.care_hunger_reduction,settings.care_happiness_gain]);
     await c.query("COMMIT");return interaction.reply({content:"🧡 Has cuidado de **"+pet.name+"**. Ha comido y está más feliz.",ephemeral:true});
   }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
 }
@@ -134,7 +131,7 @@ async function trainPet(interaction) {
     if(!pet){await c.query("ROLLBACK");return interaction.reply({content:"No tienes una mascota activa.",ephemeral:true});}
     const cd=await c.query("SELECT expires_at FROM economy_global_cooldowns WHERE user_id=$1 AND activity_key='pet_training' FOR UPDATE",[interaction.user.id]);
     if(cd.rowCount&&new Date(cd.rows[0].expires_at)>new Date()){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota necesita descansar. Podrás entrenarla <t:"+Math.floor(new Date(cd.rows[0].expires_at).getTime()/1000)+":R>.",ephemeral:true});}
-    if(Number(pet.happiness)<20){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota está demasiado triste para entrenar. Cuídala primero.",ephemeral:true});}
+    if(Number(pet.happiness)<settings.adventure_min_happiness){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota está demasiado triste para entrenar. Cuídala primero.",ephemeral:true});}
     const xp=settings.training_xp, total=Number(pet.xp)+xp, levels=Math.floor(total/settings.xp_per_level)-Math.floor(Number(pet.xp)/settings.xp_per_level);
     await c.query("UPDATE economy_pets SET xp=$2,level=level+$3,happiness=GREATEST(0,happiness-$4),hunger=LEAST(100,hunger+$5) WHERE pet_id=$1",[pet.pet_id,total,levels,settings.training_happiness_cost,settings.training_hunger_gain]);
     await c.query("INSERT INTO economy_global_cooldowns(user_id,activity_key,last_used_at,expires_at) VALUES($1,'pet_training',NOW(),NOW()+($2 * INTERVAL '1 second')) ON CONFLICT(user_id,activity_key) DO UPDATE SET last_used_at=NOW(),expires_at=NOW()+($2 * INTERVAL '1 second')",[interaction.user.id,settings.training_cooldown_seconds]);
