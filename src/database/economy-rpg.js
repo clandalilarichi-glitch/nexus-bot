@@ -182,6 +182,12 @@ const ECONOMY_RPG_SCHEMA = `
     PRIMARY KEY (user_id, profession_key)
   );
 
+  CREATE TABLE IF NOT EXISTS economy_pet_settings (
+    settings_key VARCHAR(32) PRIMARY KEY,
+    settings JSONB NOT NULL DEFAULT '{}'::JSONB,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
   -- Mascotas, huevos e incubación.
   CREATE TABLE IF NOT EXISTS economy_pet_species (
     species_key VARCHAR(80) PRIMARY KEY,
