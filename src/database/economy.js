@@ -198,3 +198,95 @@ export async function getEconomyHistory(guildId, userId, limit = 10) {
     balance_after: Number(row.balance_after)
   }));
 }
+
+
+/**
+ * Transfiere monedas entre dos miembros en una única transacción.
+ * Bloquea los monederos siempre en el mismo orden para evitar deadlocks.
+ */
+export async function transferEconomyCoins({ guildId, fromUserId, toUserId, amount, idempotencyKey }) {
+  if (!/^\\d{17,20}$/.test(String(guildId)) ||
+      !/^\\d{17,20}$/.test(String(fromUserId)) ||
+      !/^\\d{17,20}$/.test(String(toUserId))) {
+    throw new TypeError("El servidor o alguno de los usuarios no tiene un ID de Discord válido.");
+  }
+  if (fromUserId === toUserId) throw new TypeError("No puedes transferirte monedas a ti mismo.");
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new TypeError("La cantidad debe ser un entero positivo.");
+  if (typeof idempotencyKey !== "string" || idempotencyKey.length < 1 || idempotencyKey.length > 160) {
+    throw new TypeError("La clave de idempotencia no es válida.");
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const userIds = [fromUserId, toUserId].sort();
+    for (const userId of userIds) {
+      await client.query(
+        `INSERT INTO economy_wallets (guild_id, user_id)
+         VALUES ($1, $2) ON CONFLICT (guild_id, user_id) DO NOTHING`,
+        [guildId, userId]
+      );
+    }
+    const wallets = await client.query(
+      `SELECT user_id, balance FROM economy_wallets
+       WHERE guild_id = $1 AND user_id = ANY($2::varchar[])
+       ORDER BY user_id FOR UPDATE`,
+      [guildId, userIds]
+    );
+    const balances = new Map(wallets.rows.map(row => [row.user_id, Number(row.balance)]));
+
+    const duplicate = await client.query(
+      `SELECT id, amount FROM economy_transactions
+       WHERE guild_id = $1 AND user_id = $2 AND idempotency_key = $3`,
+      [guildId, fromUserId, idempotencyKey]
+    );
+    if (duplicate.rowCount) {
+      await client.query("COMMIT");
+      return { success: true, duplicate: true };
+    }
+
+    const senderBalance = balances.get(fromUserId);
+    const recipientBalance = balances.get(toUserId);
+    if (!Number.isSafeInteger(senderBalance - amount)) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: "invalid_amount", balance: senderBalance };
+    }
+    if (senderBalance < amount) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: "insufficient_funds", balance: senderBalance };
+    }
+    const newSenderBalance = senderBalance - amount;
+    const newRecipientBalance = recipientBalance + amount;
+    if (!Number.isSafeInteger(newRecipientBalance)) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: "invalid_amount", balance: senderBalance };
+    }
+
+    await client.query(
+      `INSERT INTO economy_transactions
+       (guild_id, user_id, amount, balance_after, transaction_type, idempotency_key, metadata)
+       VALUES
+       ($1, $2, $3, $4, 'transfer_sent', $5, $7::jsonb),
+       ($1, $6, $8, $9, 'transfer_received', $10, $7::jsonb)`,
+      [guildId, fromUserId, -amount, newSenderBalance, idempotencyKey,
+       toUserId, JSON.stringify({ fromUserId, toUserId }), amount,
+       newRecipientBalance, `received:${idempotencyKey}`]
+    );
+    await client.query(
+      `UPDATE economy_wallets
+       SET balance = CASE WHEN user_id = $2 THEN $3 ELSE $4 END,
+           lifetime_spent = lifetime_spent + CASE WHEN user_id = $2 THEN $5 ELSE 0 END,
+           lifetime_earned = lifetime_earned + CASE WHEN user_id = $6 THEN $5 ELSE 0 END,
+           updated_at = NOW()
+       WHERE guild_id = $1 AND user_id = ANY($7::varchar[])`,
+      [guildId, fromUserId, newSenderBalance, newRecipientBalance, amount, toUserId, userIds]
+    );
+    await client.query("COMMIT");
+    return { success: true, duplicate: false, senderBalance: newSenderBalance, recipientBalance: newRecipientBalance };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
