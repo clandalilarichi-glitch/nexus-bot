@@ -31,8 +31,17 @@ export async function syncEconomyConfigurations() {
     let applied = 0, skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !Array.isArray(entry?.items)) { skipped++; continue; }
+      const robbery = entry.robbery || { success_chance_percent: 50, cooldown_minutes: 60, max_amount: 5000, fine_percent: 25 };
+      if (!Number.isSafeInteger(robbery.success_chance_percent) || robbery.success_chance_percent < 1 || robbery.success_chance_percent > 100 ||
+          !Number.isSafeInteger(robbery.cooldown_minutes) || robbery.cooldown_minutes < 1 || robbery.cooldown_minutes > 10080 ||
+          !Number.isSafeInteger(robbery.max_amount) || robbery.max_amount < 1 || robbery.max_amount > 1000000000 ||
+          !Number.isSafeInteger(robbery.fine_percent) || robbery.fine_percent < 1 || robbery.fine_percent > 100) { skipped++; continue; }
       const client = await pool.connect();
       try {
+        await client.query(
+          "INSERT INTO economy_settings (guild_id, settings, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (guild_id) DO UPDATE SET settings=economy_settings.settings || EXCLUDED.settings, updated_at=NOW()",
+          [entry.guildId, JSON.stringify({ robbery })]
+        );
         await client.query("BEGIN");
         for (const item of entry.items) {
           if (!item || !/^[a-z0-9_-]{2,60}$/.test(item.item_key || "") ||
