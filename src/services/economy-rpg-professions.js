@@ -58,7 +58,7 @@ async function joinProfession(interaction) {
     "INSERT INTO economy_user_professions(user_id,profession_key) VALUES($1,$2) ON CONFLICT(user_id,profession_key) DO NOTHING",
     [interaction.user.id,key]
   );
-  await interaction.reply({content:"¡Ya formas parte de **"+profession.name+"**! Usa /shift profesion:"+key+" para completar tu primer turno.",ephemeral:true});
+  await interaction.reply({content:"¡Ya formas parte de **"+profession.name+"**! Usa /shift start profesion:"+key+" para iniciar tu primer turno.",ephemeral:true});
 }
 
 async function professionStatus(interaction) {
