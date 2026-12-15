@@ -115,6 +115,16 @@ const ECONOMY_SCHEMA = `
     claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (guild_id, user_id, claim_type, claim_key)
   );
+
+  CREATE TABLE IF NOT EXISTS economy_activity_cooldowns (
+    guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    user_id VARCHAR(20) NOT NULL,
+    activity_type VARCHAR(10) NOT NULL CHECK (activity_type IN ('chat','voice')),
+    last_reward_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    daily_key DATE NOT NULL DEFAULT (NOW() AT TIME ZONE 'Europe/Madrid')::date,
+    daily_earned BIGINT NOT NULL DEFAULT 0 CHECK (daily_earned >= 0),
+    PRIMARY KEY (guild_id,user_id,activity_type)
+  );
 `;
 
 export async function initializeEconomyDatabase() {
