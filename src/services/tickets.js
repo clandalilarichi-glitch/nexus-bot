@@ -179,15 +179,15 @@ async function beginClose(client, ticket, actorId, channel, automatic=false) {
       ViewChannel: true,
       ReadMessageHistory: true
     });
-    const staffText=ticket.claimed_by?`<@\${ticket.claimed_by}>`:"No se registró una persona asignada.";
+    const staffText=ticket.claimed_by?`<@${ticket.claimed_by}>`:"No se registró una persona asignada.";
     const closeEmbed=new EmbedBuilder()
       .setColor(0x397de8)
       .setTitle("🔒 Ticket cerrado")
       .setDescription(`Tu ticket se ha cerrado${automatic?" automáticamente":""}.\n\n**Persona que atendió:** ${staffText}\n\n**Valora la atención recibida seleccionando de 1 a 5 estrellas:**`)
-      .addFields({name:"Solicitante",value:`<@\${ticket.user_id}>`,inline:true},{name:"Ticket",value:`#\${ticket.id}`,inline:true})
+      .addFields({name:"Solicitante",value:`<@${ticket.user_id}>`,inline:true},{name:"Ticket",value:`#${ticket.id}`,inline:true})
       .setFooter({text:"NEXUS TICKETS · Tu opinión nos ayuda a mejorar"});
     await channel.send({
-      content: `<@\${ticket.user_id}>`,
+      content: `<@${ticket.user_id}>`,
       embeds: [closeEmbed],
       components: [ratingControls(ticket.id)],
       allowedMentions: { users: [ticket.user_id] }
