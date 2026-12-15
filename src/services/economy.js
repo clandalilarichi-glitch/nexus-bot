@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
-import { getGlobalEconomyWallet, transferGlobalEconomyCoins, claimGlobalDailyReward, applyGlobalEconomyTransaction } from "../database/economy-rpg.js";
+import { getGlobalEconomyWallet, transferGlobalEconomyCoins, claimGlobalDailyReward, applyGlobalEconomyTransaction, purchaseGuildShopItem } from "../database/economy-rpg.js";
 
 const DAILY_REWARD = 100;
 const WEEKLY_MISSIONS = [
@@ -210,114 +210,49 @@ async function handleShop(interaction) {
 async function handleBuy(interaction) {
   const itemKey = interaction.options.getString("articulo", true);
   const quantity = interaction.options.getInteger("cantidad") ?? 1;
-  const client = await pool.connect();
-  let purchase;
-  try {
-    await client.query("BEGIN");
-    const itemResult = await client.query(
-      `SELECT item_key, name, description, category, price, stock, weekly_only, metadata
-       FROM economy_shop_items
-       WHERE guild_id=$1 AND item_key=$2 AND active=TRUE
-       FOR UPDATE`,
-      [interaction.guildId, itemKey]
-    );
-    const item = itemResult.rows[0];
-    if (!item) {
-      await client.query("ROLLBACK");
-      await interaction.reply({ content: "No encuentro ese artículo. Consulta /shop para ver los disponibles.", ephemeral: true });
-      return;
-    }
-    if (item.stock !== null && Number(item.stock) < quantity) {
-      await client.query("ROLLBACK");
-      await interaction.reply({ content: "No quedan suficientes unidades de ese artículo.", ephemeral: true });
-      return;
-    }
-    const total = Number(item.price) * quantity;
-    if (!Number.isSafeInteger(total) || total <= 0) throw new Error("Importe de compra no válido.");
-    await client.query(
-      `INSERT INTO economy_wallets (guild_id,user_id) VALUES ($1,$2)
-       ON CONFLICT (guild_id,user_id) DO NOTHING`,
-      [interaction.guildId, interaction.user.id]
-    );
-    const walletResult = await client.query(
-      "SELECT balance FROM economy_wallets WHERE guild_id=$1 AND user_id=$2 FOR UPDATE",
-      [interaction.guildId, interaction.user.id]
-    );
-    const balanceBefore = Number(walletResult.rows[0].balance);
-    if (balanceBefore < total) {
-      await client.query("ROLLBACK");
-      await interaction.reply({
-        content: "No tienes suficientes monedas. Necesitas **" + total.toLocaleString("es-ES") +
-          " 🪙** y tienes **" + balanceBefore.toLocaleString("es-ES") + " 🪙**.",
-        ephemeral: true
-      });
-      return;
-    }
-    const balanceAfter = balanceBefore - total;
-    if (item.stock !== null) {
-      await client.query(
-        "UPDATE economy_shop_items SET stock=stock-$3, updated_at=NOW() WHERE guild_id=$1 AND item_key=$2",
-        [interaction.guildId, itemKey, quantity]
-      );
-    }
-    await client.query(
-      `INSERT INTO economy_inventory (guild_id,user_id,item_key,quantity,metadata)
-       VALUES ($1,$2,$3,$4,$5::jsonb)
-       ON CONFLICT (guild_id,user_id,item_key)
-       DO UPDATE SET quantity=economy_inventory.quantity+EXCLUDED.quantity`,
-      [interaction.guildId, interaction.user.id, itemKey, quantity,
-       JSON.stringify({ name: item.name, category: item.category, itemMetadata: item.metadata })]
-    );
-    await client.query(
-      `INSERT INTO economy_transactions
-       (guild_id,user_id,amount,balance_after,transaction_type,idempotency_key,metadata)
-       VALUES ($1,$2,$3,$4,'shop_purchase',$5,$6::jsonb)`,
-      [interaction.guildId, interaction.user.id, -total, balanceAfter, "shop:" + interaction.id,
-       JSON.stringify({ itemKey, quantity, unitPrice: Number(item.price) })]
-    );
-    await client.query(
-      `UPDATE economy_wallets SET balance=$3, lifetime_spent=lifetime_spent+$4, updated_at=NOW()
-       WHERE guild_id=$1 AND user_id=$2`,
-      [interaction.guildId, interaction.user.id, balanceAfter, total]
-    );
-    await client.query("COMMIT");
-    purchase = { name: item.name, quantity, total, balanceAfter };
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw error;
-  } finally {
-    client.release();
+  const purchase = await purchaseGuildShopItem({
+    guildId: interaction.guildId,
+    userId: interaction.user.id,
+    itemKey,
+    quantity,
+    idempotencyKey: "shop:" + interaction.id
+  });
+  if (!purchase.success) {
+    const message = purchase.reason === "item_not_found"
+      ? "No encuentro ese artículo. Consulta /shop para ver los disponibles."
+      : purchase.reason === "out_of_stock"
+        ? "No quedan suficientes unidades de ese artículo."
+        : "No tienes suficientes monedas globales. Necesitas **" +
+          Number(purchase.total).toLocaleString("es-ES") + " 🪙** y tienes **" +
+          Number(purchase.balance).toLocaleString("es-ES") + " 🪙**.";
+    await interaction.reply({ content: message, ephemeral: true });
+    return;
   }
   await recordWeeklyMissionProgress({
     guildId: interaction.guildId, userId: interaction.user.id, type: "shop_purchase"
   });
   await interaction.reply({
     content: "¡Compra realizada! Has adquirido **" + purchase.quantity + " × " + purchase.name +
-      "** por **" + purchase.total.toLocaleString("es-ES") + " 🪙**.\\nTu saldo: **" +
-      purchase.balanceAfter.toLocaleString("es-ES") + " 🪙**. Consulta `/inventory`.",
+      "** por **" + purchase.total.toLocaleString("es-ES") + " 🪙**.\nTu saldo global: **" +
+      purchase.balance.toLocaleString("es-ES") + " 🪙**. Consulta `/inventory`.",
     ephemeral: true
   });
 }
 
 async function handleInventory(interaction) {
   const result = await pool.query(
-    `SELECT item_key, quantity, metadata, acquired_at
-     FROM economy_inventory
-     WHERE guild_id=$1 AND user_id=$2 AND quantity > 0
-     ORDER BY acquired_at DESC`,
-    [interaction.guildId, interaction.user.id]
+    "SELECT i.item_key,i.quantity,e.name,e.description,e.item_type,e.rarity FROM economy_global_inventory i JOIN economy_items e ON e.item_key=i.item_key WHERE i.user_id=$1 AND i.quantity>0 ORDER BY e.item_type,e.rarity,e.name",
+    [interaction.user.id]
   );
   if (!result.rowCount) {
-    await interaction.reply({ content: "Tu inventario está vacío. Puedes conseguir artículos en `/shop`.", ephemeral: true });
+    await interaction.reply({ content: "Tu inventario global está vacío. Puedes conseguir artículos en las tiendas o mediante actividades RPG.", ephemeral: true });
     return;
   }
-  const lines = result.rows.map(item => {
-    const name = item.metadata?.name || item.item_key;
-    return "• **" + name + "** × " + item.quantity + " · `" + item.item_key + "`";
-  });
-  await interaction.reply({ content: "**Tu inventario**\\n" + lines.join("\\n"), ephemeral: true });
+  const lines = result.rows.map(item =>
+    "• **" + item.name + "** × " + item.quantity + " · " + item.rarity + " · " + item.item_key
+  );
+  await interaction.reply({ content: "**Tu inventario global**\n" + lines.join("\n"), ephemeral: true });
 }
-
 
 const ACTIVITY_CONFIG = {
   work: { cooldownMs: 60 * 60 * 1000, minReward: 80, maxReward: 140, successChance: 1 },
