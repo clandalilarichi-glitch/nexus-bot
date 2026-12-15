@@ -62,7 +62,7 @@ async function joinProfession(interaction) {
 
 async function professionStatus(interaction) {
   const result=await pool.query(
-    `SELECT p.name,p.metadata,up.profession_level,up.xp,up.last_worked_at,up.metadata AS progress
+    `SELECT p.name,p.max_level,p.metadata,up.profession_level,up.xp,up.last_worked_at,up.metadata AS progress
      FROM economy_user_professions up JOIN economy_professions p USING(profession_key)
      WHERE up.user_id=$1 AND p.active=TRUE ORDER BY p.name`,
     [interaction.user.id]
