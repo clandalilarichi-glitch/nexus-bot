@@ -6,6 +6,7 @@ import {
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
+import { initializeEconomyRpgDatabase } from "./database/economy-rpg.js";
 import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissionProgress } from "./services/economy.js";
 import { economyExtraCommandDefinitions, handleEconomyExtraInteraction } from "./services/economy-extras.js";
 import { economyCasinoCommandDefinitions, handleEconomyCasinoInteraction } from "./services/economy-casino.js";
@@ -332,6 +333,7 @@ async function start() {
     await connectDatabase();
     await initializeDatabase();
     await initializeEconomyDatabase();
+    await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
   } catch (error) {
     console.error("[NEXUS BOT] No se pudo iniciar:", error);
