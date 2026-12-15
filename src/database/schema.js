@@ -242,6 +242,68 @@ export async function initializeDatabase() {
       ON levels_members(guild_id, total_xp DESC, user_id);
     CREATE INDEX IF NOT EXISTS idx_levels_members_activity
       ON levels_members(guild_id, last_active_date DESC);
+
+    CREATE TABLE IF NOT EXISTS tickets_settings (
+      guild_id VARCHAR(20) PRIMARY KEY
+        REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      panel_channel_id VARCHAR(20),
+      category_id VARCHAR(20),
+      staff_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
+      log_channel_id VARCHAR(20),
+      image_url TEXT NOT NULL DEFAULT '',
+      panel_title VARCHAR(100) NOT NULL DEFAULT 'Centro de tickets',
+      panel_description TEXT NOT NULL DEFAULT 'Selecciona el tipo de solicitud que necesitas abrir.',
+      support_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      reports_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      questions_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      panel_message_id VARCHAR(20),
+      control_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS tickets (
+      id BIGSERIAL PRIMARY KEY,
+      guild_id VARCHAR(20) NOT NULL
+        REFERENCES guilds(id) ON DELETE CASCADE,
+      channel_id VARCHAR(20) NOT NULL UNIQUE,
+      user_id VARCHAR(20) NOT NULL,
+      ticket_type VARCHAR(20) NOT NULL
+        CHECK (ticket_type IN ('support', 'reports', 'questions')),
+      status VARCHAR(20) NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'awaiting_rating', 'closed')),
+      claimed_by VARCHAR(20),
+      rating SMALLINT CHECK (rating BETWEEN 1 AND 5),
+      rating_comment VARCHAR(500),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_activity_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      closed_at TIMESTAMPTZ,
+      rated_at TIMESTAMPTZ
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_one_active_per_user
+      ON tickets(guild_id, user_id)
+      WHERE status IN ('open', 'awaiting_rating');
+
+    CREATE INDEX IF NOT EXISTS idx_tickets_inactivity
+      ON tickets(status, last_activity_at);
+
+    CREATE INDEX IF NOT EXISTS idx_tickets_staff_stats
+      ON tickets(guild_id, claimed_by, rated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS ticket_events (
+      id BIGSERIAL PRIMARY KEY,
+      ticket_id BIGINT NOT NULL
+        REFERENCES tickets(id) ON DELETE CASCADE,
+      actor_id VARCHAR(20),
+      event_type VARCHAR(30) NOT NULL
+        CHECK (event_type IN ('opened', 'claimed', 'closed', 'rated')),
+      details JSONB NOT NULL DEFAULT '{}'::JSONB,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ticket_events_ticket_created
+      ON ticket_events(ticket_id, created_at ASC);
   `);
 
   console.log("[POSTGRESQL] Esquema inicial preparado.");
