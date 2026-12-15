@@ -57,7 +57,7 @@ export async function initializeEconomyDatabase() {
 }
 
 function validateTransaction(guildId, userId, amount, transactionType) {
-  if (!/^\\d{17,20}$/.test(String(guildId)) || !/^\\d{17,20}$/.test(String(userId))) {
+  if (!/^\d{17,20}$/.test(String(guildId)) || !/^\d{17,20}$/.test(String(userId))) {
     throw new TypeError("El servidor o el usuario no tiene un ID de Discord válido.");
   }
   if (!Number.isSafeInteger(amount) || amount === 0) {
@@ -205,9 +205,9 @@ export async function getEconomyHistory(guildId, userId, limit = 10) {
  * Bloquea los monederos siempre en el mismo orden para evitar deadlocks.
  */
 export async function transferEconomyCoins({ guildId, fromUserId, toUserId, amount, idempotencyKey }) {
-  if (!/^\\d{17,20}$/.test(String(guildId)) ||
-      !/^\\d{17,20}$/.test(String(fromUserId)) ||
-      !/^\\d{17,20}$/.test(String(toUserId))) {
+  if (!/^\d{17,20}$/.test(String(guildId)) ||
+      !/^\d{17,20}$/.test(String(fromUserId)) ||
+      !/^\d{17,20}$/.test(String(toUserId))) {
     throw new TypeError("El servidor o alguno de los usuarios no tiene un ID de Discord válido.");
   }
   if (fromUserId === toUserId) throw new TypeError("No puedes transferirte monedas a ti mismo.");
