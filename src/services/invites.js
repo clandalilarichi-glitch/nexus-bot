@@ -86,7 +86,7 @@ export async function initializeInviteTracking(client) {
   }
 }
 
-async function syncVanityCommunityRoles(guild, settings, level) {
+export async function syncVanityCommunityRoles(guild, settings, level) {
   const configured = Array.isArray(settings?.vanity_levels) ? settings.vanity_levels : [];
   const roleIds = configured.map(item => item.roleId).filter(id => /^\d{17,20}$/.test(id || ""));
   const active = configured.find(item => Number(item.level) === Number(level));
