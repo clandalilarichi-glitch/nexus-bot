@@ -124,7 +124,7 @@ async function handlePay(interaction) {
     return;
   }
   await interaction.reply({
-    content: " has transferido **" + amount.toLocaleString("es-ES") + " 🪙** a " + recipient.toString() +
+    content: "Has transferido **" + amount.toLocaleString("es-ES") + " 🪙** a " + recipient.toString() +
       ". Tu nuevo saldo es **" + result.senderBalance.toLocaleString("es-ES") + " 🪙**.",
     allowedMentions: { users: [recipient.id] }
   });
