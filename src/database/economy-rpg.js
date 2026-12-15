@@ -511,6 +511,22 @@ const ECONOMY_RPG_SCHEMA = `
     ('wooden_axe','ore_copper',1)
   ON CONFLICT (recipe_key,item_key) DO NOTHING;
 
+
+  INSERT INTO economy_items(item_key,name,description,item_type,rarity,stackable,max_stack,base_value,sellable,tradable,metadata)
+  VALUES
+    ('egg_mysterious','Huevo misterioso','Un huevo que puede incubar una mascota de distintas rarezas.','egg','rare',FALSE,1,500,FALSE,FALSE,'{"hatch_minutes":30}'::jsonb),
+    ('pet_food','Comida para mascotas','Alimento nutritivo para cuidar a tus compañeros.','consumable','common',TRUE,99,15,TRUE,TRUE,'{"pet_food":true}'::jsonb)
+  ON CONFLICT(item_key) DO NOTHING;
+
+  INSERT INTO economy_pet_species(species_key,name,rarity,hatch_seconds,metadata,active)
+  VALUES
+    ('pet_fox','Zorrito','common',1800,'{"emoji":"🦊","weight":55}'::jsonb,TRUE),
+    ('pet_owl','Búho','uncommon',1800,'{"emoji":"🦉","weight":27}'::jsonb,TRUE),
+    ('pet_wolf','Lobo lunar','rare',1800,'{"emoji":"🐺","weight":13}'::jsonb,TRUE),
+    ('pet_dragon','Dragón celestial','epic',1800,'{"emoji":"🐉","weight":4}'::jsonb,TRUE),
+    ('pet_phoenix','Fénix','legendary',1800,'{"emoji":"🔥","weight":1}'::jsonb,TRUE)
+  ON CONFLICT(species_key) DO NOTHING;
+
   INSERT INTO economy_rpg_schema_version(version)
   VALUES (1)
   ON CONFLICT (version) DO NOTHING;
