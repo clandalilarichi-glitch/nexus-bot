@@ -11,6 +11,7 @@ import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissio
 import { economyExtraCommandDefinitions, handleEconomyExtraInteraction } from "./services/economy-extras.js";
 import { economyCasinoCommandDefinitions, handleEconomyCasinoInteraction } from "./services/economy-casino.js";
 import { economyRpgActivityCommandDefinitions, handleEconomyRpgActivityInteraction } from "./services/economy-rpg-activities.js";
+import { economyRpgProfessionCommandDefinitions, handleEconomyRpgProfessionInteraction } from "./services/economy-rpg-professions.js";
 import { economyPetCommandDefinitions, handleEconomyPetInteraction } from "./services/economy-pets.js";
 import { processVoiceActivityRewards, rewardChatActivity, seedVoiceActivity } from "./services/economy-activity.js";
 import { processRoleSalaryPayments } from "./services/economy-salaries.js";
@@ -106,7 +107,7 @@ async function syncGlobalStats() {
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyPetCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyPetCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -217,6 +218,7 @@ client.on("interactionCreate", (interaction) => {
   void handleEconomyExtraInteraction(interaction);
   void handleEconomyCasinoInteraction(interaction);
   void handleEconomyRpgActivityInteraction(interaction);
+  void handleEconomyRpgProfessionInteraction(interaction);
   void handleEconomyPetInteraction(interaction);
   void handleModerationInteraction(interaction).catch((error) => {
     console.error("[MODERACIÓN] Error procesando comando:", error);
