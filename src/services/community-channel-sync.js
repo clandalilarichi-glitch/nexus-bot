@@ -31,7 +31,7 @@ export async function syncCommunityChannels(client) {
           guildId: guild.id,
           channels: [...channels.values()]
             .filter((channel) => {
-              if (!channel || ![0, 5].includes(channel.type)) return false;
+              if (!channel || ![0, 4, 5].includes(channel.type)) return false;
               const permissions = channel.permissionsFor(client.user);
               return Boolean(permissions?.has(["ViewChannel", "SendMessages"]));
             })
