@@ -81,6 +81,25 @@ export async function initializeInviteTracking(client) {
   }
 }
 
+export async function refreshVanityProgress(client) {
+  for (const guild of client.guilds.cache.values()) {
+    const settings = await getInvitesSettings(guild.id).catch(() => null);
+    if (!settings?.vanity_enabled) continue;
+    const vanity = await fetchVanity(guild);
+    if (!vanity) continue;
+    try {
+      const progress = await updateVanityProgress(guild.id, vanity.code, vanity.uses, settings.vanity_levels);
+      if (progress.changed) {
+        await logInvite(guild, settings, "Enlace Vanity modificado", "El código Vanity cambió. Se ha iniciado una nueva temporada y el progreso anterior ya no se conserva.", 0xfee75c);
+      } else if (progress.delta > 0) {
+        await logInvite(guild, settings, "Progreso Vanity actualizado", "Se han registrado **" + progress.delta + "** usos nuevos. Total de temporada: **" + progress.totalUses + "** usos.", 0x57f287);
+      }
+    } catch (error) {
+      console.error("[VANITY] Error actualizando progreso en " + guild.id + ":", error);
+    }
+  }
+}
+
 async function sendConfiguredMessage(guild, channelId, content, imageUrl) {
   if (!channelId) return;
   const channel = await guild.channels.fetch(channelId).catch(() => null);
