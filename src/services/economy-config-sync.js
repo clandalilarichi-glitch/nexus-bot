@@ -236,6 +236,60 @@ export async function syncEconomyConfigurations() {
         [JSON.stringify(s)]
       );
     }
+    if (payload.rpg_professions !== undefined && payload.rpg_professions !== null) {
+      if (!Array.isArray(payload.rpg_professions) || payload.rpg_professions.length < 1 || payload.rpg_professions.length > 200) throw new Error("Catálogo global de profesiones RPG no válido.");
+      const keys = new Set();
+      for (const profession of payload.rpg_professions) {
+        if (!profession || !/^[a-z0-9_]{2,80}$/.test(profession.profession_key || "") || keys.has(profession.profession_key) ||
+            typeof profession.name !== "string" || !profession.name.trim() || profession.name.length > 120 ||
+            typeof profession.description !== "string" || profession.description.length > 500 ||
+            typeof profession.emoji !== "string" || !profession.emoji.trim() || profession.emoji.length > 12 ||
+            typeof profession.active !== "boolean" ||
+            !Number.isSafeInteger(profession.required_level) || profession.required_level < 1 || profession.required_level > 10000 ||
+            !Number.isSafeInteger(profession.max_level) || profession.max_level < profession.required_level || profession.max_level > 10000 ||
+            !Number.isSafeInteger(profession.base_reward) || profession.base_reward < 0 || profession.base_reward > 100000000 ||
+            !Number.isSafeInteger(profession.xp_per_shift) || profession.xp_per_shift < 0 || profession.xp_per_shift > 1000000 ||
+            !Number.isSafeInteger(profession.cooldown_seconds) || profession.cooldown_seconds < 0 || profession.cooldown_seconds > 604800 ||
+            !Number.isSafeInteger(profession.shift_duration_minutes) || profession.shift_duration_minutes < 1 || profession.shift_duration_minutes > 1440 ||
+            !Number.isSafeInteger(profession.streak_bonus_percent) || profession.streak_bonus_percent < 0 || profession.streak_bonus_percent > 100 ||
+            !Number.isSafeInteger(profession.promotion_every_levels) || profession.promotion_every_levels < 1 || profession.promotion_every_levels > 10000 ||
+            !Array.isArray(profession.tasks) || profession.tasks.length < 1 || profession.tasks.length > 20 ||
+            profession.tasks.some(task => typeof task !== "string" || !task.trim() || task.length > 180)) {
+          throw new Error("Definición de profesión RPG inválida.");
+        }
+        keys.add(profession.profession_key);
+      }
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        for (const profession of payload.rpg_professions) {
+          const metadata = {
+            emoji: profession.emoji,
+            required_level: profession.required_level,
+            base_reward: profession.base_reward,
+            xp_per_shift: profession.xp_per_shift,
+            cooldown_seconds: profession.cooldown_seconds,
+            shift_duration_minutes: profession.shift_duration_minutes,
+            streak_bonus_percent: profession.streak_bonus_percent,
+            promotion_every_levels: profession.promotion_every_levels,
+            tasks: profession.tasks
+          };
+          await client.query(
+            `INSERT INTO economy_professions (profession_key,name,description,max_level,active,metadata)
+             VALUES ($1,$2,$3,$4,$5,$6::jsonb)
+             ON CONFLICT (profession_key) DO UPDATE SET
+               name=EXCLUDED.name,description=EXCLUDED.description,max_level=EXCLUDED.max_level,
+               active=EXCLUDED.active,metadata=EXCLUDED.metadata`,
+            [profession.profession_key,profession.name.trim(),profession.description,profession.max_level,profession.active,JSON.stringify(metadata)]
+          );
+        }
+        await client.query("UPDATE economy_professions SET active=FALSE WHERE NOT (profession_key = ANY($1::varchar[]))", [payload.rpg_professions.map(profession=>profession.profession_key)]);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally { client.release(); }
+    }
     let applied = 0, skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !Array.isArray(entry?.items)) { skipped++; continue; }
