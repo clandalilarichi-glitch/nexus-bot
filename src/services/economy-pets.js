@@ -1,5 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
+import { recordWeeklyMissionProgress } from "./economy.js";
 
 const EGG_PRICE = 500;
 const PET_XP_PER_LEVEL = 100;
@@ -128,7 +129,9 @@ async function petAdventure(interaction) {
     const total=Number(pet.xp)+xp,levels=Math.floor(total/PET_XP_PER_LEVEL)-Math.floor(Number(pet.xp)/PET_XP_PER_LEVEL);
     await c.query("UPDATE economy_pets SET xp=$2,level=level+$3,hunger=LEAST(100,hunger+15),happiness=LEAST(100,happiness+5) WHERE pet_id=$1",[pet.pet_id,total,levels]);
     await c.query("INSERT INTO economy_global_cooldowns(user_id,activity_key,last_used_at,expires_at) VALUES($1,'pet_adventure',NOW(),NOW()+INTERVAL '6 hours') ON CONFLICT(user_id,activity_key) DO UPDATE SET last_used_at=NOW(),expires_at=NOW()+INTERVAL '6 hours'",[interaction.user.id]);
-    await c.query("COMMIT");return interaction.reply({content:"🧭 **Aventura completada** con "+pet.name+": has encontrado **"+coins+" monedas** y tu mascota gana **"+xp+" XP**. Saldo: **"+balance+"**.",ephemeral:true});
+    await c.query("COMMIT");
+    await recordWeeklyMissionProgress({guildId:interaction.guildId,userId:interaction.user.id,type:"pet_adventure",amount:1});
+    return interaction.reply({content:"🧭 **Aventura completada** con "+pet.name+": has encontrado **"+coins+" monedas** y tu mascota gana **"+xp+" XP**. Saldo: **"+balance+"**.",ephemeral:true});
   }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
 }
 async function autocompletePet(interaction) {
