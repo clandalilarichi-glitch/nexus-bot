@@ -122,7 +122,7 @@ client.once("ready", async (readyClient) => {
   await syncCommunityConfigurations(readyClient);
   await syncLevelsConfigurations();
   await syncTicketsConfigurations(readyClient);
-  await syncInvitesConfigurations();
+  await syncInvitesConfigurations(readyClient, false, true);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
   await processInactiveTickets(readyClient);
