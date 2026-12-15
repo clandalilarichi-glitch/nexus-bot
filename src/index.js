@@ -21,6 +21,7 @@ import { syncCommunityConfigurations } from "./services/community-config-sync.js
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
 import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
+import { syncEconomyConfigurations } from "./services/economy-config-sync.js";
 import { handleInviteMemberAdd, handleInviteMemberRemove, handleInvitesInteraction, initializeInviteTracking, refreshVanityProgress, invitesCommandDefinitions } from "./services/invites.js";
 import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCleanup, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
@@ -45,6 +46,7 @@ let ticketsSyncTimer = null;
 let ticketsSweepTimer = null;
 let ticketsCleanupTimer = null;
 let invitesSyncTimer = null;
+let economySyncTimer = null;
 let vanityRefreshTimer = null;
 let isShuttingDown = false;
 
@@ -125,6 +127,7 @@ client.once("ready", async (readyClient) => {
   await syncLevelsConfigurations();
   await syncTicketsConfigurations(readyClient);
   await syncInvitesConfigurations(readyClient, false, true);
+  await syncEconomyConfigurations();
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
   await processInactiveTickets(readyClient);
@@ -151,6 +154,7 @@ client.once("ready", async (readyClient) => {
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
+  if (economySyncTimer) clearInterval(economySyncTimer);
   ticketsSweepTimer = setInterval(() => { void processInactiveTickets(client).catch(error => console.error("[TICKETS] Error revisando inactividad:", error)); }, 60 * 1000);
   ticketsSweepTimer.unref?.();
   ticketsCleanupTimer = setInterval(() => { void processRatedTicketCleanup(client).catch(error => console.error("[TICKETS] Error limpiando canales valorados:", error)); }, 5 * 60 * 1000);
@@ -161,6 +165,9 @@ client.once("ready", async (readyClient) => {
   vanityRefreshTimer = setInterval(() => { void refreshVanityProgress(client); }, 5 * 60 * 1000);
   vanityRefreshTimer.unref?.();
   invitesSyncTimer = setInterval(() => { void syncInvitesConfigurations(client, true); }, 60 * 1000);
+  if (economySyncTimer) clearInterval(economySyncTimer);
+  economySyncTimer = setInterval(() => { void syncEconomyConfigurations(); }, 60 * 1000);
+  economySyncTimer.unref?.();
   invitesSyncTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
