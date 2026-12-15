@@ -118,7 +118,8 @@ async function buyPetFood(interaction) {
 
 async function carePet(interaction) {
   const c=await pool.connect();
-  try{await c.query("BEGIN");const pet=await activePet(c,interaction.user.id,true);
+  try{await c.query("BEGIN");const settings=await getPetSettings(c);
+    const pet=await activePet(c,interaction.user.id,true);
     if(!pet){await c.query("ROLLBACK");return interaction.reply({content:"No tienes una mascota activa. Usa `/pet list`.",ephemeral:true});}
     const food=await c.query("SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key='pet_food' FOR UPDATE",[interaction.user.id]);
     if(!food.rowCount||Number(food.rows[0].quantity)<1){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas **1 comida para mascotas**. Consigue más con `/pet food`.",ephemeral:true});}
@@ -129,33 +130,33 @@ async function carePet(interaction) {
 }
 async function trainPet(interaction) {
   const c=await pool.connect();
-  try{await c.query("BEGIN");const pet=await activePet(c,interaction.user.id,true);
+  try{await c.query("BEGIN");const settings=await getPetSettings(c);const pet=await activePet(c,interaction.user.id,true);
     if(!pet){await c.query("ROLLBACK");return interaction.reply({content:"No tienes una mascota activa.",ephemeral:true});}
     const cd=await c.query("SELECT expires_at FROM economy_global_cooldowns WHERE user_id=$1 AND activity_key='pet_training' FOR UPDATE",[interaction.user.id]);
     if(cd.rowCount&&new Date(cd.rows[0].expires_at)>new Date()){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota necesita descansar. Podrás entrenarla <t:"+Math.floor(new Date(cd.rows[0].expires_at).getTime()/1000)+":R>.",ephemeral:true});}
     if(Number(pet.happiness)<20){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota está demasiado triste para entrenar. Cuídala primero.",ephemeral:true});}
-    const xp=25, total=Number(pet.xp)+xp, levels=Math.floor(total/PET_XP_PER_LEVEL)-Math.floor(Number(pet.xp)/PET_XP_PER_LEVEL);
-    await c.query("UPDATE economy_pets SET xp=$2,level=level+$3,happiness=GREATEST(0,happiness-8),hunger=LEAST(100,hunger+10) WHERE pet_id=$1",[pet.pet_id,total,levels]);
-    await c.query("INSERT INTO economy_global_cooldowns(user_id,activity_key,last_used_at,expires_at) VALUES($1,'pet_training',NOW(),NOW()+INTERVAL '2 hours') ON CONFLICT(user_id,activity_key) DO UPDATE SET last_used_at=NOW(),expires_at=NOW()+INTERVAL '2 hours'",[interaction.user.id]);
+    const xp=settings.training_xp, total=Number(pet.xp)+xp, levels=Math.floor(total/settings.xp_per_level)-Math.floor(Number(pet.xp)/settings.xp_per_level);
+    await c.query("UPDATE economy_pets SET xp=$2,level=level+$3,happiness=GREATEST(0,happiness-$4),hunger=LEAST(100,hunger+$5) WHERE pet_id=$1",[pet.pet_id,total,levels,settings.training_happiness_cost,settings.training_hunger_gain]);
+    await c.query("INSERT INTO economy_global_cooldowns(user_id,activity_key,last_used_at,expires_at) VALUES($1,'pet_training',NOW(),NOW()+($2 * INTERVAL '1 second')) ON CONFLICT(user_id,activity_key) DO UPDATE SET last_used_at=NOW(),expires_at=NOW()+($2 * INTERVAL '1 second')",[interaction.user.id,settings.training_cooldown_seconds]);
     await c.query("COMMIT");return interaction.reply({content:"🏅 Entrenamiento completado: **+"+xp+" XP** para "+pet.name+". Nivel actual: **"+(Number(pet.level)+levels)+"**.",ephemeral:true});
   }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
 }
 async function petAdventure(interaction) {
   const c=await pool.connect();
-  try{await c.query("BEGIN");await ensurePetProfile(c,interaction.user.id);const pet=await activePet(c,interaction.user.id,true);
+  try{await c.query("BEGIN");await ensurePetProfile(c,interaction.user.id);const settings=await getPetSettings(c);const pet=await activePet(c,interaction.user.id,true);
     if(!pet){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas una mascota activa para explorar. Usa `/pet list`.",ephemeral:true});}
     const cd=await c.query("SELECT expires_at FROM economy_global_cooldowns WHERE user_id=$1 AND activity_key='pet_adventure' FOR UPDATE",[interaction.user.id]);
     if(cd.rowCount&&new Date(cd.rows[0].expires_at)>new Date()){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota sigue de aventura. Podrá salir de nuevo <t:"+Math.floor(new Date(cd.rows[0].expires_at).getTime()/1000)+":R>.",ephemeral:true});}
-    if(Number(pet.hunger)>80||Number(pet.happiness)<20){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota necesita comida o cuidados antes de salir de aventura.",ephemeral:true});}
-    const coins=100+Math.floor(Math.random()*101),xp=35;
+    if(Number(pet.hunger)>settings.adventure_max_hunger||Number(pet.happiness)<settings.adventure_min_happiness){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota necesita comida o cuidados antes de salir de aventura.",ephemeral:true});}
+    const coins=settings.adventure_min_reward+Math.floor(Math.random()*(settings.adventure_max_reward-settings.adventure_min_reward+1)),xp=settings.adventure_xp;
     await c.query("INSERT INTO economy_global_wallets(user_id) VALUES($1) ON CONFLICT DO NOTHING",[interaction.user.id]);
     const w=await c.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
     const balance=Number(w.rows[0].balance)+coins;
     await c.query("UPDATE economy_global_wallets SET balance=$2,lifetime_earned=lifetime_earned+$3,updated_at=NOW() WHERE user_id=$1",[interaction.user.id,balance,coins]);
     await c.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'pet_adventure',$4,$5,$6::jsonb)",[interaction.user.id,coins,balance,interaction.guildId,"pet-adventure:"+interaction.id,JSON.stringify({petId:pet.pet_id})]);
-    const total=Number(pet.xp)+xp,levels=Math.floor(total/PET_XP_PER_LEVEL)-Math.floor(Number(pet.xp)/PET_XP_PER_LEVEL);
-    await c.query("UPDATE economy_pets SET xp=$2,level=level+$3,hunger=LEAST(100,hunger+15),happiness=LEAST(100,happiness+5) WHERE pet_id=$1",[pet.pet_id,total,levels]);
-    await c.query("INSERT INTO economy_global_cooldowns(user_id,activity_key,last_used_at,expires_at) VALUES($1,'pet_adventure',NOW(),NOW()+INTERVAL '6 hours') ON CONFLICT(user_id,activity_key) DO UPDATE SET last_used_at=NOW(),expires_at=NOW()+INTERVAL '6 hours'",[interaction.user.id]);
+    const total=Number(pet.xp)+xp,levels=Math.floor(total/settings.xp_per_level)-Math.floor(Number(pet.xp)/settings.xp_per_level);
+    await c.query("UPDATE economy_pets SET xp=$2,level=level+$3,hunger=LEAST(100,hunger+$4),happiness=LEAST(100,happiness+$5) WHERE pet_id=$1",[pet.pet_id,total,levels,settings.adventure_hunger_cost,settings.adventure_happiness_gain]);
+    await c.query("INSERT INTO economy_global_cooldowns(user_id,activity_key,last_used_at,expires_at) VALUES($1,'pet_adventure',NOW(),NOW()+($2 * INTERVAL '1 second')) ON CONFLICT(user_id,activity_key) DO UPDATE SET last_used_at=NOW(),expires_at=NOW()+($2 * INTERVAL '1 second')",[interaction.user.id,settings.adventure_cooldown_seconds]);
     await c.query("COMMIT");
     await recordWeeklyMissionProgress({guildId:interaction.guildId,userId:interaction.user.id,type:"pet_adventure",amount:1});
     return interaction.reply({content:"🧭 **Aventura completada** con "+pet.name+": has encontrado **"+coins+" monedas** y tu mascota gana **"+xp+" XP**. Saldo: **"+balance+"**.",ephemeral:true});
