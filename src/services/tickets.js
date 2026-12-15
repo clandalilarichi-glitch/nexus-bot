@@ -18,6 +18,19 @@ function isStaff(member, roleIds = []) {
     roleIds.some(id => member.roles.cache.has(id));
 }
 
+async function logTicketEvent(client, guildId, content) {
+  try {
+    const settings = (await pool.query("SELECT log_channel_id FROM tickets_settings WHERE guild_id=$1", [guildId])).rows[0];
+    if (!settings?.log_channel_id) return;
+    const channel = await client.channels.fetch(settings.log_channel_id).catch(() => null);
+    if (channel?.isTextBased() && !channel.isDMBased()) {
+      await channel.send({ content, allowedMentions: { parse: [] } });
+    }
+  } catch (error) {
+    console.error("[TICKETS] No se pudo publicar el registro:", error);
+  }
+}
+
 function ticketControls(ticketId) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`nexus_ticket_claim:${ticketId}`).setLabel("Reclamar ticket").setStyle(ButtonStyle.Primary),
@@ -122,6 +135,7 @@ async function openTicket(interaction, type) {
   }
   const ticketId = created.rows[0].id;
   await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'opened')",[ticketId,interaction.user.id]);
+  await logTicketEvent(interaction.client, guild.id, "🎫 Ticket #" + ticketId + " abierto · " + TYPE_LABELS[type] + " · <#" + channel.id + ">");
   const embed = new EmbedBuilder().setColor(0x397de8).setTitle(`${TYPE_EMOJIS[type]} ${TYPE_LABELS[type]}`)
     .setDescription(`Hola <@${interaction.user.id}>. El equipo de NEXUS BOT atenderá tu solicitud aquí.\n\nExplica el motivo con el mayor detalle posible. Un miembro del staff podrá reclamar el ticket.`)
     .addFields({name:"Estado",value:"Abierto",inline:true},{name:"Solicitante",value:`<@${interaction.user.id}>`,inline:true});
@@ -140,6 +154,7 @@ async function claimTicket(interaction, ticketId) {
   if(ticket.claimed_by && ticket.claimed_by!==interaction.user.id){await interaction.reply({content:`Este ticket ya lo está atendiendo <@${ticket.claimed_by}>.`,ephemeral:true});return;}
   await pool.query("UPDATE tickets SET claimed_by=$2,last_activity_at=NOW() WHERE id=$1",[ticketId,interaction.user.id]);
   await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'claimed')",[ticketId,interaction.user.id]);
+  await logTicketEvent(interaction.client, interaction.guildId, "🧑‍💼 Ticket #" + ticketId + " asignado a " + interaction.user.tag + " · <#" + ticket.channel_id + ">");
   await interaction.reply({content:`<@${interaction.user.id}> se ha hecho cargo de este ticket.`});
 }
 
@@ -147,6 +162,7 @@ async function beginClose(client, ticket, actorId, channel, automatic=false) {
   const changed=await pool.query("UPDATE tickets SET status='awaiting_rating',closed_at=NOW() WHERE id=$1 AND status='open' RETURNING id",[ticket.id]);
   if(!changed.rowCount) return false;
   await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'closed',$3::jsonb)",[ticket.id,actorId,JSON.stringify({automatic})]);
+  await logTicketEvent(client, ticket.guild_id, "🔒 Ticket #" + ticket.id + " cerrado" + (automatic ? " automáticamente" : "") + " · <#" + ticket.channel_id + ">");
   const staffText=ticket.claimed_by?`La persona que atendió tu ticket fue <@${ticket.claimed_by}>.`:"No se registró una persona asignada a este ticket.";
   const content=`Tu ticket se ha cerrado. ${staffText}\n\nValora la atención recibida:`;
   const dm=await client.users.send(ticket.user_id,{content,components:[ratingControls(ticket.id)]}).catch(()=>null);
