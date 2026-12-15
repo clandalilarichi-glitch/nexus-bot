@@ -36,6 +36,18 @@ export async function syncEconomyConfigurations() {
           !Number.isSafeInteger(robbery.cooldown_minutes) || robbery.cooldown_minutes < 1 || robbery.cooldown_minutes > 10080 ||
           !Number.isSafeInteger(robbery.max_amount) || robbery.max_amount < 1 || robbery.max_amount > 1000000000 ||
           !Number.isSafeInteger(robbery.fine_percent) || robbery.fine_percent < 1 || robbery.fine_percent > 100) { skipped++; continue; }
+      const activityRewards = entry.activity_rewards || {
+        chat: { enabled: true, reward: 5, cooldown_seconds: 60, daily_limit: 300 },
+        voice: { enabled: true, reward: 10, interval_minutes: 10, daily_limit: 300 }
+      };
+      const chatReward = activityRewards.chat || {};
+      const voiceReward = activityRewards.voice || {};
+      if (typeof chatReward.enabled !== "boolean" || !Number.isSafeInteger(chatReward.reward) || chatReward.reward < 1 || chatReward.reward > 10000 ||
+          !Number.isSafeInteger(chatReward.cooldown_seconds) || chatReward.cooldown_seconds < 15 || chatReward.cooldown_seconds > 3600 ||
+          !Number.isSafeInteger(chatReward.daily_limit) || chatReward.daily_limit < 1 || chatReward.daily_limit > 1000000 ||
+          typeof voiceReward.enabled !== "boolean" || !Number.isSafeInteger(voiceReward.reward) || voiceReward.reward < 1 || voiceReward.reward > 10000 ||
+          !Number.isSafeInteger(voiceReward.interval_minutes) || voiceReward.interval_minutes < 5 || voiceReward.interval_minutes > 120 ||
+          !Number.isSafeInteger(voiceReward.daily_limit) || voiceReward.daily_limit < 1 || voiceReward.daily_limit > 1000000) { skipped++; continue; }
       const activities = entry.activities || {};
       for (const command of ["work", "crime", "slut"]) {
         const messages = activities[command] || {};
@@ -53,7 +65,7 @@ export async function syncEconomyConfigurations() {
         await client.query("BEGIN");
         await client.query(
           "INSERT INTO economy_settings (guild_id, settings, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (guild_id) DO UPDATE SET settings=economy_settings.settings || EXCLUDED.settings, updated_at=NOW()",
-          [entry.guildId, JSON.stringify({ robbery, activities })]
+          [entry.guildId, JSON.stringify({ robbery, activities, activity_rewards: activityRewards })]
         );
         for (const item of entry.items) {
           if (!item || !/^[a-z0-9_-]{2,60}$/.test(item.item_key || "") ||
