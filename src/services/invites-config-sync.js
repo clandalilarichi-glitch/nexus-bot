@@ -1,6 +1,6 @@
 import { env } from "../config/env.js";
 import { applyInvitesControlConfig, getInvitesSettings, getVanityCurrentLevel } from "../database/invites.js";
-import { removeObsoleteVanityCommunityRoles, syncVanityCommunityRoles } from "./invites.js";
+import { removeObsoleteVanityCommunityRoles, syncVanityCommunityRoles, syncInviteRewardRoles } from "./invites.js";
 
 let syncInProgress = false;
 
@@ -46,6 +46,9 @@ export async function syncInvitesConfigurations(client = null, syncChangedVanity
             const guild = client.guilds.cache.get(entry.guildId);
             const settings = await getInvitesSettings(entry.guildId);
             if (guild) {
+              await syncInviteRewardRoles(guild).catch(error =>
+                console.error("[INVITACIONES] No se pudieron revisar las recompensas PREMIUM:", error)
+              );
               if (cleanupObsoleteVanityRoles) {
                 // Al arrancar solo se retiran recompensas antiguas; nunca se asignan roles.
                 await removeObsoleteVanityCommunityRoles(guild, settings, previousSettings);
@@ -55,7 +58,15 @@ export async function syncInvitesConfigurations(client = null, syncChangedVanity
               }
             }
           }
-        } else skipped++;
+        } else {
+          skipped++;
+          if (client) {
+            const guild = client.guilds.cache.get(entry.guildId);
+            if (guild) await syncInviteRewardRoles(guild).catch(error =>
+              console.error("[INVITACIONES] No se pudieron revisar las recompensas PREMIUM:", error)
+            );
+          }
+        }
       } catch (error) {
         skipped++;
         console.error("[INVITACIONES] Configuración inválida para " + entry.guildId + ":", error);
