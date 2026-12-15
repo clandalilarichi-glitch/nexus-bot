@@ -18,6 +18,7 @@ import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } fro
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
+import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
 import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCleanup, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import {
@@ -40,6 +41,7 @@ let levelsSyncTimer = null;
 let ticketsSyncTimer = null;
 let ticketsSweepTimer = null;
 let ticketsCleanupTimer = null;
+let invitesSyncTimer = null;
 let isShuttingDown = false;
 
 async function syncGlobalStats() {
@@ -118,6 +120,7 @@ client.once("ready", async (readyClient) => {
   await syncCommunityConfigurations(readyClient);
   await syncLevelsConfigurations();
   await syncTicketsConfigurations(readyClient);
+  await syncInvitesConfigurations();
   await processInactiveTickets(readyClient);
   await processRatedTicketCleanup(readyClient);
   await syncCommunityChannels(readyClient);
@@ -141,10 +144,15 @@ client.once("ready", async (readyClient) => {
 
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
+  if (invitesSyncTimer) clearInterval(invitesSyncTimer);
   ticketsSweepTimer = setInterval(() => { void processInactiveTickets(client).catch(error => console.error("[TICKETS] Error revisando inactividad:", error)); }, 60 * 1000);
   ticketsSweepTimer.unref?.();
   ticketsCleanupTimer = setInterval(() => { void processRatedTicketCleanup(client).catch(error => console.error("[TICKETS] Error limpiando canales valorados:", error)); }, 5 * 60 * 1000);
   ticketsCleanupTimer.unref?.();
+
+  if (invitesSyncTimer) clearInterval(invitesSyncTimer);
+  invitesSyncTimer = setInterval(() => { void syncInvitesConfigurations(); }, 60 * 1000);
+  invitesSyncTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
   levelsSyncTimer = setInterval(() => {
