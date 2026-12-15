@@ -157,7 +157,13 @@ async function openTicket(interaction, type) {
     throw error;
   }
   const ticketId = created.rows[0].id;
-  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'opened')",[ticketId,interaction.user.id]);
+  try {
+    await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'opened')",[ticketId,interaction.user.id]);
+  } catch (error) {
+    await pool.query("DELETE FROM tickets WHERE id=$1",[ticketId]).catch(() => {});
+    await channel.delete("No se pudo registrar el evento de apertura").catch(() => {});
+    throw error;
+  }
   await logTicketEvent(interaction.client, guild.id, "🎫 Ticket #" + ticketId + " abierto · " + TYPE_LABELS[type] + " · <#" + channel.id + ">");
   const embed = new EmbedBuilder().setColor(0x397de8).setTitle(`${TYPE_EMOJIS[type]} ${TYPE_LABELS[type]}`)
     .setDescription(`Hola <@${interaction.user.id}>. El equipo de NEXUS BOT atenderá tu solicitud aquí.\n\nExplica el motivo con el mayor detalle posible. Un miembro del staff podrá reclamar el ticket.`)
@@ -193,7 +199,10 @@ async function claimTicket(interaction, ticketId) {
 async function beginClose(client, ticket, actorId, channel, automatic=false) {
   const changed=await pool.query("UPDATE tickets SET status='awaiting_rating',closed_at=NOW() WHERE id=$1 AND status='open' RETURNING id",[ticket.id]);
   if(!changed.rowCount) return false;
+  let closeEventSaved = false;
   try {
+    await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'closed',$3::jsonb)",[ticket.id,actorId,JSON.stringify({automatic})]);
+    closeEventSaved = true;
     if (!channel?.isTextBased() || channel.isDMBased()) {
       throw new Error("El canal del ticket no está disponible.");
     }
@@ -219,10 +228,13 @@ async function beginClose(client, ticket, actorId, channel, automatic=false) {
     await pool.query("UPDATE tickets SET status='open',closed_at=NULL WHERE id=$1 AND status='awaiting_rating'",[ticket.id]).catch(rollbackError => {
       console.error("[TICKETS] No se pudo revertir el cierre:", rollbackError);
     });
+    if (closeEventSaved) {
+      await pool.query("DELETE FROM ticket_events WHERE ticket_id=$1 AND event_type='closed' AND actor_id IS NOT DISTINCT FROM $2 AND details=$3::jsonb",
+        [ticket.id,actorId,JSON.stringify({automatic})]).catch(rollbackError => console.error("[TICKETS] No se pudo revertir el evento de cierre:",rollbackError));
+    }
     console.error("[TICKETS] No se pudo completar el cierre; el ticket vuelve a estar abierto:", error);
     throw error;
   }
-  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'closed',$3::jsonb)",[ticket.id,actorId,JSON.stringify({automatic})]);
   await logTicketEvent(client, ticket.guild_id, "🔒 Ticket #" + ticket.id + " cerrado" + (automatic ? " automáticamente" : "") + " · <#" + ticket.channel_id + ">");
   return true;
 }
@@ -265,9 +277,22 @@ async function submitTicketRating(interaction,ticketId,rating) {
   if(!ticket||interaction.user.id!==ticket.user_id){await interaction.reply({content:"Esta valoración ya no está disponible.",ephemeral:true});return;}
   if(interaction.channelId!==ticket.channel_id){await interaction.reply({content:"La valoración solo se puede enviar desde el canal original del ticket.",ephemeral:true});return;}
   const comment=interaction.fields.getTextInputValue("comment")?.trim()||null;
-  const saved=await pool.query("UPDATE tickets SET rating=$2,rating_comment=$3,rated_at=NOW(),status='closed' WHERE id=$1 AND status='awaiting_rating' RETURNING id",[ticketId,rating,comment]);
+  const db = await pool.connect();
+  let saved;
+  try {
+    await db.query("BEGIN");
+    saved = await db.query("UPDATE tickets SET rating=$2,rating_comment=$3,rated_at=NOW(),status='closed' WHERE id=$1 AND status='awaiting_rating' RETURNING id",[ticketId,rating,comment]);
+    if (saved.rowCount) {
+      await db.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'rated',$3::jsonb)",[ticketId,interaction.user.id,JSON.stringify({rating,comment})]);
+    }
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    db.release();
+  }
   if(!saved.rowCount){await interaction.reply({content:"Esta valoración ya fue registrada.",ephemeral:true});return;}
-  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'rated',$3::jsonb)",[ticketId,interaction.user.id,JSON.stringify({rating,comment})]);
   await interaction.reply({content:`¡Gracias por valorar la atención con ${rating}/5 estrellas!`,ephemeral:true});
   const guild=await interaction.client.guilds.fetch(ticket.guild_id).catch(()=>null);
   const channel=guild?await guild.channels.fetch(ticket.channel_id).catch(()=>null):null;
