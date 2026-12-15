@@ -8,7 +8,8 @@ import { initializeDatabase } from "./database/schema.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
 import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissionProgress } from "./services/economy.js";
 import { economyExtraCommandDefinitions, handleEconomyExtraInteraction } from "./services/economy-extras.js";
-import { economyCasinoCommandDefinitions, handleEconomyCasinoInteraction } from "./services/economy-casino.js";\nimport { processVoiceActivityRewards, rewardChatActivity, seedVoiceActivity } from "./services/economy-activity.js";
+import { economyCasinoCommandDefinitions, handleEconomyCasinoInteraction } from "./services/economy-casino.js";
+import { processVoiceActivityRewards, rewardChatActivity, seedVoiceActivity } from "./services/economy-activity.js";
 import {
   markGuildAsLeft,
   registerGuild,
@@ -48,7 +49,8 @@ let ticketsSyncTimer = null;
 let ticketsSweepTimer = null;
 let ticketsCleanupTimer = null;
 let invitesSyncTimer = null;
-let economySyncTimer = null;\nlet voiceActivityTimer = null;
+let economySyncTimer = null;
+let voiceActivityTimer = null;
 let vanityRefreshTimer = null;
 let isShuttingDown = false;
 
@@ -214,7 +216,13 @@ client.on("messageCreate", (message) => {
   }
 });
 
-client.on("voiceStateUpdate", (oldState, newState) => {\n  if (newState.channelId && (oldState.channelId !== newState.channelId || !oldState.channelId)) {\n    void seedVoiceActivity(newState);\n  }\n});\n\nclient.on("guildMemberAdd", (member) => {
+client.on("voiceStateUpdate", (oldState, newState) => {
+  if (newState.channelId && (oldState.channelId !== newState.channelId || !oldState.channelId)) {
+    void seedVoiceActivity(newState);
+  }
+});
+
+client.on("guildMemberAdd", (member) => {
   void handleInviteMemberAdd(member);
   void handleCommunityMemberAdd(member);
   void (async () => {
