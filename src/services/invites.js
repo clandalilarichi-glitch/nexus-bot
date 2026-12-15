@@ -86,10 +86,32 @@ export async function initializeInviteTracking(client) {
   }
 }
 
+export async function removeObsoleteVanityCommunityRoles(guild, settings, previousSettings = null) {
+  const previousConfigured = Array.isArray(previousSettings?.vanity_levels) ? previousSettings.vanity_levels : [];
+  const currentConfigured = settings?.vanity_enabled && Array.isArray(settings?.vanity_levels) ? settings.vanity_levels : [];
+  const currentRoleIds = new Set(currentConfigured.map(item => item.roleId).filter(id => /^\d{17,20}$/.test(id || "")));
+  const obsoleteRoleIds = [...new Set(previousConfigured
+    .map(item => item.roleId)
+    .filter(id => /^\d{17,20}$/.test(id || "") && !currentRoleIds.has(id)))];
+  if (!obsoleteRoleIds.length) return;
+  const roles = obsoleteRoleIds.map(id => guild.roles.cache.get(id)).filter(Boolean);
+  if (!roles.length) return;
+  const members = await guild.members.fetch();
+  for (const member of members.values()) {
+    if (member.user.bot) continue;
+    const remove = roles.filter(role => member.roles.cache.has(role.id)).map(role => role.id);
+    if (remove.length) {
+      await member.roles.remove(remove, "Retirada de recompensas Vanity obsoletas").catch(error =>
+        console.warn("[VANITY] No se pudieron retirar roles obsoletos a " + member.id + ":", error.message)
+      );
+    }
+  }
+}
+
 export async function syncVanityCommunityRoles(guild, settings, level, previousSettings = null) {
   const configured = Array.isArray(settings?.vanity_levels) ? settings.vanity_levels : [];
   const previousConfigured = Array.isArray(previousSettings?.vanity_levels) ? previousSettings.vanity_levels : [];
-  const roleIds = [...new Set([...configured, ...previousConfigured].map(item => item.roleId).filter(id => /^\\d{17,20}$/.test(id || "")))];
+  const roleIds = [...new Set([...configured, ...previousConfigured].map(item => item.roleId).filter(id => /^\d{17,20}$/.test(id || "")))];
   const active = settings?.vanity_enabled ? configured.find(item => Number(item.level) === Number(level)) : null;
   const activeRoleId = active?.roleId && roleIds.includes(active.roleId) ? active.roleId : null;
   if (!roleIds.length) return;
