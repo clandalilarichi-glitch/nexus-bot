@@ -110,23 +110,25 @@ async function runActivity(interaction, commandName, activity) {
       : new Date(energyUpdatedAt + energyIntervals * 300000);
     const energyCost = Number(location.rows[0].energy_cost || 0);
     const requiredLocationTool = location.rows[0].metadata?.required_tool_key;
+    let toolInstance = null;
     if (requiredLocationTool) {
       const ownedTool = await client.query(
-        `SELECT 1
-         WHERE EXISTS (
-           SELECT 1 FROM economy_global_inventory
-           WHERE user_id=$1 AND item_key=$2 AND quantity>0
-         ) OR EXISTS (
-           SELECT 1 FROM economy_item_instances
-           WHERE user_id=$1 AND item_key=$2 AND (durability IS NULL OR durability>0)
-         )`,
+        `SELECT instance_id,durability,max_durability
+         FROM economy_item_instances
+         WHERE user_id=$1 AND item_key=$2 AND (durability IS NULL OR durability>0)
+         ORDER BY durability DESC NULLS FIRST,acquired_at
+         LIMIT 1 FOR UPDATE`,
         [userId, requiredLocationTool]
       );
       if (!ownedTool.rowCount) {
         await client.query("ROLLBACK");
-        await interaction.reply({ content: "Para acceder a esta zona necesitas la herramienta **" + requiredLocationTool + "**.", ephemeral: true });
+        await interaction.reply({
+          content: "Esta zona requiere una herramienta fabricada: **" + requiredLocationTool + "**. Consulta `/recipes` y fabrícala con `/craft`.",
+          ephemeral: true
+        });
         return;
       }
+      toolInstance = ownedTool.rows[0];
     }
     const prerequisite = location.rows[0].metadata?.requires_location_key;
     if (prerequisite) {
@@ -183,6 +185,12 @@ async function runActivity(interaction, commandName, activity) {
       });
       return;
     }
+    if (toolInstance?.instance_id && toolInstance.durability !== null) {
+      await client.query(
+        "UPDATE economy_item_instances SET durability=GREATEST(0,durability-1) WHERE instance_id=$1",
+        [toolInstance.instance_id]
+      );
+    }
     const quantity = Number(selected.min_quantity) + Math.floor(Math.random() * (Number(selected.max_quantity) - Number(selected.min_quantity) + 1));
     await client.query(
       "INSERT INTO economy_global_inventory (user_id,item_key,quantity) VALUES ($1,$2,$3) ON CONFLICT (user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",
@@ -206,7 +214,10 @@ async function runActivity(interaction, commandName, activity) {
     result = {
       location: location.rows[0].name, item: selected.name, rarity: selected.rarity, quantity,
       xpGain, level: newLevel, levelUp: newLevel > Number(profile.rows[0].level),
-      energy: energyAfter, maxEnergy, energyCost
+      energy: energyAfter, maxEnergy, energyCost,
+      toolDurability: toolInstance?.durability === null || toolInstance?.durability === undefined
+        ? null : Math.max(0,Number(toolInstance.durability)-1),
+      toolMaxDurability: toolInstance?.max_durability ?? null
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
@@ -226,7 +237,8 @@ async function runActivity(interaction, commandName, activity) {
       { name: "Rareza", value: result.rarity, inline: true },
       { name: "Experiencia", value: "+" + result.xpGain + " XP", inline: true },
       { name: "Nivel", value: String(result.level) + (result.levelUp ? " · ¡Subiste de nivel!" : ""), inline: true },
-      { name: "Energía", value: result.energy + "/" + result.maxEnergy + " (−" + result.energyCost + ")", inline: true }
+      { name: "Energía", value: result.energy + "/" + result.maxEnergy + " (−" + result.energyCost + ")", inline: true },
+      ...(result.toolDurability === null ? [] : [{ name: "Durabilidad herramienta", value: result.toolDurability + "/" + result.toolMaxDurability, inline: true }])
     )
     .setFooter({ text: "Tu inventario y progreso son globales entre servidores." });
   await interaction.reply({ embeds: [embed] });
