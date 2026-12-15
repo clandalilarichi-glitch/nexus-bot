@@ -29,6 +29,56 @@ export async function syncEconomyConfigurations() {
     if (!response.ok) throw new Error(`NEXUS CONTROL respondió HTTP ${response.status}.`);
     const payload = await response.json();
     if (!Array.isArray(payload?.configs)) throw new Error("Lista de configuraciones de Economía no válida.");
+    if (payload.rpg_zones !== undefined) {
+      if (!Array.isArray(payload.rpg_zones) || payload.rpg_zones.length > 200) throw new Error("Catálogo global de zonas RPG no válido.");
+      const zoneKeys = new Set();
+      for (const zone of payload.rpg_zones) {
+        if (!zone || !/^[a-z0-9_]{2,80}$/.test(zone.location_key || "") || zoneKeys.has(zone.location_key) ||
+            typeof zone.name !== "string" || !zone.name.trim() || zone.name.length > 120 ||
+            typeof zone.description !== "string" || zone.description.length > 500 ||
+            !["fishing","mining","exploration","woodcutting"].includes(zone.activity_type) ||
+            !Number.isSafeInteger(zone.required_level) || zone.required_level < 1 || zone.required_level > 10000 ||
+            !Number.isSafeInteger(zone.energy_cost) || zone.energy_cost < 0 || zone.energy_cost > 1000 ||
+            !Number.isSafeInteger(zone.cooldown_seconds) || zone.cooldown_seconds < 0 || zone.cooldown_seconds > 86400 ||
+            typeof zone.active !== "boolean" ||
+            typeof zone.prerequisite_location_key !== "string" || zone.prerequisite_location_key.length > 80 ||
+            typeof zone.required_tool_key !== "string" || zone.required_tool_key.length > 80) {
+          throw new Error("Definición de zona RPG inválida.");
+        }
+        zoneKeys.add(zone.location_key);
+      }
+      for (const zone of payload.rpg_zones) {
+        if (zone.prerequisite_location_key && !zoneKeys.has(zone.prerequisite_location_key)) throw new Error("Una zona RPG requiere una zona inexistente.");
+      }
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        for (const zone of payload.rpg_zones) {
+          const metadata = {
+            ...(zone.prerequisite_location_key ? { requires_location_key: zone.prerequisite_location_key } : {}),
+            ...(zone.required_tool_key ? { required_tool_key: zone.required_tool_key } : {})
+          };
+          await client.query(
+            `INSERT INTO economy_locations
+             (location_key,name,description,activity_type,required_level,energy_cost,cooldown_seconds,active,metadata)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
+             ON CONFLICT (location_key) DO UPDATE SET
+               name=EXCLUDED.name, description=EXCLUDED.description, activity_type=EXCLUDED.activity_type,
+               required_level=EXCLUDED.required_level, energy_cost=EXCLUDED.energy_cost,
+               cooldown_seconds=EXCLUDED.cooldown_seconds, active=EXCLUDED.active,
+               metadata=(economy_locations.metadata - 'requires_location_key' - 'required_tool_key') || EXCLUDED.metadata`,
+            [zone.location_key,zone.name.trim(),zone.description,zone.activity_type,zone.required_level,zone.energy_cost,zone.cooldown_seconds,zone.active,JSON.stringify(metadata)]
+          );
+        }
+        if (payload.rpg_zones.length) {
+          await client.query("UPDATE economy_locations SET active=FALSE WHERE NOT (location_key = ANY($1::varchar[]))", [payload.rpg_zones.map(zone=>zone.location_key)]);
+        }
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally { client.release(); }
+    }
     let applied = 0, skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !Array.isArray(entry?.items)) { skipped++; continue; }
