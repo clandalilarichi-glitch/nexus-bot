@@ -178,6 +178,43 @@ export async function syncEconomyConfigurations() {
         throw error;
       } finally { client.release(); }
     }
+    if (payload.rpg_pets !== undefined && payload.rpg_pets !== null) {
+      if (!Array.isArray(payload.rpg_pets) || payload.rpg_pets.length < 1 || payload.rpg_pets.length > 200) throw new Error("Catálogo global de mascotas RPG no válido.");
+      const speciesKeys = new Set();
+      let activeWeight = 0;
+      for (const pet of payload.rpg_pets) {
+        if (!pet || !/^[a-z0-9_]{2,80}$/.test(pet.species_key || "") || speciesKeys.has(pet.species_key) ||
+            typeof pet.name !== "string" || !pet.name.trim() || pet.name.length > 120 ||
+            !["common","uncommon","rare","epic","legendary","mythic"].includes(pet.rarity) ||
+            !Number.isSafeInteger(pet.weight) || pet.weight < 0 || pet.weight > 1000000 ||
+            !Number.isSafeInteger(pet.hatch_seconds) || pet.hatch_seconds < 0 || pet.hatch_seconds > 2592000 ||
+            typeof pet.emoji !== "string" || !pet.emoji.trim() || pet.emoji.length > 12 || typeof pet.active !== "boolean") {
+          throw new Error("Definición de especie de mascota RPG inválida.");
+        }
+        speciesKeys.add(pet.species_key);
+        if (pet.active) activeWeight += pet.weight;
+      }
+      if (activeWeight < 1) throw new Error("Debe existir una especie activa con peso mayor que cero.");
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        for (const pet of payload.rpg_pets) {
+          await client.query(
+            `INSERT INTO economy_pet_species(species_key,name,rarity,hatch_seconds,metadata,active)
+             VALUES($1,$2,$3,$4,$5::jsonb,$6)
+             ON CONFLICT(species_key) DO UPDATE SET
+               name=EXCLUDED.name,rarity=EXCLUDED.rarity,hatch_seconds=EXCLUDED.hatch_seconds,
+               metadata=EXCLUDED.metadata,active=EXCLUDED.active`,
+            [pet.species_key,pet.name.trim(),pet.rarity,pet.hatch_seconds,JSON.stringify({weight:pet.weight,emoji:pet.emoji}),pet.active]
+          );
+        }
+        await client.query("UPDATE economy_pet_species SET active=FALSE WHERE NOT (species_key = ANY($1::varchar[]))", [payload.rpg_pets.map(pet=>pet.species_key)]);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally { client.release(); }
+    }
     let applied = 0, skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !Array.isArray(entry?.items)) { skipped++; continue; }
