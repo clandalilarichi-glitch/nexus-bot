@@ -8,6 +8,7 @@ import { initializeDatabase } from "./database/schema.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
 import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissionProgress } from "./services/economy.js";
 import { economyExtraCommandDefinitions, handleEconomyExtraInteraction } from "./services/economy-extras.js";
+import { economyCasinoCommandDefinitions, handleEconomyCasinoInteraction } from "./services/economy-casino.js";
 import {
   markGuildAsLeft,
   registerGuild,
@@ -98,7 +99,7 @@ async function syncGlobalStats() {
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -197,6 +198,7 @@ client.on("interactionCreate", (interaction) => {
   void handleInvitesInteraction(interaction);
   void handleEconomyInteraction(interaction);
   void handleEconomyExtraInteraction(interaction);
+  void handleEconomyCasinoInteraction(interaction);
   void handleModerationInteraction(interaction).catch((error) => {
     console.error("[MODERACIÓN] Error procesando comando:", error);
   });
