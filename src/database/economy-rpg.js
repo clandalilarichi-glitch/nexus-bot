@@ -618,3 +618,51 @@ export async function moveGlobalEconomyCoinsToBank({ userId, amount, direction, 
     client.release();
   }
 }
+
+
+export async function claimGlobalDailyReward({ userId, reward = 100, cooldownHours = 24, idempotencyKey, sourceGuildId = null }) {
+  validateDiscordUserId(userId);
+  if (!Number.isSafeInteger(reward) || reward <= 0) throw new TypeError("La recompensa diaria no es válida.");
+  if (!Number.isSafeInteger(cooldownHours) || cooldownHours < 1 || cooldownHours > 168) throw new TypeError("El cooldown diario no es válido.");
+  if (typeof idempotencyKey !== "string" || !idempotencyKey) throw new TypeError("Falta la clave de idempotencia.");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    await client.query("INSERT INTO economy_global_wallets (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    const wallet = await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE", [userId]);
+    const cooldown = await client.query(
+      "SELECT expires_at FROM economy_global_cooldowns WHERE user_id=$1 AND activity_key='daily' FOR UPDATE",
+      [userId]
+    );
+    const now = new Date();
+    if (cooldown.rowCount && new Date(cooldown.rows[0].expires_at) > now) {
+      await client.query("ROLLBACK");
+      return { success: false, nextClaimAt: new Date(cooldown.rows[0].expires_at) };
+    }
+    const balance = Number(wallet.rows[0].balance) + reward;
+    if (!Number.isSafeInteger(balance)) throw new Error("El saldo supera el límite admitido.");
+    await client.query(
+      "INSERT INTO economy_global_transactions (user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES ($1,$2,$3,'daily_reward',$4,$5,$6::jsonb)",
+      [userId,reward,balance,sourceGuildId,idempotencyKey,JSON.stringify({source:"daily_command"})]
+    );
+    await client.query(
+      "UPDATE economy_global_wallets SET balance=$2,lifetime_earned=lifetime_earned+$3,updated_at=NOW() WHERE user_id=$1",
+      [userId,balance,reward]
+    );
+    await client.query(
+      `INSERT INTO economy_global_cooldowns (user_id,activity_key,last_used_at,expires_at)
+       VALUES ($1,'daily',NOW(),NOW()+($2::integer * INTERVAL '1 hour'))
+       ON CONFLICT (user_id,activity_key) DO UPDATE
+       SET last_used_at=NOW(),expires_at=EXCLUDED.expires_at`,
+      [userId,cooldownHours]
+    );
+    await client.query("COMMIT");
+    return { success: true, balance };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
