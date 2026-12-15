@@ -170,7 +170,7 @@ async function openTicket(interaction, type) {
   }
   const openNoticeChannel = settings.open_channel_id ? await guild.channels.fetch(settings.open_channel_id).catch(() => null) : null;
   if (openNoticeChannel?.isTextBased() && !openNoticeChannel.isDMBased()) {
-    await openNoticeChannel.send({content: `🎫 **Nuevo ticket #${ticketId}** · ${TYPE_LABELS[type]} · <@ ${interaction.user.id}> · <#${channel.id}>`.replace("<@ ", "<@"), allowedMentions: { users: [interaction.user.id] }}).catch(error => console.error("[TICKETS] No se pudo publicar el aviso de apertura:", error));
+    await openNoticeChannel.send({content: `🎫 **Nuevo ticket #${ticketId}** · ${TYPE_LABELS[type]} · <@${interaction.user.id}> · <#${channel.id}>`, allowedMentions: { users: [interaction.user.id] }}).catch(error => console.error("[TICKETS] No se pudo publicar el aviso de apertura:", error));
   }
   await logTicketEvent(interaction.client, guild.id, "🎫 Ticket #" + ticketId + " abierto · " + TYPE_LABELS[type] + " · <#" + channel.id + ">");
   const embed = new EmbedBuilder().setColor(0x397de8).setTitle(`${TYPE_EMOJIS[type]} ${TYPE_LABELS[type]}`)
