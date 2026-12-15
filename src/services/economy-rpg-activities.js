@@ -39,7 +39,8 @@ export const economyRpgActivityCommandDefinitions = [
   new SlashCommandBuilder().setName("explore").setDescription("Explora lugares y encuentra materiales y tesoros.")
     .addStringOption(o => o.setName("zona").setDescription("Lugar que quieres explorar.").setRequired(false).addChoices(...CHOICES.explore)).toJSON(),
   new SlashCommandBuilder().setName("chop").setDescription("Tala árboles y consigue madera para tu inventario global.")
-    .addStringOption(o => o.setName("zona").setDescription("Bosque donde quieres talar.").setRequired(false).addChoices(...CHOICES.chop)).toJSON()
+    .addStringOption(o => o.setName("zona").setDescription("Bosque donde quieres talar.").setRequired(false).addChoices(...CHOICES.chop)).toJSON(),
+  new SlashCommandBuilder().setName("zones").setDescription("Consulta las zonas RPG desbloqueadas y los requisitos de las demás.").toJSON()
 ];
 
 function chooseWeighted(rows) {
@@ -86,7 +87,7 @@ async function runActivity(interaction, commandName, activity) {
       return;
     }
     const location = await client.query(
-      "SELECT location_key,name,cooldown_seconds,required_level FROM economy_locations WHERE location_key=$1 AND activity_type=$2 AND active=TRUE",
+      "SELECT location_key,name,cooldown_seconds,required_level,metadata FROM economy_locations WHERE location_key=$1 AND activity_type=$2 AND active=TRUE",
       [locationKey,activity.type]
     );
     if (!location.rowCount) {
@@ -100,10 +101,28 @@ async function runActivity(interaction, commandName, activity) {
       await interaction.reply({ content: "Necesitas alcanzar el nivel " + location.rows[0].required_level + " para acceder a esta zona.", ephemeral: true });
       return;
     }
-    await client.query(
-      "INSERT INTO economy_user_locations (user_id,location_key) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+    const prerequisite = location.rows[0].metadata?.requires_location_key;
+    if (prerequisite) {
+      const prerequisiteUnlock = await client.query(
+        "SELECT 1 FROM economy_user_locations WHERE user_id=$1 AND location_key=$2",
+        [userId,prerequisite]
+      );
+      if (!prerequisiteUnlock.rowCount) {
+        await client.query("ROLLBACK");
+        await interaction.reply({ content: "Esta zona está bloqueada. Primero debes desbloquear la zona requerida: **" + prerequisite + "**.", ephemeral: true });
+        return;
+      }
+    }
+    const unlocked = await client.query(
+      "SELECT 1 FROM economy_user_locations WHERE user_id=$1 AND location_key=$2",
       [userId,locationKey]
     );
+    if (!unlocked.rowCount) {
+      await client.query(
+        "INSERT INTO economy_user_locations (user_id,location_key) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+        [userId,locationKey]
+      );
+    }
     const loot = await client.query(
       "SELECT l.item_key,l.min_quantity,l.max_quantity,l.drop_weight,i.name,i.rarity FROM economy_loot_tables l JOIN economy_items i USING(item_key) WHERE l.location_key=$1 AND i.active=TRUE",
       [locationKey]
@@ -153,8 +172,55 @@ async function runActivity(interaction, commandName, activity) {
   await interaction.reply({ embeds: [embed] });
 }
 
+async function showRpgZones(interaction) {
+  const userId = interaction.user.id;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    const profile = await client.query("SELECT level FROM economy_profiles WHERE user_id=$1 FOR UPDATE", [userId]);
+    const zones = await client.query(
+      `SELECT l.location_key,l.name,l.description,l.activity_type,l.required_level,
+              l.metadata,(u.location_key IS NOT NULL) AS unlocked
+       FROM economy_locations l
+       LEFT JOIN economy_user_locations u ON u.location_key=l.location_key AND u.user_id=$1
+       WHERE l.active=TRUE ORDER BY l.required_level,l.name`,
+      [userId]
+    );
+    await client.query("COMMIT");
+    const level = Number(profile.rows[0].level);
+    const lines = zones.rows.map(zone => {
+      const prerequisite = zone.metadata?.requires_location_key;
+      const levelReady = level >= Number(zone.required_level);
+      const prerequisiteReady = !prerequisite || zones.rows.some(item => item.location_key === prerequisite && item.unlocked);
+      const status = zone.unlocked ? "🟢 Desbloqueada"
+        : !levelReady ? "🔒 Requiere nivel " + zone.required_level
+        : !prerequisiteReady ? "🔒 Requiere otra zona"
+        : "🟡 Disponible: se desbloquea al entrar por primera vez";
+      return "**" + zone.name + "** · " + zone.activity_type + "\\n" + status;
+    });
+    const embed = new EmbedBuilder().setColor(0x3498db).setTitle("🗺️ Tus zonas RPG")
+      .setDescription("Nivel actual: **" + level + "**\\n\\n" + (lines.join("\\n\\n") || "Todavía no hay zonas disponibles."))
+      .setFooter({ text: "Las zonas y desbloqueos se comparten entre todos tus servidores." });
+    await interaction.reply({ embeds: [embed], ephemeral: true });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function handleEconomyRpgActivityInteraction(interaction) {
   if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
+  if (interaction.commandName === "zones") {
+    try { await showRpgZones(interaction); }
+    catch (error) {
+      console.error("[ECONOMÍA RPG] Error mostrando zonas:", error);
+      await interaction.reply({ content: "No se pudieron consultar las zonas RPG.", ephemeral: true }).catch(() => {});
+    }
+    return;
+  }
   const activity = ACTIVITIES[interaction.commandName];
   if (!activity) return;
   try {
