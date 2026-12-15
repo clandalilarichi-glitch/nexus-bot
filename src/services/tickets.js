@@ -82,13 +82,17 @@ export async function publishTicketPanel(client, guildId) {
     settings.reports_enabled && ["reports", "Reportes"],
     settings.questions_enabled && ["questions", "Dudas"]
   ].filter(Boolean);
+  if (!enabledTypes.length) {
+    console.warn("[TICKETS] No hay tipos activos para publicar el panel en " + guildId);
+    return;
+  }
   const embed = new EmbedBuilder()
     .setColor(0x397de8)
     .setTitle(settings.panel_title || "Centro de tickets")
     .setDescription(settings.panel_description || "Selecciona el tipo de solicitud que necesitas abrir.")
     .addFields(enabledTypes.map(([key,label]) => ({ name: `${TYPE_EMOJIS[key]} ${label}`, value: key === "support" ? "Solicita ayuda del equipo." : key === "reports" ? "Comunica una incidencia o reporte." : "Resuelve tus dudas con el staff.", inline: true })));
   if (settings.image_url) embed.setImage(settings.image_url);
-  const row = new ActionRowBuilder().addComponents(enabledTypes.map(([key,label]) =>
+  const row = new ActionRowBuilder().addComponents(...enabledTypes.map(([key,label]) =>
     new ButtonBuilder().setCustomId("nexus_ticket_open:" + key).setLabel(label).setStyle(ButtonStyle.Primary)
   ));
   let message = oldMessageId ? await channel.messages.fetch(oldMessageId).catch(() => null) : null;
@@ -326,7 +330,7 @@ async function submitTicketRating(interaction,ticketId,rating) {
   await interaction.editReply({content:`¡Gracias por valorar la atención con ${rating}/5 estrellas!`});
   const guild=await interaction.client.guilds.fetch(ticket.guild_id).catch(()=>null);
   const channel=guild?await guild.channels.fetch(ticket.channel_id).catch(()=>null):null;
-  if(channel) await channel.delete("Ticket valorado; historial conservado en PostgreSQL").catch(()=>{});
+  if(channel) await channel.delete("Ticket valorado; historial conservado en PostgreSQL").catch(error=>console.error("[TICKETS] No se pudo eliminar el canal tras la valoración; se reintentará:",error));
   if(ticket.claimed_by){
     const settings=(await pool.query("SELECT log_channel_id FROM tickets_settings WHERE guild_id=$1",[ticket.guild_id])).rows[0];
     const logChannel=settings?.log_channel_id?await guild?.channels.fetch(settings.log_channel_id).catch(()=>null):null;
@@ -374,7 +378,9 @@ export async function handleTicketsInteraction(interaction) {
     try { await handleTicketsCommand(interaction); }
     catch (error) {
       console.error("[TICKETS] Error en panel staff:", error);
-      await interaction.reply({ content: "No se pudo cargar el panel de Tickets.", ephemeral: true }).catch(() => {});
+      const payload = { content: "No se pudo cargar el panel de Tickets.", ephemeral: true };
+      if (interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(() => {});
+      else await interaction.reply(payload).catch(() => {});
     }
     return;
   }
@@ -415,5 +421,19 @@ export async function processInactiveTickets(client) {
   for(const ticket of result.rows){
     const channel=await client.channels.fetch(ticket.channel_id).catch(()=>null);
     await beginClose(client,ticket,null,channel,true).catch(error=>console.error("[TICKETS] Error en cierre automático:",error));
+  }
+}
+
+
+export async function processRatedTicketCleanup(client) {
+  const result = await pool.query(
+    "SELECT id,channel_id,guild_id FROM tickets WHERE status='closed' AND rated_at IS NOT NULL ORDER BY rated_at DESC LIMIT 100"
+  );
+  for (const ticket of result.rows) {
+    const channel = await client.channels.fetch(ticket.channel_id).catch(() => null);
+    if (!channel) continue;
+    await channel.delete("Limpieza de canal de ticket ya valorado").catch(error =>
+      console.error("[TICKETS] No se pudo eliminar el canal del ticket #" + ticket.id + "; se reintentará:", error)
+    );
   }
 }
