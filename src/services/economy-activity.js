@@ -39,7 +39,8 @@ async function awardActivity({ guildId, userId, type, config, seedOnly = false }
     await client.query(
       `INSERT INTO economy_activity_cooldowns (guild_id,user_id,activity_type,last_reward_at,daily_key,daily_earned)
        VALUES ($1,$2,$3,NOW(),(NOW() AT TIME ZONE 'Europe/Madrid')::date,0)
-       ON CONFLICT (guild_id,user_id,activity_type) DO NOTHING`,
+       ON CONFLICT (guild_id,user_id,activity_type) DO UPDATE SET
+        last_reward_at=CASE WHEN $3='voice' THEN NOW() ELSE economy_activity_cooldowns.last_reward_at END`,
       [guildId,userId,type]
     );
     const locked = await client.query(
