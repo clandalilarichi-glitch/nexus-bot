@@ -165,6 +165,7 @@ client.once("ready", async (readyClient) => {
   ticketsCleanupTimer.unref?.();
 
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
+  if (voiceActivityTimer) clearInterval(voiceActivityTimer);
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
   vanityRefreshTimer = setInterval(() => { void refreshVanityProgress(client); }, 5 * 60 * 1000);
   vanityRefreshTimer.unref?.();
@@ -173,6 +174,10 @@ client.once("ready", async (readyClient) => {
   economySyncTimer = setInterval(() => { void syncEconomyConfigurations(); }, 60 * 1000);
   economySyncTimer.unref?.();
   invitesSyncTimer.unref?.();
+  if (voiceActivityTimer) clearInterval(voiceActivityTimer);
+  void processVoiceActivityRewards(client);
+  voiceActivityTimer = setInterval(() => { void processVoiceActivityRewards(client); }, 60 * 1000);
+  voiceActivityTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
   levelsSyncTimer = setInterval(() => {
