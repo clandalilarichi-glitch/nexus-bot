@@ -132,7 +132,7 @@ async function runProfessionMinigame(interaction, type, difficulty, task) {
     await interaction.editReply({content:success?"✅ **¡Prueba superada!** Has completado el desafío profesional.":"❌ **Prueba fallida.** Has completado el turno, pero con una recompensa reducida.",components:[]});
     return success;
   } catch(error) {
-    if(error?.name!=="Error" && error?.code!=="InteractionCollectorError") throw error;
+    if(error?.code!=="InteractionCollectorError") throw error;
     await interaction.editReply({content:"⌛ **Se agotó el tiempo.** El turno se registra como prueba fallida y la recompensa será reducida.",components:[]}).catch(()=>{});
     return false;
   }
