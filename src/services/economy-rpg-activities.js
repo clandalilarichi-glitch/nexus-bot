@@ -311,9 +311,16 @@ async function craftRpgItem(interaction) {
        FROM economy_recipe_ingredients ri
        JOIN economy_items i ON i.item_key=ri.item_key
        LEFT JOIN economy_global_inventory gi ON gi.user_id=$1 AND gi.item_key=ri.item_key
-       WHERE ri.recipe_key=$2 ORDER BY ri.item_key FOR UPDATE OF gi`,
+       WHERE ri.recipe_key=$2 ORDER BY ri.item_key`,
       [userId,recipeKey]
     );
+    for (const ingredient of ingredients.rows) {
+      const inventoryRow = await client.query(
+        "SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key=$2 FOR UPDATE",
+        [userId,ingredient.item_key]
+      );
+      ingredient.owned = inventoryRow.rows[0]?.quantity ?? 0;
+    }
     if (!ingredients.rowCount) {
       await client.query("ROLLBACK");
       await interaction.reply({ content: "Esta receta todavía no tiene ingredientes configurados.", ephemeral: true });
