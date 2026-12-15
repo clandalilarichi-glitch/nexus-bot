@@ -253,6 +253,8 @@ export async function syncEconomyConfigurations() {
             !Number.isSafeInteger(profession.shift_duration_minutes) || profession.shift_duration_minutes < 1 || profession.shift_duration_minutes > 1440 ||
             !Number.isSafeInteger(profession.streak_bonus_percent) || profession.streak_bonus_percent < 0 || profession.streak_bonus_percent > 100 ||
             !Number.isSafeInteger(profession.promotion_every_levels) || profession.promotion_every_levels < 1 || profession.promotion_every_levels > 10000 ||
+            !["precision","memory","math"].includes(profession.minigame_type) ||
+            !Number.isSafeInteger(profession.difficulty) || profession.difficulty < 1 || profession.difficulty > 3 ||
             !Array.isArray(profession.tasks) || profession.tasks.length < 1 || profession.tasks.length > 20 ||
             profession.tasks.some(task => typeof task !== "string" || !task.trim() || task.length > 180)) {
           throw new Error("Definición de profesión RPG inválida.");
@@ -272,6 +274,8 @@ export async function syncEconomyConfigurations() {
             shift_duration_minutes: profession.shift_duration_minutes,
             streak_bonus_percent: profession.streak_bonus_percent,
             promotion_every_levels: profession.promotion_every_levels,
+            minigame_type: profession.minigame_type,
+            difficulty: profession.difficulty,
             tasks: profession.tasks
           };
           await client.query(
