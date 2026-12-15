@@ -163,10 +163,19 @@ async function beginClose(client, ticket, actorId, channel, automatic=false) {
   await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'closed',$3::jsonb)",[ticket.id,actorId,JSON.stringify({automatic})]);
   await logTicketEvent(client, ticket.guild_id, "🔒 Ticket #" + ticket.id + " cerrado" + (automatic ? " automáticamente" : "") + " · <#" + ticket.channel_id + ">");
   const staffText=ticket.claimed_by?`La persona que atendió tu ticket fue <@${ticket.claimed_by}>.`:"No se registró una persona asignada a este ticket.";
-  const content=`Tu ticket se ha cerrado. ${staffText}\n\nValora la atención recibida:`;
-  const dm=await client.users.send(ticket.user_id,{content,components:[ratingControls(ticket.id)]}).catch(()=>null);
-  if(!dm && channel) await channel.send({content:`<@${ticket.user_id}> · ${content}`,components:[ratingControls(ticket.id)],allowedMentions:{users:[ticket.user_id]}});
-  if(channel && !automatic) await channel.send("El ticket está cerrado. Puedes dejar tu valoración mediante los botones anteriores.");
+  const content=`<@${ticket.user_id}> · Tu ticket se ha cerrado${automatic?" automáticamente":""}. ${staffText}\n\n**Valora la atención recibida seleccionando de 1 a 5 estrellas:**`;
+  if (channel?.isTextBased() && !channel.isDMBased()) {
+    await channel.permissionOverwrites.edit(ticket.user_id, {
+      SendMessages: false,
+      ViewChannel: true,
+      ReadMessageHistory: true
+    }).catch(error => console.error("[TICKETS] No se pudieron ajustar los permisos al cerrar:", error));
+    await channel.send({
+      content,
+      components: [ratingControls(ticket.id)],
+      allowedMentions: { users: [ticket.user_id] }
+    });
+  }
 }
 
 async function closeTicket(interaction,ticketId) {
