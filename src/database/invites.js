@@ -19,8 +19,8 @@ export async function applyInvitesControlConfig(guildId, config, updatedAt) {
       [guildId, config.invites_enabled === true, config.vanity_enabled === true,
         JSON.stringify(Array.isArray(config.vanity_levels) ? config.vanity_levels : []),
         typeof config.welcome_image_url === "string" ? config.welcome_image_url.slice(0, 2048) : "",
-        /^\\d{17,20}$/.test(config.welcome_channel_id || "") ? config.welcome_channel_id : null,
-        /^\\d{17,20}$/.test(config.log_channel_id || "") ? config.log_channel_id : null,
+        /^\d{17,20}$/.test(config.welcome_channel_id || "") ? config.welcome_channel_id : null,
+        /^\d{17,20}$/.test(config.log_channel_id || "") ? config.log_channel_id : null,
         typeof config.welcome_message === "string" ? config.welcome_message.slice(0, 1000) : "¡Bienvenido/a {user}! Invitado por {inviter}.",
         new Date(updatedAt)]
     );
