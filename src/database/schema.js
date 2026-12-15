@@ -310,6 +310,74 @@ export async function initializeDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_ticket_events_ticket_created
       ON ticket_events(ticket_id, created_at ASC);
+
+    CREATE TABLE IF NOT EXISTS invites_settings (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      welcome_image_url TEXT NOT NULL DEFAULT '',
+      welcome_channel_id VARCHAR(20),
+      log_channel_id VARCHAR(20),
+      welcome_message TEXT NOT NULL DEFAULT '¡Bienvenido/a {user}! Invitado por {inviter}.',
+      control_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS guild_invites (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      invite_code VARCHAR(32) NOT NULL,
+      inviter_id VARCHAR(20),
+      uses INTEGER NOT NULL DEFAULT 0,
+      max_uses INTEGER NOT NULL DEFAULT 0,
+      expires_at TIMESTAMPTZ,
+      is_vanity BOOLEAN NOT NULL DEFAULT FALSE,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, invite_code)
+    );
+
+    CREATE TABLE IF NOT EXISTS invite_uses (
+      id BIGSERIAL PRIMARY KEY,
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      invite_code VARCHAR(32) NOT NULL,
+      inviter_id VARCHAR(20),
+      invited_user_id VARCHAR(20) NOT NULL,
+      invite_type VARCHAR(12) NOT NULL DEFAULT 'regular'
+        CHECK (invite_type IN ('regular', 'vanity', 'unknown')),
+      joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      left_at TIMESTAMPTZ,
+      rejoin_count INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (guild_id, invited_user_id, joined_at)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_invite_uses_inviter
+      ON invite_uses(guild_id, inviter_id, joined_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_invite_uses_member
+      ON invite_uses(guild_id, invited_user_id, joined_at DESC);
+
+    CREATE TABLE IF NOT EXISTS vanity_progress (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      vanity_code VARCHAR(32),
+      total_uses INTEGER NOT NULL DEFAULT 0 CHECK (total_uses >= 0),
+      current_level SMALLINT NOT NULL DEFAULT 0 CHECK (current_level BETWEEN 0 AND 3),
+      season_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_verified_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS vanity_level_rewards (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      level SMALLINT NOT NULL CHECK (level BETWEEN 1 AND 3),
+      required_uses INTEGER NOT NULL CHECK (required_uses > 0),
+      role_id VARCHAR(20),
+      reward_text VARCHAR(500) NOT NULL DEFAULT '',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, level)
+    );
+
+    ALTER TABLE invites_settings
+      ADD COLUMN IF NOT EXISTS welcome_image_url TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS welcome_channel_id VARCHAR(20),
+      ADD COLUMN IF NOT EXISTS log_channel_id VARCHAR(20),
+      ADD COLUMN IF NOT EXISTS control_updated_at TIMESTAMPTZ;
   `);
 
   console.log("[POSTGRESQL] Esquema inicial preparado.");
