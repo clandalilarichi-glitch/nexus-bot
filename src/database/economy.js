@@ -81,6 +81,7 @@ const ECONOMY_SCHEMA = `
     category VARCHAR(30) NOT NULL DEFAULT 'objects',
     price BIGINT NOT NULL CHECK (price > 0),
     stock BIGINT,
+    configured_stock BIGINT,
     weekly_only BOOLEAN NOT NULL DEFAULT FALSE,
     active BOOLEAN NOT NULL DEFAULT TRUE,
     metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
@@ -100,6 +101,8 @@ const ECONOMY_SCHEMA = `
     acquired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (guild_id, user_id, item_key)
   );
+  ALTER TABLE economy_shop_items ADD COLUMN IF NOT EXISTS configured_stock BIGINT;
+
   CREATE INDEX IF NOT EXISTS idx_economy_inventory_user
     ON economy_inventory(guild_id, user_id, acquired_at DESC);
 
