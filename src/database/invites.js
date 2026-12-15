@@ -97,7 +97,7 @@ export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId,
         const updated = await client.query(
           `UPDATE invite_uses SET left_at = NULL, rejoin_count = rejoin_count + 1,
              invite_code = $2, inviter_id = COALESCE(inviter_id, $3),
-             invite_type = $4
+             invite_type = CASE WHEN $4 = 'unknown' THEN invite_type ELSE $4 END
            WHERE id = $1 RETURNING id, rejoin_count`,
           [existing.id, inviteCode ?? "unknown", inviterId ?? null,
             ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown"]
