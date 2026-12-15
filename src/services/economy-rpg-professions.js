@@ -193,13 +193,14 @@ async function workShift(interaction) {
     const streak=previousDay===day?Number(row.progress?.streak_count||1):previousDay===madridDay(new Date(Date.now()-86400000))?Number(row.progress?.streak_count||0)+1:1;
     const streakBonus=Math.min(10,streak)*Number(m.streak_bonus_percent||0);
     const base=Math.max(0,Number(m.base_reward||0));
-    const task=Array.isArray(m.tasks)&&m.tasks.length?m.tasks[Math.floor(Math.random()*m.tasks.length)]:"Completar tu jornada profesional";\n    const minigameSuccess=await runProfessionMinigame(interaction,m.minigame_type||"precision",m.difficulty||1,task);
+    const task=Array.isArray(m.tasks)&&m.tasks.length?m.tasks[Math.floor(Math.random()*m.tasks.length)]:"Completar tu jornada profesional";
+    const minigameSuccess=await runProfessionMinigame(interaction,m.minigame_type||"precision",m.difficulty||1,task);
     const reward=Math.floor(base*(1+streakBonus/100)*(minigameSuccess?1+Number(m.difficulty||1)*0.1:0.25));
     const xpGain=Math.max(0,Math.floor(Number(m.xp_per_shift||0)*(minigameSuccess?1:0.5)));
     const newXp=Number(row.xp)+xpGain;
     const maxLevel=Number(row.max_level||50);
     const newLevel=Math.min(maxLevel,Math.floor(Math.sqrt(newXp/100))+1);
-    const task=Array.isArray(m.tasks)&&m.tasks.length?m.tasks[Math.floor(Math.random()*m.tasks.length)]:"Completar tu jornada profesional";
+
     const shiftKey="profession-shift:"+interaction.user.id+":"+key+":"+new Date(row.shift_started_at).getTime();
     const transaction=reward>0?await applyGlobalEconomyTransaction({
       userId:interaction.user.id,amount:reward,transactionType:"profession_salary",
