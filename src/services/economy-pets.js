@@ -92,9 +92,9 @@ async function carePet(interaction) {
   const c=await pool.connect();
   try{await c.query("BEGIN");const pet=await activePet(c,interaction.user.id,true);
     if(!pet){await c.query("ROLLBACK");return interaction.reply({content:"No tienes una mascota activa. Usa `/pet list`.",ephemeral:true});}
-    const food=await c.query("SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key='pet_food' FOR UPDATE",[interaction.user.id]);
-    if(!food.rowCount||Number(food.rows[0].quantity)<1){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas comida para mascotas. Puedes conseguirla en la tienda del servidor si está disponible.",ephemeral:true});}
-    await c.query("UPDATE economy_global_inventory SET quantity=quantity-1,updated_at=NOW() WHERE user_id=$1 AND item_key='pet_food'",[interaction.user.id]);
+    const food=await c.query("SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key='explore_herb' FOR UPDATE",[interaction.user.id]);
+    if(!food.rowCount||Number(food.rows[0].quantity)<1){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas **1 hierba silvestre** de tu inventario para alimentar a tu mascota.",ephemeral:true});}
+    await c.query("UPDATE economy_global_inventory SET quantity=quantity-1,updated_at=NOW() WHERE user_id=$1 AND item_key='explore_herb'",[interaction.user.id]);
     await c.query("UPDATE economy_pets SET hunger=GREATEST(0,hunger-40),happiness=LEAST(100,happiness+15),last_cared_at=NOW() WHERE pet_id=$1",[pet.pet_id]);
     await c.query("COMMIT");return interaction.reply({content:"🧡 Has cuidado de **"+pet.name+"**. Ha comido y está más feliz.",ephemeral:true});
   }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
