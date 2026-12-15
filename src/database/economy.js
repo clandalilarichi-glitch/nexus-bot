@@ -125,6 +125,25 @@ const ECONOMY_SCHEMA = `
     daily_earned BIGINT NOT NULL DEFAULT 0 CHECK (daily_earned >= 0),
     PRIMARY KEY (guild_id,user_id,activity_type)
   );
+  
+  CREATE TABLE IF NOT EXISTS economy_role_salaries (
+    guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    role_id VARCHAR(20) NOT NULL,
+    amount BIGINT NOT NULL CHECK (amount > 0),
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (guild_id,role_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS economy_salary_claims (
+    guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    user_id VARCHAR(20) NOT NULL,
+    claim_day DATE NOT NULL,
+    role_id VARCHAR(20) NOT NULL,
+    amount BIGINT NOT NULL CHECK (amount > 0),
+    claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (guild_id,user_id,claim_day)
+  );
 `;
 
 export async function initializeEconomyDatabase() {
