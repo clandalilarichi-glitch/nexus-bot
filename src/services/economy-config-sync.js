@@ -44,11 +44,14 @@ export async function syncEconomyConfigurations() {
           }
           await client.query(
             `INSERT INTO economy_shop_items
-             (guild_id,item_key,name,description,category,price,stock,weekly_only,active,metadata,updated_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,NOW())
+             (guild_id,item_key,name,description,category,price,stock,configured_stock,weekly_only,active,metadata,updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10::jsonb,NOW())
              ON CONFLICT (guild_id,item_key) DO UPDATE SET
                name=EXCLUDED.name, description=EXCLUDED.description, category=EXCLUDED.category,
-               price=EXCLUDED.price, stock=EXCLUDED.stock, weekly_only=EXCLUDED.weekly_only,
+               price=EXCLUDED.price,
+               stock=CASE WHEN economy_shop_items.configured_stock IS DISTINCT FROM EXCLUDED.configured_stock
+                 THEN EXCLUDED.stock ELSE economy_shop_items.stock END,
+               configured_stock=EXCLUDED.configured_stock, weekly_only=EXCLUDED.weekly_only,
                active=EXCLUDED.active, metadata=EXCLUDED.metadata, updated_at=NOW()`,
             [entry.guildId,item.item_key,item.name,item.description || "",item.category,item.price,
              item.stock ?? null,Boolean(item.weekly_only),item.active !== false,JSON.stringify(item.metadata || {})]
