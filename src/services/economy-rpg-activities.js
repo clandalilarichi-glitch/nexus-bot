@@ -34,7 +34,11 @@ export const economyRpgActivityCommandDefinitions = [
   new SlashCommandBuilder().setName("chop").setDescription("Tala árboles y consigue madera para tu inventario global.")
     .addStringOption(o => o.setName("zona").setDescription("Busca un bosque donde talar.").setRequired(false).setAutocomplete(true)).toJSON(),
   new SlashCommandBuilder().setName("zones").setDescription("Consulta las zonas RPG desbloqueadas y los requisitos de las demás.").toJSON(),
-  new SlashCommandBuilder().setName("energy").setDescription("Consulta tu energía RPG y cuánto falta para recuperarla.").toJSON()
+  new SlashCommandBuilder().setName("energy").setDescription("Consulta tu energía RPG y cuánto falta para recuperarla.").toJSON(),
+  new SlashCommandBuilder().setName("recipes").setDescription("Consulta las recetas disponibles en el taller RPG.").toJSON(),
+  new SlashCommandBuilder().setName("craft").setDescription("Fabrica un objeto usando los materiales de tu inventario global.")
+    .addStringOption(o => o.setName("receta").setDescription("Receta que quieres fabricar.").setRequired(true).setAutocomplete(true))
+    .addIntegerOption(o => o.setName("cantidad").setDescription("Número de veces que quieres fabricar.").setMinValue(1).setMaxValue(10).setRequired(false)).toJSON()
 ];
 
 function chooseWeighted(rows) {
@@ -228,6 +232,148 @@ async function runActivity(interaction, commandName, activity) {
   await interaction.reply({ embeds: [embed] });
 }
 
+async function showRpgRecipes(interaction) {
+  const result = await pool.query(
+    `SELECT r.recipe_key,r.required_level,r.output_quantity,i.name,i.rarity,
+            COALESCE(json_agg(json_build_object('name',ingredient.name,'quantity',ri.quantity)
+              ORDER BY ingredient.name) FILTER (WHERE ri.item_key IS NOT NULL),'[]'::json) AS ingredients
+     FROM economy_recipes r
+     JOIN economy_items i ON i.item_key=r.output_item_key
+     LEFT JOIN economy_recipe_ingredients ri ON ri.recipe_key=r.recipe_key
+     LEFT JOIN economy_items ingredient ON ingredient.item_key=ri.item_key
+     WHERE r.active=TRUE AND i.active=TRUE
+     GROUP BY r.recipe_key,i.name,i.rarity
+     ORDER BY r.required_level,i.name`
+  );
+  if (!result.rowCount) {
+    await interaction.reply({ content: "Todavía no hay recetas disponibles en el taller.", ephemeral: true });
+    return;
+  }
+  const lines = result.rows.map(recipe => {
+    const ingredients = recipe.ingredients.map(item => item.quantity + " × " + item.name).join(", ");
+    return "**" + recipe.recipe_key + "** · " + recipe.name + " (" + recipe.rarity + ")\nNivel " +
+      recipe.required_level + " · Necesitas: " + ingredients;
+  });
+  await interaction.reply({ content: "🛠️ **Recetario del taller RPG**\nUsa `/craft receta cantidad` para fabricar.\n\n" + lines.join("\n\n"), ephemeral: true });
+}
+
+async function autocompleteRpgRecipes(interaction) {
+  const focused = String(interaction.options.getFocused() || "").trim();
+  try {
+    const result = await pool.query(
+      `SELECT r.recipe_key,i.name,r.required_level
+       FROM economy_recipes r JOIN economy_items i ON i.item_key=r.output_item_key
+       WHERE r.active=TRUE AND i.active=TRUE
+         AND ($1='' OR r.recipe_key ILIKE $2 OR i.name ILIKE $2)
+       ORDER BY r.required_level,i.name LIMIT 25`,
+      [focused, "%" + focused + "%"]
+    );
+    await interaction.respond(result.rows.map(row => ({
+      name: (row.name + " · Nivel " + row.required_level).slice(0,100),
+      value: row.recipe_key
+    })));
+  } catch (error) {
+    console.error("[ECONOMÍA RPG] Error buscando recetas:", error);
+    await interaction.respond([]);
+  }
+}
+
+async function craftRpgItem(interaction) {
+  const recipeKey = interaction.options.getString("receta", true);
+  const batches = interaction.options.getInteger("cantidad") || 1;
+  const userId = interaction.user.id;
+  const client = await pool.connect();
+  let result;
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    const profile = await client.query("SELECT level FROM economy_profiles WHERE user_id=$1 FOR UPDATE", [userId]);
+    const recipeResult = await client.query(
+      `SELECT r.recipe_key,r.output_item_key,r.output_quantity,r.required_level,r.metadata,
+              i.name,i.item_type,i.rarity,i.metadata AS item_metadata
+       FROM economy_recipes r JOIN economy_items i ON i.item_key=r.output_item_key
+       WHERE r.recipe_key=$1 AND r.active=TRUE AND i.active=TRUE FOR UPDATE OF r`,
+      [recipeKey]
+    );
+    if (!recipeResult.rowCount) {
+      await client.query("ROLLBACK");
+      await interaction.reply({ content: "Esa receta no existe o está desactivada. Consulta `/recipes`.", ephemeral: true });
+      return;
+    }
+    const recipe = recipeResult.rows[0];
+    if (Number(profile.rows[0].level) < Number(recipe.required_level)) {
+      await client.query("ROLLBACK");
+      await interaction.reply({ content: "Necesitas nivel " + recipe.required_level + " para fabricar **" + recipe.name + "**.", ephemeral: true });
+      return;
+    }
+    const ingredients = await client.query(
+      `SELECT ri.item_key,ri.quantity,i.name,gi.quantity AS owned
+       FROM economy_recipe_ingredients ri
+       JOIN economy_items i ON i.item_key=ri.item_key
+       LEFT JOIN economy_global_inventory gi ON gi.user_id=$1 AND gi.item_key=ri.item_key
+       WHERE ri.recipe_key=$2 ORDER BY ri.item_key FOR UPDATE OF gi`,
+      [userId,recipeKey]
+    );
+    if (!ingredients.rowCount) {
+      await client.query("ROLLBACK");
+      await interaction.reply({ content: "Esta receta todavía no tiene ingredientes configurados.", ephemeral: true });
+      return;
+    }
+    const missing = ingredients.rows.filter(row => Number(row.owned || 0) < Number(row.quantity) * batches);
+    if (missing.length) {
+      await client.query("ROLLBACK");
+      await interaction.reply({
+        content: "No tienes materiales suficientes. Te faltan: " + missing.map(row =>
+          "**" + row.name + "** (" + Math.max(0,Number(row.quantity) * batches - Number(row.owned || 0)) + ")"
+        ).join(", ") + ".",
+        ephemeral: true
+      });
+      return;
+    }
+    for (const ingredient of ingredients.rows) {
+      await client.query(
+        "UPDATE economy_global_inventory SET quantity=quantity-$3,updated_at=NOW() WHERE user_id=$1 AND item_key=$2",
+        [userId,ingredient.item_key,Number(ingredient.quantity) * batches]
+      );
+    }
+    const outputQuantity = Number(recipe.output_quantity) * batches;
+    if (recipe.item_type === "tool" || recipe.item_type === "pet" || recipe.item_type === "egg") {
+      const durability = Number(recipe.item_metadata?.max_durability || 0);
+      for (let index=0; index<outputQuantity; index++) {
+        await client.query(
+          "INSERT INTO economy_item_instances (user_id,item_key,durability,max_durability,custom_data) VALUES ($1,$2,$3,$3,$4::jsonb)",
+          [userId,recipe.output_item_key,durability || null,durability || null,JSON.stringify({crafted:true,recipeKey})]
+        );
+      }
+    } else {
+      await client.query(
+        "INSERT INTO economy_global_inventory (user_id,item_key,quantity) VALUES ($1,$2,$3) ON CONFLICT (user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",
+        [userId,recipe.output_item_key,outputQuantity]
+      );
+    }
+    const xpGain = Number(recipe.metadata?.crafting_xp || 0) * batches;
+    if (xpGain > 0) {
+      await client.query(
+        "UPDATE economy_profiles SET xp=xp+$2,level=GREATEST(1,FLOOR(SQRT((xp+$2)::numeric/100)::numeric)::integer+1),updated_at=NOW() WHERE user_id=$1",
+        [userId,xpGain]
+      );
+    }
+    await client.query("COMMIT");
+    result = { name:recipe.name,rarity:recipe.rarity,quantity:outputQuantity,xpGain };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+  await recordWeeklyMissionProgress({ guildId:interaction.guildId,userId,type:"crafting",amount:batches });
+  const embed = new EmbedBuilder().setColor(0x57f287).setTitle("🛠️ ¡Fabricación completada!")
+    .setDescription("Has fabricado **" + result.quantity + " × " + result.name + "** (" + result.rarity + ").")
+    .addFields({name:"Experiencia",value:"+" + result.xpGain + " XP",inline:true})
+    .setFooter({text:"Los materiales y objetos se gestionan en tu inventario global."});
+  await interaction.reply({embeds:[embed]});
+}
+
 async function showRpgEnergy(interaction) {
   const userId = interaction.user.id;
   const client = await pool.connect();
@@ -335,10 +481,27 @@ async function autocompleteRpgZones(interaction) {
 
 export async function handleEconomyRpgActivityInteraction(interaction) {
   if (interaction.isAutocomplete()) {
-    await autocompleteRpgZones(interaction);
+    if (interaction.commandName === "craft") await autocompleteRpgRecipes(interaction);
+    else await autocompleteRpgZones(interaction);
     return;
   }
   if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
+  if (interaction.commandName === "recipes") {
+    try { await showRpgRecipes(interaction); }
+    catch (error) {
+      console.error("[ECONOMÍA RPG] Error mostrando recetas:", error);
+      await interaction.reply({ content: "No se pudo consultar el recetario.", ephemeral: true }).catch(() => {});
+    }
+    return;
+  }
+  if (interaction.commandName === "craft") {
+    try { await craftRpgItem(interaction); }
+    catch (error) {
+      console.error("[ECONOMÍA RPG] Error fabricando objeto:", error);
+      await interaction.reply({ content: "No se pudo completar la fabricación. Inténtalo de nuevo más tarde.", ephemeral: true }).catch(() => {});
+    }
+    return;
+  }
   if (interaction.commandName === "energy") {
     try { await showRpgEnergy(interaction); }
     catch (error) {
