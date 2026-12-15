@@ -146,6 +146,11 @@ export async function getInvitesSettings(guildId) {
   return result.rows[0] ?? null;
 }
 
+export async function getVanityCurrentLevel(guildId) {
+  const result = await pool.query("SELECT current_level FROM vanity_progress WHERE guild_id = $1", [guildId]);
+  return Number(result.rows[0]?.current_level || 0);
+}
+
 export async function updateVanityProgress(guildId, vanityCode, discordUses, levels = []) {
   const safeUses = Math.max(0, Math.trunc(Number(discordUses) || 0));
   const client = await pool.connect();
