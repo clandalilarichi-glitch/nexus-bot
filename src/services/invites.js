@@ -116,9 +116,10 @@ export async function refreshVanityProgress(client) {
       if (progress.changed) {
         await syncVanityCommunityRoles(guild, settings, 0);
         await logInvite(guild, settings, "Enlace Vanity modificado", "El código Vanity cambió. Se ha iniciado una nueva temporada y los roles de recompensa anteriores se han retirado de la comunidad.", 0xfee75c);
-      } else if (progress.currentLevel > progress.previousLevel) {
+      } else if (progress.currentLevel !== progress.previousLevel) {
         await syncVanityCommunityRoles(guild, settings, progress.currentLevel);
-        await logInvite(guild, settings, "Nuevo nivel Vanity alcanzado", "La comunidad ha alcanzado el nivel **" + progress.currentLevel + "** con **" + progress.totalUses + "** usos. El rol correspondiente se ha actualizado para todos los miembros.", 0x57f287);
+        const title = progress.currentLevel > progress.previousLevel ? "Nuevo nivel Vanity alcanzado" : "Nivel Vanity actualizado";
+        await logInvite(guild, settings, title, "La comunidad ahora está en el nivel **" + progress.currentLevel + "** con **" + progress.totalUses + "** usos. Los roles comunitarios se han actualizado.", 0x57f287);
       } else if (progress.delta > 0) {
         await logInvite(guild, settings, "Progreso Vanity actualizado", "Se han registrado **" + progress.delta + "** usos nuevos. Total de temporada: **" + progress.totalUses + "** usos.", 0x57f287);
       }
@@ -184,9 +185,10 @@ async function getJoinAttribution(guild) {
       if (progress?.changed) {
         await syncVanityCommunityRoles(guild, settings, 0);
         await logInvite(guild, settings, "Enlace Vanity modificado", "El código Vanity cambió. Se ha iniciado una nueva temporada y los roles de recompensa anteriores se han retirado de la comunidad.", 0xfee75c);
-      } else if (progress?.currentLevel > progress?.previousLevel) {
+      } else if (progress?.currentLevel !== progress?.previousLevel) {
         await syncVanityCommunityRoles(guild, settings, progress.currentLevel);
-        await logInvite(guild, settings, "Nuevo nivel Vanity alcanzado", "La comunidad ha alcanzado el nivel **" + progress.currentLevel + "** con **" + progress.totalUses + "** usos. El rol correspondiente se ha actualizado para todos los miembros.", 0x57f287);
+        const title = progress.currentLevel > progress.previousLevel ? "Nuevo nivel Vanity alcanzado" : "Nivel Vanity actualizado";
+        await logInvite(guild, settings, title, "La comunidad ahora está en el nivel **" + progress.currentLevel + "** con **" + progress.totalUses + "** usos. Los roles comunitarios se han actualizado.", 0x57f287);
       }
       if (progress?.delta > 0) {
         await logInvite(guild, settings, "Uso de enlace Vanity", "Se han registrado " + progress.delta + " uso(s) nuevos. Progreso de temporada: **" + progress.totalUses + "** usos.", 0x57f287);
