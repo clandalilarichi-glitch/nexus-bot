@@ -158,7 +158,7 @@ client.once("ready", async (readyClient) => {
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
   vanityRefreshTimer = setInterval(() => { void refreshVanityProgress(client); }, 5 * 60 * 1000);
   vanityRefreshTimer.unref?.();
-  invitesSyncTimer = setInterval(() => { void syncInvitesConfigurations(); }, 60 * 1000);
+  invitesSyncTimer = setInterval(() => { void syncInvitesConfigurations(client, true); }, 60 * 1000);
   invitesSyncTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
