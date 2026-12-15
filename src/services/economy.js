@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
-import { getGlobalEconomyWallet, transferGlobalEconomyCoins, claimGlobalDailyReward } from "../database/economy-rpg.js";
+import { getGlobalEconomyWallet, transferGlobalEconomyCoins, claimGlobalDailyReward, applyGlobalEconomyTransaction } from "../database/economy-rpg.js";
 
 const DAILY_REWARD = 100;
 const WEEKLY_MISSIONS = [
@@ -402,11 +402,8 @@ async function handleEconomyActivity(interaction, command) {
       "INSERT INTO economy_wallets (guild_id,user_id) VALUES ($1,$2) ON CONFLICT (guild_id,user_id) DO NOTHING",
       [interaction.guildId, interaction.user.id]
     );
-    const walletResult = await client.query(
-      "SELECT balance FROM economy_wallets WHERE guild_id=$1 AND user_id=$2 FOR UPDATE",
-      [interaction.guildId, interaction.user.id]
-    );
-    const balanceBefore = Number(walletResult.rows[0].balance);
+    const walletResult = await getGlobalEconomyWallet(interaction.user.id);
+    const balanceBefore = walletResult.balance;
     const previous = await client.query(
       "SELECT claimed_at FROM economy_claims WHERE guild_id=$1 AND user_id=$2 AND claim_type=$3 ORDER BY claimed_at DESC LIMIT 1",
       [interaction.guildId, interaction.user.id, command]
@@ -437,23 +434,18 @@ async function handleEconomyActivity(interaction, command) {
       "INSERT INTO economy_claims (guild_id,user_id,claim_type,claim_key,reward_amount) VALUES ($1,$2,$3,$4,$5)",
       [interaction.guildId, interaction.user.id, command, claimKey, reward]
     );
+    let finalBalance = balanceBefore;
     if (delta !== 0) {
-      await client.query(
-        `INSERT INTO economy_transactions
-         (guild_id,user_id,amount,balance_after,transaction_type,idempotency_key,metadata)
-         VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
-        [interaction.guildId, interaction.user.id, delta, balanceAfter,
-         command + (success ? "_reward" : "_fine"), command + ":" + interaction.id,
-         JSON.stringify({ command, success, reward, fine })]
-      );
-      await client.query(
-        `UPDATE economy_wallets SET balance=$3,
-           lifetime_earned=lifetime_earned+$4,
-           lifetime_spent=lifetime_spent+$5,
-           updated_at=NOW()
-         WHERE guild_id=$1 AND user_id=$2`,
-        [interaction.guildId, interaction.user.id, balanceAfter, reward, fine]
-      );
+      const globalResult = await applyGlobalEconomyTransaction({
+        userId: interaction.user.id,
+        amount: delta,
+        transactionType: command + (success ? "_reward" : "_fine"),
+        idempotencyKey: command + ":" + interaction.id,
+        sourceGuildId: interaction.guildId,
+        metadata: { command, success, reward, fine }
+      });
+      if (!globalResult.success) throw new Error("No se pudo actualizar el monedero global.");
+      finalBalance = globalResult.balance;
     }
     const settings = await client.query(
       "SELECT settings->'activities' AS activities FROM economy_settings WHERE guild_id=$1",
@@ -463,7 +455,7 @@ async function handleEconomyActivity(interaction, command) {
     const template = success
       ? pickActivityMessage(custom.success, DEFAULT_ACTIVITY_MESSAGES[command].success)
       : pickActivityMessage(custom.failure, DEFAULT_ACTIVITY_MESSAGES[command].failure);
-    result = { success, reward, fine, balance: balanceAfter, template };
+    result = { success, reward, fine, balance: finalBalance, template };
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
