@@ -84,6 +84,8 @@ export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId,
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    // Serializa las entradas/reincorporaciones del mismo miembro dentro del servidor.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", [guildId, userId]);
     const previous = await client.query(
       `SELECT id, left_at FROM invite_uses
        WHERE guild_id = $1 AND invited_user_id = $2
