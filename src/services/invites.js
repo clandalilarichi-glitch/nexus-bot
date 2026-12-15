@@ -74,7 +74,10 @@ export async function initializeInviteTracking(client) {
           return null;
         });
         if (progress?.changed) {
+          await syncVanityCommunityRoles(guild, settings, 0);
           console.warn("[VANITY] El enlace Vanity cambió en " + guild.id + "; se inició una nueva temporada.");
+        } else if (progress?.currentLevel > 0) {
+          await syncVanityCommunityRoles(guild, settings, progress.currentLevel);
         }
       }
     }
@@ -185,7 +188,11 @@ async function getJoinAttribution(guild) {
     if (vanity) {
       const progress = await updateVanityProgress(guild.id, vanity.code, vanity.uses, settings.vanity_levels);
       if (progress?.changed) {
-        await logInvite(guild, settings, "Enlace Vanity modificado", "El código Vanity cambió. Se ha iniciado una nueva temporada y el progreso anterior ya no se conserva.", 0xfee75c);
+        await syncVanityCommunityRoles(guild, settings, 0);
+        await logInvite(guild, settings, "Enlace Vanity modificado", "El código Vanity cambió. Se ha iniciado una nueva temporada y los roles de recompensa anteriores se han retirado de la comunidad.", 0xfee75c);
+      } else if (progress?.currentLevel > progress?.previousLevel) {
+        await syncVanityCommunityRoles(guild, settings, progress.currentLevel);
+        await logInvite(guild, settings, "Nuevo nivel Vanity alcanzado", "La comunidad ha alcanzado el nivel **" + progress.currentLevel + "** con **" + progress.totalUses + "** usos. El rol correspondiente se ha actualizado para todos los miembros.", 0x57f287);
       }
       if (progress?.delta > 0) {
         await logInvite(guild, settings, "Uso de enlace Vanity", "Se han registrado " + progress.delta + " uso(s) nuevos. Progreso de temporada: **" + progress.totalUses + "** usos.", 0x57f287);
