@@ -76,7 +76,7 @@ async function handleMissions(interaction) {
   );
   const lines = result.rows.map(mission => {
     const progress = Number(mission.progress);
-    const status = mission.claimed_at ? " <a:done:0>Reclamada" :
+    const status = mission.claimed_at ? "✅ Reclamada" :
       progress >= Number(mission.target) ? "✅ Completada · usa /missionclaim" : "🔄 En progreso";
     return "**" + mission.title + "** — " + mission.description +
       "\\nProgreso: **" + progress + "/" + mission.target + "** · Premio: **" +
@@ -313,6 +313,7 @@ async function handleDaily(interaction) {
     });
     return;
   }
+  await recordWeeklyMissionProgress({ guildId: interaction.guildId, userId: interaction.user.id, type: "daily" });
   const embed = new EmbedBuilder()
     .setColor(0x57f287)
     .setTitle("¡Recompensa diaria recogida!")
