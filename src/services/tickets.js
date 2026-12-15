@@ -168,6 +168,10 @@ async function openTicket(interaction, type) {
     await channel.delete("No se pudo registrar el evento de apertura").catch(() => {});
     throw error;
   }
+  const openNoticeChannel = settings.open_channel_id ? await guild.channels.fetch(settings.open_channel_id).catch(() => null) : null;
+  if (openNoticeChannel?.isTextBased() && !openNoticeChannel.isDMBased()) {
+    await openNoticeChannel.send({content: `🎫 **Nuevo ticket #${ticketId}** · ${TYPE_LABELS[type]} · <@ ${interaction.user.id}> · <#${channel.id}>`.replace("<@ ", "<@"), allowedMentions: { users: [interaction.user.id] }}).catch(error => console.error("[TICKETS] No se pudo publicar el aviso de apertura:", error));
+  }
   await logTicketEvent(interaction.client, guild.id, "🎫 Ticket #" + ticketId + " abierto · " + TYPE_LABELS[type] + " · <#" + channel.id + ">");
   const embed = new EmbedBuilder().setColor(0x397de8).setTitle(`${TYPE_EMOJIS[type]} ${TYPE_LABELS[type]}`)
     .setDescription(`Hola <@${interaction.user.id}>. El equipo de NEXUS BOT atenderá tu solicitud aquí.\n\nExplica el motivo con el mayor detalle posible. Un miembro del staff podrá reclamar el ticket.`)
@@ -330,6 +334,18 @@ async function submitTicketRating(interaction,ticketId,rating) {
   await interaction.editReply({content:`¡Gracias por valorar la atención con ${rating}/5 estrellas!`});
   const guild=await interaction.client.guilds.fetch(ticket.guild_id).catch(()=>null);
   const channel=guild?await guild.channels.fetch(ticket.channel_id).catch(()=>null):null;
+  const closedSettings=(await pool.query("SELECT closed_channel_id,log_channel_id FROM tickets_settings WHERE guild_id=$1",[ticket.guild_id])).rows[0];
+  const closedChannel=closedSettings?.closed_channel_id?await guild?.channels.fetch(closedSettings.closed_channel_id).catch(()=>null):null;
+  if(closedChannel?.isTextBased() && !closedChannel.isDMBased()) {
+    const summary=new EmbedBuilder().setColor(0x397de8).setTitle(`Ticket #${ticket.id} · ${TYPE_LABELS[ticket.ticket_type]} · Cerrado`)
+      .addFields(
+        {name:"Solicitante",value:`<@${ticket.user_id}>`,inline:true},
+        {name:"Staff",value:ticket.claimed_by?`<@${ticket.claimed_by}>`:"Sin asignar",inline:true},
+        {name:"Valoración",value:`${rating}/5 ⭐`,inline:true},
+        {name:"Comentario",value:comment||"Sin comentario"}
+      ).setFooter({text:"NEXUS TICKETS · Historial conservado"});
+    await closedChannel.send({embeds:[summary],allowedMentions:{parse:[]}}).catch(error=>console.error("[TICKETS] No se pudo publicar el resumen del ticket cerrado:",error));
+  }
   if(channel) await channel.delete("Ticket valorado; historial conservado en PostgreSQL").catch(error=>console.error("[TICKETS] No se pudo eliminar el canal tras la valoración; se reintentará:",error));
   if(ticket.claimed_by){
     const settings=(await pool.query("SELECT log_channel_id FROM tickets_settings WHERE guild_id=$1",[ticket.guild_id])).rows[0];
