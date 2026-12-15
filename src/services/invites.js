@@ -73,13 +73,34 @@ export async function initializeInviteTracking(client) {
     if (settings?.vanity_enabled) {
       const vanity = await fetchVanity(guild);
       if (vanity) {
+        // Al arrancar solo se retiran roles de la temporada anterior; no se asignan recompensas.
         const progress = await updateVanityProgress(guild.id, vanity.code, vanity.uses, settings.vanity_levels).catch(error => {
           console.error("[VANITY] No se pudo inicializar el contador en " + guild.id + ":", error);
           return null;
         });
         if (progress?.changed) {
-          await syncVanityCommunityRoles(guild, settings, 0);
-          console.warn("[VANITY] El enlace Vanity cambió en " + guild.id + "; se inició una nueva temporada.");
+          const previousRoleIds = Array.isArray(settings.vanity_levels)
+            ? settings.vanity_levels.map(item => item.roleId).filter(id => /^\\d{17,20}$/.test(id || ""))
+            : [];
+          const roles = previousRoleIds.map(id => guild.roles.cache.get(id)).filter(Boolean);
+          if (roles.length) {
+            const members = await guild.members.fetch().catch(error => {
+              console.warn("[VANITY] No se pudieron consultar miembros para limpiar roles antiguos en " + guild.id + ":", error.message);
+              return null;
+            });
+            if (members) {
+              for (const member of members.values()) {
+                if (member.user.bot) continue;
+                const remove = roles.filter(role => member.roles.cache.has(role.id)).map(role => role.id);
+                if (remove.length) {
+                  await member.roles.remove(remove, "Limpieza de recompensas de una temporada Vanity anterior").catch(error =>
+                    console.warn("[VANITY] No se pudieron retirar roles antiguos a " + member.id + ":", error.message)
+                  );
+                }
+              }
+            }
+          }
+          console.warn("[VANITY] El enlace Vanity cambió en " + guild.id + "; se inició una nueva temporada y se limpiaron las recompensas anteriores.");
         }
       }
     }
