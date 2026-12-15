@@ -391,18 +391,33 @@ const ECONOMY_RPG_SCHEMA = `
     ('fish_sardine','Sardina','Un pez pequeño y común del río.','fish','common',8),
     ('fish_trout','Trucha','Una captura ágil y apreciada.','fish','uncommon',22),
     ('fish_golden','Pez dorado','Una captura brillante y poco frecuente.','fish','rare',90),
-    ('bait_worm','Gusano','Cebo sencillo para pescar.','bait','common',2)
+    ('bait_worm','Gusano','Cebo sencillo para pescar.','bait','common',2),
+    ('ore_copper','Mineral de cobre','Un mineral común extraído de las vetas superficiales.','ore','common',12),
+    ('ore_iron','Mineral de hierro','Metal resistente encontrado en galerías profundas.','ore','uncommon',28),
+    ('ore_crystal','Cristal azul','Un cristal poco frecuente con brillo propio.','ore','rare',100),
+    ('explore_herb','Hierba silvestre','Una planta útil encontrada durante expediciones.','material','common',7),
+    ('explore_relic','Fragmento de reliquia','Un fragmento antiguo de origen desconocido.','treasure','uncommon',45),
+    ('explore_amulet','Amuleto antiguo','Un hallazgo excepcional de una expedición.','treasure','epic',180)
   ON CONFLICT (item_key) DO NOTHING;
 
   INSERT INTO economy_locations (location_key,name,description,activity_type,required_level,energy_cost,cooldown_seconds,active)
-  VALUES ('riverbank','Ribera tranquila','Una zona segura para aprender a pescar.','fishing',1,0,300,TRUE)
+  VALUES
+    ('riverbank','Ribera tranquila','Una zona segura para aprender a pescar.','fishing',1,0,300,TRUE),
+    ('copper_mine','Mina de cobre','Galerías iniciales con vetas de cobre y hierro.','mining',1,0,360,TRUE),
+    ('whispering_forest','Bosque susurrante','Un bosque antiguo lleno de pequeños hallazgos.','exploration',1,0,420,TRUE)
   ON CONFLICT (location_key) DO NOTHING;
 
   INSERT INTO economy_loot_tables (location_key,item_key,min_quantity,max_quantity,drop_weight)
   VALUES
     ('riverbank','fish_sardine',1,2,70),
     ('riverbank','fish_trout',1,1,25),
-    ('riverbank','fish_golden',1,1,5)
+    ('riverbank','fish_golden',1,1,5),
+    ('copper_mine','ore_copper',1,3,65),
+    ('copper_mine','ore_iron',1,2,28),
+    ('copper_mine','ore_crystal',1,1,7),
+    ('whispering_forest','explore_herb',1,3,65),
+    ('whispering_forest','explore_relic',1,1,28),
+    ('whispering_forest','explore_amulet',1,1,7)
   ON CONFLICT (location_key,item_key) DO NOTHING;
 
   INSERT INTO economy_rpg_schema_version(version)
