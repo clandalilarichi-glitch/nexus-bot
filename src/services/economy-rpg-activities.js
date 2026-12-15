@@ -321,7 +321,7 @@ async function autocompleteRpgZones(interaction) {
          AND ($2='' OR name ILIKE $3 OR location_key ILIKE $3)
        ORDER BY required_level,name
        LIMIT 25`,
-      [activity.type,focused,\x27%\x27 + focused + \x27%\x27]
+      [activity.type, focused, '%' + focused + '%']
     );
     await interaction.respond(result.rows.map(zone => ({
       name: (zone.name + " · Nivel " + zone.required_level).slice(0,100),
