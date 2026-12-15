@@ -83,7 +83,7 @@ function madridDay(date=new Date()) {
   return values.year+"-"+values.month+"-"+values.day;
 }
 
-async function runProfessionMinigame(interaction, type, difficulty) {
+async function runProfessionMinigame(interaction, type, difficulty, task) {
   const level=Math.max(1,Math.min(3,Number(difficulty)||1));
   const symbols=["🔧","⚙️","🧲","💎","🪵","🧭","🪨","🌿"];
   let prompt="",correctIndex=0,labels=[];
@@ -92,20 +92,20 @@ async function runProfessionMinigame(interaction, type, difficulty) {
     const a=1+Math.floor(Math.random()*max);
     const b=1+Math.floor(Math.random()*max);
     const answer=a+b;
-    prompt="🧮 **Prueba de cálculo**\nResuelve: **"+a+" + "+b+" = ?**";
+    prompt="🧮 **Tarea:** "+task+"\n**Prueba de cálculo**\nResuelve: **"+a+" + "+b+" = ?**";
     const candidates=new Set([answer]);
     while(candidates.size<4){const offset=(Math.floor(Math.random()*9)+1)*(Math.random()<0.5?-1:1);candidates.add(Math.max(0,answer+offset));}
     labels=[...candidates].sort(()=>Math.random()-0.5).map(value=>({label:String(value),correct:value===answer}));
   } else if(type==="memory"){
     const sequence=Array.from({length:level+2},()=>symbols[Math.floor(Math.random()*symbols.length)]);
     const answer=sequence[sequence.length-1];
-    prompt="🧠 **Memoriza esta secuencia:**\n\n"+sequence.join("  ")+"\n\nObserva los símbolos...";
+    prompt="🧠 **Tarea:** "+task+"\n**Memoriza esta secuencia:**\n\n"+sequence.join("  ")+"\n\nObserva los símbolos...";
     const candidates=new Set([answer]);
     while(candidates.size<4)candidates.add(symbols[Math.floor(Math.random()*symbols.length)]);
     labels=[...candidates].sort(()=>Math.random()-0.5).map(value=>({label:value,correct:value===answer}));
   } else {
     const target=symbols[Math.floor(Math.random()*symbols.length)];
-    prompt="🎯 **Prueba de precisión**\nPulsa el botón que muestra este símbolo: **"+target+"**";
+    prompt="🎯 **Tarea:** "+task+"\n**Prueba de precisión**\nPulsa el botón que muestra este símbolo: **"+target+"**";
     const candidates=new Set([target]);
     while(candidates.size<4)candidates.add(symbols[Math.floor(Math.random()*symbols.length)]);
     labels=[...candidates].sort(()=>Math.random()-0.5).map(value=>({label:value,correct:value===target}));
@@ -193,7 +193,7 @@ async function workShift(interaction) {
     const streak=previousDay===day?Number(row.progress?.streak_count||1):previousDay===madridDay(new Date(Date.now()-86400000))?Number(row.progress?.streak_count||0)+1:1;
     const streakBonus=Math.min(10,streak)*Number(m.streak_bonus_percent||0);
     const base=Math.max(0,Number(m.base_reward||0));
-    const minigameSuccess=await runProfessionMinigame(interaction,m.minigame_type||"precision",m.difficulty||1);
+    const task=Array.isArray(m.tasks)&&m.tasks.length?m.tasks[Math.floor(Math.random()*m.tasks.length)]:"Completar tu jornada profesional";\n    const minigameSuccess=await runProfessionMinigame(interaction,m.minigame_type||"precision",m.difficulty||1,task);
     const reward=Math.floor(base*(1+streakBonus/100)*(minigameSuccess?1+Number(m.difficulty||1)*0.1:0.25));
     const xpGain=Math.max(0,Math.floor(Number(m.xp_per_shift||0)*(minigameSuccess?1:0.5)));
     const newXp=Number(row.xp)+xpGain;
