@@ -1,0 +1,80 @@
+import { env } from "../config/env.js";
+import { pool } from "../database/database.js";
+
+let syncInProgress = false;
+
+function getEconomyConfigUrl() {
+  if (!env.controlStatsUrl || !env.botStatsSecret) return null;
+  try {
+    const url = new URL(env.controlStatsUrl);
+    if (!url.pathname.endsWith("/api/internal/bot-stats")) return null;
+    url.pathname = url.pathname.replace(/\/api\/internal\/bot-stats$/, "/api/internal/economy-config");
+    url.search = "";
+    url.hash = "";
+    return url.toString();
+  } catch { return null; }
+}
+
+export async function syncEconomyConfigurations() {
+  const url = getEconomyConfigUrl();
+  if (!url) return { skipped: true, reason: "integration_not_configured" };
+  if (syncInProgress) return { skipped: true, reason: "sync_in_progress" };
+  syncInProgress = true;
+  try {
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${env.botStatsSecret}` },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error(`NEXUS CONTROL respondió HTTP ${response.status}.`);
+    const payload = await response.json();
+    if (!Array.isArray(payload?.configs)) throw new Error("Lista de configuraciones de Economía no válida.");
+    let applied = 0, skipped = 0;
+    for (const entry of payload.configs) {
+      if (!/^\d{17,20}$/.test(entry?.guildId || "") || !Array.isArray(entry?.items)) { skipped++; continue; }
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        for (const item of entry.items) {
+          if (!item || !/^[a-z0-9_-]{2,60}$/.test(item.item_key || "") ||
+              typeof item.name !== "string" || !item.name.trim() || item.name.length > 100 ||
+              !Number.isSafeInteger(item.price) || item.price < 1 ||
+              !["roles","objects","experience","customization","packs","weekly"].includes(item.category) ||
+              (item.stock !== null && (!Number.isSafeInteger(item.stock) || item.stock < 0))) {
+            throw new Error("Artículo inválido en la configuración de " + entry.guildId);
+          }
+          await client.query(
+            `INSERT INTO economy_shop_items
+             (guild_id,item_key,name,description,category,price,stock,weekly_only,active,metadata,updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,NOW())
+             ON CONFLICT (guild_id,item_key) DO UPDATE SET
+               name=EXCLUDED.name, description=EXCLUDED.description, category=EXCLUDED.category,
+               price=EXCLUDED.price, stock=EXCLUDED.stock, weekly_only=EXCLUDED.weekly_only,
+               active=EXCLUDED.active, metadata=EXCLUDED.metadata, updated_at=NOW()`,
+            [entry.guildId,item.item_key,item.name,item.description || "",item.category,item.price,
+             item.stock ?? null,Boolean(item.weekly_only),item.active !== false,JSON.stringify(item.metadata || {})]
+          );
+        }
+        const keys = entry.items.map(item => item.item_key);
+        if (keys.length) {
+          await client.query(
+            "UPDATE economy_shop_items SET active=FALSE, updated_at=NOW() WHERE guild_id=$1 AND NOT (item_key = ANY($2::varchar[]))",
+            [entry.guildId, keys]
+          );
+        } else {
+          await client.query("UPDATE economy_shop_items SET active=FALSE, updated_at=NOW() WHERE guild_id=$1", [entry.guildId]);
+        }
+        await client.query("COMMIT");
+        applied++;
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        skipped++;
+        console.error("[ECONOMÍA] No se pudo sincronizar la tienda de " + entry.guildId + ":", error);
+      } finally { client.release(); }
+    }
+    if (applied) console.log(`[ECONOMÍA] Tiendas sincronizadas: ${applied} servidor(es).`);
+    return { success: true, applied, skipped };
+  } catch (error) {
+    console.error("[ECONOMÍA] Error sincronizando catálogo:", error);
+    return { success: false, error };
+  } finally { syncInProgress = false; }
+}
