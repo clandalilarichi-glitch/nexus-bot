@@ -226,7 +226,11 @@ async function workShift(interaction) {
 }
 
 export async function handleEconomyRpgProfessionInteraction(interaction) {
-  if(interaction.isAutocomplete()){await autocompleteProfessions(interaction);return;}
+  if(!["profession","shift","professions"].includes(interaction.commandName))return;
+  if(interaction.isAutocomplete()){
+    if(interaction.commandName==="profession"&&interaction.options.getSubcommand(false)!=="join"){await interaction.respond([]);return;}
+    await autocompleteProfessions(interaction);return;
+  }
   if(!interaction.isChatInputCommand()||!interaction.inGuild())return;
   try {
     if(interaction.commandName==="professions") await listProfessions(interaction);
