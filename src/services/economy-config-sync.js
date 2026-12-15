@@ -51,12 +51,16 @@ export async function syncEconomyConfigurations() {
           !Number.isSafeInteger(voiceReward.daily_limit) || voiceReward.daily_limit < 1 || voiceReward.daily_limit > 1000000) { skipped++; continue; }
       const rpg = entry.rpg || { enabled: true, activities: {} };
       const rpgActivityKeys = ["fishing", "mining", "exploration", "woodcutting", "crafting", "pets", "professions", "market", "clubs", "golems"];
-      if (typeof rpg.enabled !== "boolean" || !rpg.activities || typeof rpg.activities !== "object" || Array.isArray(rpg.activities)) { skipped++; continue; }
+      let validRpg = typeof rpg.enabled === "boolean" && Boolean(rpg.activities) && typeof rpg.activities === "object" && !Array.isArray(rpg.activities);
+      const normalizedRpgActivities = {};
       for (const key of rpgActivityKeys) {
-        const setting = rpg.activities[key] || { enabled: true, cooldown_seconds: 300, reward_xp: 10 };
+        const setting = rpg.activities?.[key] || { enabled: true, cooldown_seconds: 300, reward_xp: 10 };
         if (typeof setting.enabled !== "boolean" || !Number.isSafeInteger(setting.cooldown_seconds) || setting.cooldown_seconds < 0 || setting.cooldown_seconds > 86400 ||
-            !Number.isSafeInteger(setting.reward_xp) || setting.reward_xp < 0 || setting.reward_xp > 1000000) { skipped++; continue; }
+            !Number.isSafeInteger(setting.reward_xp) || setting.reward_xp < 0 || setting.reward_xp > 1000000) validRpg = false;
+        normalizedRpgActivities[key] = setting;
       }
+      if (!validRpg) { skipped++; continue; }
+      const normalizedRpg = { enabled: rpg.enabled, activities: normalizedRpgActivities };
       const activities = entry.activities || {};
       for (const command of ["work", "crime", "slut"]) {
         const messages = activities[command] || {};
@@ -79,7 +83,7 @@ export async function syncEconomyConfigurations() {
         await client.query("BEGIN");
         await client.query(
           "INSERT INTO economy_settings (guild_id, settings, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (guild_id) DO UPDATE SET settings=economy_settings.settings || EXCLUDED.settings, updated_at=NOW()",
-          [entry.guildId, JSON.stringify({ robbery, activities, activity_rewards: activityRewards, rpg })]
+          [entry.guildId, JSON.stringify({ robbery, activities, activity_rewards: activityRewards, rpg: normalizedRpg })]
         );
         for (const item of entry.items) {
           if (!item || !/^[a-z0-9_-]{2,60}$/.test(item.item_key || "") ||
