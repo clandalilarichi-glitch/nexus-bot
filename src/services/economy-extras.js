@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from "discord.js";
 import { pool } from "../database/database.js";
-import { applyGlobalEconomyTransaction, transferGlobalEconomyCoins } from "../database/economy-rpg.js";
+import { applyGlobalEconomyTransaction, transferGlobalEconomyCoins, getGlobalEconomyWallet } from "../database/economy-rpg.js";
 
 const DEFAULT_ROBBERY_SETTINGS = { success_chance_percent: 50, cooldown_minutes: 60, max_amount: 5000, fine_percent: 25 };
 
@@ -97,16 +97,8 @@ async function handleRob(interaction) {
       [interaction.guildId, userIds]
     );
     const walletByUser = new Map(wallets.rows.map(row => [row.user_id, Number(row.balance)]));
-    const thiefBalance = walletByUser.get(interaction.user.id) ?? 0;
-    const victimBalance = walletByUser.get(target.id) ?? 0;
-    if (victimBalance < amount) {
-      await client.query("ROLLBACK");
-      await interaction.reply({
-        content: "Ese miembro no tiene suficientes monedas. Su saldo actual es **" + victimBalance.toLocaleString("es-ES") + " 🪙**.",
-        ephemeral: true
-      });
-      return;
-    }
+    const thiefWallet = await getGlobalEconomyWallet(interaction.user.id);
+    const thiefBalance = thiefWallet.balance;
     const previous = await client.query(
       `SELECT claimed_at FROM economy_claims
        WHERE guild_id=$1 AND user_id=$2 AND claim_type='rob'
