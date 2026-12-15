@@ -101,7 +101,7 @@ async function awardActivity({ guildId, userId, type, config, seedOnly = false }
 }
 
 export async function rewardChatActivity(message) {
-  if (!message.guildId || message.author?.bot || !message.member || message.webhookId) return;
+  if (!message.guildId || message.author?.bot || message.webhookId || message.content.trim().length < 5) return;
   try {
     const config = await getSettings(message.guildId);
     await awardActivity({ guildId:message.guildId,userId:message.author.id,type:"chat",config });
