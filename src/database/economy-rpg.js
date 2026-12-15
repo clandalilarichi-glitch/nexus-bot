@@ -80,14 +80,14 @@ const ECONOMY_RPG_SCHEMA = `
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
 
-  CREATE TABLE IF NOT EXISTS economy_inventory (
+  CREATE TABLE IF NOT EXISTS economy_global_inventory (
     user_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
     item_key VARCHAR(80) NOT NULL REFERENCES economy_items(item_key),
     quantity BIGINT NOT NULL DEFAULT 0 CHECK (quantity >= 0),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (user_id, item_key)
   );
-  CREATE INDEX IF NOT EXISTS idx_economy_inventory_item ON economy_inventory(item_key);
+  CREATE INDEX IF NOT EXISTS idx_economy_global_inventory_item ON economy_inventory(item_key);
 
   CREATE TABLE IF NOT EXISTS economy_item_instances (
     instance_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
