@@ -170,28 +170,38 @@ async function claimTicket(interaction, ticketId) {
 async function beginClose(client, ticket, actorId, channel, automatic=false) {
   const changed=await pool.query("UPDATE tickets SET status='awaiting_rating',closed_at=NOW() WHERE id=$1 AND status='open' RETURNING id",[ticket.id]);
   if(!changed.rowCount) return false;
-  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'closed',$3::jsonb)",[ticket.id,actorId,JSON.stringify({automatic})]);
-  await logTicketEvent(client, ticket.guild_id, "🔒 Ticket #" + ticket.id + " cerrado" + (automatic ? " automáticamente" : "") + " · <#" + ticket.channel_id + ">");
-  const staffText=ticket.claimed_by?`<@${ticket.claimed_by}>`:"No se registró una persona asignada.";
-  const closeEmbed=new EmbedBuilder()
-    .setColor(0x397de8)
-    .setTitle("🔒 Ticket cerrado")
-    .setDescription(`Tu ticket se ha cerrado${automatic?" automáticamente":""}.\n\n**Persona que atendió:** ${staffText}\n\n**Valora la atención recibida seleccionando de 1 a 5 estrellas:**`)
-    .addFields({name:"Solicitante",value:`<@${ticket.user_id}>`,inline:true},{name:"Ticket",value:`#${ticket.id}`,inline:true})
-    .setFooter({text:"NEXUS TICKETS · Tu opinión nos ayuda a mejorar"});
-  if (channel?.isTextBased() && !channel.isDMBased()) {
+  try {
+    if (!channel?.isTextBased() || channel.isDMBased()) {
+      throw new Error("El canal del ticket no está disponible.");
+    }
     await channel.permissionOverwrites.edit(ticket.user_id, {
       SendMessages: false,
       ViewChannel: true,
       ReadMessageHistory: true
-    }).catch(error => console.error("[TICKETS] No se pudieron ajustar los permisos al cerrar:", error));
+    });
+    const staffText=ticket.claimed_by?`<@\${ticket.claimed_by}>`:"No se registró una persona asignada.";
+    const closeEmbed=new EmbedBuilder()
+      .setColor(0x397de8)
+      .setTitle("🔒 Ticket cerrado")
+      .setDescription(`Tu ticket se ha cerrado${automatic?" automáticamente":""}.\n\n**Persona que atendió:** ${staffText}\n\n**Valora la atención recibida seleccionando de 1 a 5 estrellas:**`)
+      .addFields({name:"Solicitante",value:`<@\${ticket.user_id}>`,inline:true},{name:"Ticket",value:`#\${ticket.id}`,inline:true})
+      .setFooter({text:"NEXUS TICKETS · Tu opinión nos ayuda a mejorar"});
     await channel.send({
-      content: `<@${ticket.user_id}>`,
+      content: `<@\${ticket.user_id}>`,
       embeds: [closeEmbed],
       components: [ratingControls(ticket.id)],
       allowedMentions: { users: [ticket.user_id] }
     });
+  } catch (error) {
+    await pool.query("UPDATE tickets SET status='open',closed_at=NULL WHERE id=$1 AND status='awaiting_rating'",[ticket.id]).catch(rollbackError => {
+      console.error("[TICKETS] No se pudo revertir el cierre:", rollbackError);
+    });
+    console.error("[TICKETS] No se pudo completar el cierre; el ticket vuelve a estar abierto:", error);
+    throw error;
   }
+  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'closed',$3::jsonb)",[ticket.id,actorId,JSON.stringify({automatic})]);
+  await logTicketEvent(client, ticket.guild_id, "🔒 Ticket #" + ticket.id + " cerrado" + (automatic ? " automáticamente" : "") + " · <#" + ticket.channel_id + ">");
+  return true;
 }
 
 async function closeTicket(interaction,ticketId) {
