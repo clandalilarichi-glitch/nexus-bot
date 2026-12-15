@@ -495,7 +495,7 @@ async function upgradeRpgTool(interaction) {
     await client.query("ROLLBACK").catch(()=>{});
     throw error;
   } finally { client.release(); }
-  const rarity=["Común","Poco común","Rara","Épica","Legendaria","Mítica"][upgraded.level];
+  const rarity=["Común","Poco común","Rara","Épica","Legendaria","Legendaria"][upgraded.level];
   await interaction.reply({
     embeds:[new EmbedBuilder().setColor(0x9b59b6).setTitle("⚒️ ¡Herramienta mejorada!")
       .setDescription("**"+upgraded.name+"** ha alcanzado el nivel **"+upgraded.level+"/5**.\nRareza: **"+rarity+"**\nDurabilidad: **"+upgraded.durability+"/"+upgraded.max+"**.")
