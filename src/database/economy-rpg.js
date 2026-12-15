@@ -385,6 +385,26 @@ const ECONOMY_RPG_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_economy_audit_created ON economy_audit_log(created_at DESC);
 
+
+  INSERT INTO economy_items (item_key,name,description,item_type,rarity,base_value)
+  VALUES
+    ('fish_sardine','Sardina','Un pez pequeño y común del río.','fish','common',8),
+    ('fish_trout','Trucha','Una captura ágil y apreciada.','fish','uncommon',22),
+    ('fish_golden','Pez dorado','Una captura brillante y poco frecuente.','fish','rare',90),
+    ('bait_worm','Gusano','Cebo sencillo para pescar.','bait','common',2)
+  ON CONFLICT (item_key) DO NOTHING;
+
+  INSERT INTO economy_locations (location_key,name,description,activity_type,required_level,energy_cost,cooldown_seconds,active)
+  VALUES ('riverbank','Ribera tranquila','Una zona segura para aprender a pescar.','fishing',1,0,300,TRUE)
+  ON CONFLICT (location_key) DO NOTHING;
+
+  INSERT INTO economy_loot_tables (location_key,item_key,min_quantity,max_quantity,drop_weight)
+  VALUES
+    ('riverbank','fish_sardine',1,2,70),
+    ('riverbank','fish_trout',1,1,25),
+    ('riverbank','fish_golden',1,1,5)
+  ON CONFLICT (location_key,item_key) DO NOTHING;
+
   INSERT INTO economy_rpg_schema_version(version)
   VALUES (1)
   ON CONFLICT (version) DO NOTHING;
