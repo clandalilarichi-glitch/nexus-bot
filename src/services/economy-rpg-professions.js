@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
+import { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType } from "discord.js";
 import { pool } from "../database/database.js";
 import { applyGlobalEconomyTransaction, getGlobalEconomyWallet } from "../database/economy-rpg.js";
 import { recordWeeklyMissionProgress } from "./economy.js";
@@ -47,8 +47,8 @@ async function listProfessions(interaction) {
 
 async function joinProfession(interaction) {
   const key=interaction.options.getString("profesion",true);
-  const profile=await pool.query("SELECT level FROM economy_profiles WHERE user_id=$1",[interaction.user.id]);
-  const level=Number(profile.rows[0]?.level||1);
+  const wallet=await getGlobalEconomyWallet(interaction.user.id);
+  const level=Number(wallet.level||1);
   const result=await pool.query("SELECT profession_key,name,metadata FROM economy_professions WHERE profession_key=$1 AND active=TRUE",[key]);
   const profession=result.rows[0];
   if(!profession){await interaction.reply({content:"Esa profesión no está disponible. Consulta /professions.",ephemeral:true});return;}
@@ -81,6 +81,61 @@ function madridDay(date=new Date()) {
   const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Madrid",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
   const values=Object.fromEntries(parts.map(p=>[p.type,p.value]));
   return values.year+"-"+values.month+"-"+values.day;
+}
+
+async function runProfessionMinigame(interaction, type, difficulty) {
+  const level=Math.max(1,Math.min(3,Number(difficulty)||1));
+  const symbols=["🔧","⚙️","🧲","💎","🪵","🧭","🪨","🌿"];
+  let prompt="",correctIndex=0,labels=[];
+  if(type==="math"){
+    const max=level===1?12:level===2?35:90;
+    const a=1+Math.floor(Math.random()*max);
+    const b=1+Math.floor(Math.random()*max);
+    const answer=a+b;
+    prompt="🧮 **Prueba de cálculo**\nResuelve: **"+a+" + "+b+" = ?**";
+    const candidates=new Set([answer]);
+    while(candidates.size<4){const offset=(Math.floor(Math.random()*9)+1)*(Math.random()<0.5?-1:1);candidates.add(Math.max(0,answer+offset));}
+    labels=[...candidates].sort(()=>Math.random()-0.5).map(value=>({label:String(value),correct:value===answer}));
+  } else if(type==="memory"){
+    const sequence=Array.from({length:level+2},()=>symbols[Math.floor(Math.random()*symbols.length)]);
+    const answer=sequence[sequence.length-1];
+    prompt="🧠 **Memoriza esta secuencia:**\n\n"+sequence.join("  ")+"\n\nObserva los símbolos...";
+    const candidates=new Set([answer]);
+    while(candidates.size<4)candidates.add(symbols[Math.floor(Math.random()*symbols.length)]);
+    labels=[...candidates].sort(()=>Math.random()-0.5).map(value=>({label:value,correct:value===answer}));
+  } else {
+    const target=symbols[Math.floor(Math.random()*symbols.length)];
+    prompt="🎯 **Prueba de precisión**\nPulsa el botón que muestra este símbolo: **"+target+"**";
+    const candidates=new Set([target]);
+    while(candidates.size<4)candidates.add(symbols[Math.floor(Math.random()*symbols.length)]);
+    labels=[...candidates].sort(()=>Math.random()-0.5).map(value=>({label:value,correct:value===target}));
+  }
+  correctIndex=labels.findIndex(option=>option.correct);
+  const row=new ActionRowBuilder().addComponents(labels.map((option,index)=>
+    new ButtonBuilder().setCustomId("profession_"+interaction.id+"_"+index).setLabel(option.label).setStyle(ButtonStyle.Secondary)
+  ));
+  await interaction.reply({content:prompt,components:type==="memory"?[]:[row],ephemeral:true});
+  if(type==="memory"){
+    await new Promise(resolve=>setTimeout(resolve,1400+level*450));
+    await interaction.editReply({content:"🧠 **¿Cuál fue el último símbolo de la secuencia?**",components:[row]});
+  }
+  try {
+    const message=await interaction.fetchReply();
+    const choice=await message.awaitMessageComponent({
+      componentType:ComponentType.Button,
+      time:Math.max(8000,18000-level*2500),
+      filter:button=>button.user.id===interaction.user.id&&button.customId.startsWith("profession_"+interaction.id+"_")
+    });
+    const selected=Number(choice.customId.split("_").at(-1));
+    await choice.deferUpdate();
+    const success=selected===correctIndex;
+    await interaction.editReply({content:success?"<:success:> **¡Prueba superada!** Has completado el desafío profesional.":"❌ **Prueba fallida.** Has completado el turno, pero con una recompensa reducida.",components:[]});
+    return success;
+  } catch(error) {
+    if(error?.name!=="Error" && error?.code!=="InteractionCollectorError") throw error;
+    await interaction.editReply({content:"⌛ **Se agotó el tiempo.** El turno se registra como prueba fallida y la recompensa será reducida.",components:[]}).catch(()=>{});
+    return false;
+  }
 }
 
 async function workShift(interaction) {
@@ -138,8 +193,9 @@ async function workShift(interaction) {
     const streak=previousDay===day?Number(row.progress?.streak_count||1):previousDay===madridDay(new Date(Date.now()-86400000))?Number(row.progress?.streak_count||0)+1:1;
     const streakBonus=Math.min(10,streak)*Number(m.streak_bonus_percent||0);
     const base=Math.max(0,Number(m.base_reward||0));
-    const reward=Math.floor(base*(1+streakBonus/100));
-    const xpGain=Math.max(0,Number(m.xp_per_shift||0));
+    const minigameSuccess=await runProfessionMinigame(interaction,m.minigame_type||"precision",m.difficulty||1);
+    const reward=Math.floor(base*(1+streakBonus/100)*(minigameSuccess?1+Number(m.difficulty||1)*0.1:0.25));
+    const xpGain=Math.max(0,Math.floor(Number(m.xp_per_shift||0)*(minigameSuccess?1:0.5)));
     const newXp=Number(row.xp)+xpGain;
     const maxLevel=Number(row.max_level||50);
     const newLevel=Math.min(maxLevel,Math.floor(Math.sqrt(newXp/100))+1);
@@ -155,7 +211,7 @@ async function workShift(interaction) {
       [interaction.user.id,key,newLevel,newXp,JSON.stringify({streak_count:streak,last_shift_day:day})]
     );
     await client.query("COMMIT");
-    outcome={name:row.name,emoji:m.emoji||"💼",reward,balance:transaction.balance,xpGain,newLevel,maxLevel,task,streak,streakBonus,promotionEvery:Number(m.promotion_every_levels||5)};
+    outcome={name:row.name,emoji:m.emoji||"💼",reward,balance:transaction.balance,xpGain,newLevel,maxLevel,task,streak,streakBonus,promotionEvery:Number(m.promotion_every_levels||5),minigameSuccess};
   } catch(error) {
     await client.query("ROLLBACK").catch(()=>{});
     throw error;
@@ -166,7 +222,7 @@ async function workShift(interaction) {
     .setDescription("**Tarea:** "+outcome.task+"\nHas recibido **"+outcome.reward.toLocaleString("es-ES")+" 🪙** y **+"+outcome.xpGain+" XP**.")
     .addFields({name:"Nivel profesional",value:outcome.newLevel+"/"+outcome.maxLevel,inline:true},{name:"Racha",value:String(outcome.streak)+" días · +"+outcome.streakBonus+"%",inline:true},{name:"Monedero global",value:outcome.balance.toLocaleString("es-ES")+" 🪙",inline:true});
   if(promoted) embed.setFooter({text:"¡Ascenso profesional alcanzado!"});
-  await interaction.reply({embeds:[embed]});
+  await interaction.editReply({embeds:[embed],components:[]});
 }
 
 export async function handleEconomyRpgProfessionInteraction(interaction) {
@@ -179,6 +235,6 @@ export async function handleEconomyRpgProfessionInteraction(interaction) {
     else if(interaction.commandName==="shift") await workShift(interaction);
   } catch(error) {
     console.error("[PROFESIONES RPG] Error:",error);
-    await interaction.reply({content:"No se pudo completar la operación profesional. Inténtalo de nuevo más tarde.",ephemeral:true}).catch(()=>{});
+    const response={content:"No se pudo completar la operación profesional. Inténtalo de nuevo más tarde.",ephemeral:true};\n    if(interaction.replied||interaction.deferred) await interaction.followUp(response).catch(()=>{});\n    else await interaction.reply(response).catch(()=>{});
   }
 }
