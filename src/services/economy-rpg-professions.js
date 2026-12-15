@@ -144,7 +144,7 @@ async function workShift(interaction) {
   const config=await pool.query("SELECT settings FROM economy_settings WHERE guild_id=$1",[interaction.guildId]);
   const rpg=config.rows[0]?.settings?.rpg||{enabled:true,activities:{}};
   if(rpg.enabled===false||rpg.activities?.professions?.enabled===false){await interaction.reply({content:"Las profesiones RPG están desactivadas en este servidor.",ephemeral:true});return;}
-  await getGlobalEconomyWallet(interaction.user.id);
+  const globalWallet=await getGlobalEconomyWallet(interaction.user.id);
   const client=await pool.connect();
   let outcome;
   try {
@@ -200,11 +200,12 @@ async function workShift(interaction) {
     const maxLevel=Number(row.max_level||50);
     const newLevel=Math.min(maxLevel,Math.floor(Math.sqrt(newXp/100))+1);
     const task=Array.isArray(m.tasks)&&m.tasks.length?m.tasks[Math.floor(Math.random()*m.tasks.length)]:"Completar tu jornada profesional";
-    const transaction=await applyGlobalEconomyTransaction({
+    const shiftKey="profession-shift:"+interaction.user.id+":"+key+":"+new Date(row.shift_started_at).getTime();
+    const transaction=reward>0?await applyGlobalEconomyTransaction({
       userId:interaction.user.id,amount:reward,transactionType:"profession_salary",
-      idempotencyKey:"profession-shift:"+interaction.id,sourceGuildId:interaction.guildId,
+      idempotencyKey:shiftKey,sourceGuildId:interaction.guildId,
       metadata:{professionKey:key,streak,reward,xpGain}
-    });
+    }):{success:true,balance:globalWallet.balance};
     if(!transaction.success) throw new Error("No se pudo abonar el salario profesional.");
     await client.query(
       "UPDATE economy_user_professions SET profession_level=$3,xp=$4,last_worked_at=NOW(),shift_started_at=NULL,metadata=metadata || $5::jsonb WHERE user_id=$1 AND profession_key=$2",
