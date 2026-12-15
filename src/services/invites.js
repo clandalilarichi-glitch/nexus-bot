@@ -76,9 +76,7 @@ export async function initializeInviteTracking(client) {
         if (progress?.changed) {
           await syncVanityCommunityRoles(guild, settings, 0);
           console.warn("[VANITY] El enlace Vanity cambió en " + guild.id + "; se inició una nueva temporada.");
-        } else if (progress?.currentLevel > 0) {
-          await syncVanityCommunityRoles(guild, settings, progress.currentLevel);
-        }
+
       }
     }
   }
@@ -103,14 +101,6 @@ async function syncVanityCommunityRoles(guild, settings, level) {
   }
 }
 
-async function applyCurrentVanityRole(member, settings) {
-  const result = await pool.query("SELECT current_level FROM vanity_progress WHERE guild_id = $1", [member.guild.id]);
-  const level = Number(result.rows[0]?.current_level || 0);
-  if (level <= 0) return;
-  const configured = Array.isArray(settings?.vanity_levels) ? settings.vanity_levels : [];
-  const roleId = configured.find(item => Number(item.level) === level)?.roleId;
-  if (roleId && /^\\d{17,20}$/.test(roleId)) await member.roles.add(roleId, "Rol comunitario Vanity vigente").catch(error => console.warn("[VANITY] No se pudo asignar el rol vigente al nuevo miembro:", error.message));
-}
 export async function refreshVanityProgress(client) {
   for (const guild of client.guilds.cache.values()) {
     const settings = await getInvitesSettings(guild.id).catch(() => null);
@@ -215,7 +205,6 @@ export async function handleInviteMemberAdd(member) {
       inviterId: attribution.inviterId,
       inviteType: attribution.type
     });
-    if (settings.vanity_enabled) await applyCurrentVanityRole(member, settings);
     if (settings.enabled && settings.welcome_channel_id) {
       await sendConfiguredMessage(
         member.guild,
