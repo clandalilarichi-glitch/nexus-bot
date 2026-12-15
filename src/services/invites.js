@@ -291,7 +291,7 @@ export async function syncInviteRewardRoles(guild, inviterId = null, forceRemove
   const wasCleanedAfterPremiumLoss = inviteRewardCleanupCache.has(guild.id);
   inviteRewardCleanupCache.delete(guild.id);
   if (!inviterId) {
-    const configurationChanged = previousConfigSignature !== undefined && previousConfigSignature !== configSignature;
+    const configurationChanged = previousConfigSignature !== configSignature;
     if (wasCleanedAfterPremiumLoss || configurationChanged) {
       const inviters = await pool.query(
         `SELECT DISTINCT inviter_id FROM invite_uses
