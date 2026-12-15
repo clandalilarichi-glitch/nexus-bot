@@ -40,7 +40,9 @@ export const economyRpgActivityCommandDefinitions = [
     .addStringOption(o => o.setName("receta").setDescription("Receta que quieres fabricar.").setRequired(true).setAutocomplete(true))
     .addIntegerOption(o => o.setName("cantidad").setDescription("Número de veces que quieres fabricar.").setMinValue(1).setMaxValue(10).setRequired(false)).toJSON(),
   new SlashCommandBuilder().setName("repair").setDescription("Repara una herramienta usando materiales de tu inventario global.")
-    .addStringOption(o => o.setName("herramienta").setDescription("Herramienta que quieres reparar.").setRequired(true).setAutocomplete(true)).toJSON()
+    .addStringOption(o => o.setName("herramienta").setDescription("Herramienta que quieres reparar.").setRequired(true).setAutocomplete(true)).toJSON(),
+  new SlashCommandBuilder().setName("upgrade").setDescription("Mejora una herramienta para aumentar su nivel y durabilidad.")
+    .addStringOption(o => o.setName("herramienta").setDescription("Herramienta que quieres mejorar.").setRequired(true).setAutocomplete(true)).toJSON()
 ];
 
 function chooseWeighted(rows) {
@@ -401,6 +403,106 @@ const RPG_TOOL_REPAIR_COSTS = {
   tool_wooden_axe: [{ item_key:"wood_oak",quantity:2 },{ item_key:"ore_copper",quantity:1 }]
 };
 
+async function autocompleteUpgradeTools(interaction) {
+  const focused=String(interaction.options.getFocused() || "").trim();
+  try {
+    const result=await pool.query(
+      `SELECT i.item_key,i.name,MIN(ii.upgrade_level)::integer AS level,COUNT(ii.instance_id)::integer AS owned
+       FROM economy_item_instances ii JOIN economy_items i ON i.item_key=ii.item_key
+       WHERE ii.user_id=$1 AND i.item_type='tool' AND ii.upgrade_level<5
+         AND ($2='' OR i.name ILIKE $3 OR i.item_key ILIKE $3)
+       GROUP BY i.item_key,i.name ORDER BY MIN(ii.upgrade_level),i.name LIMIT 25`,
+      [interaction.user.id,focused,"%" + focused + "%"]
+    );
+    await interaction.respond(result.rows.map(row=>({
+      name:(row.name + " · Nivel " + row.level + "/5 · " + row.owned + " unidades").slice(0,100),
+      value:row.item_key
+    })));
+  } catch(error) {
+    console.error("[ECONOMÍA RPG] Error buscando herramientas para mejorar:",error);
+    await interaction.respond([]);
+  }
+}
+
+async function upgradeRpgTool(interaction) {
+  const itemKey=interaction.options.getString("herramienta",true);
+  const costs={
+    tool_wooden_rod:[{item_key:"wood_pine",quantity:3},{item_key:"ore_iron",quantity:1}],
+    tool_wooden_pickaxe:[{item_key:"wood_oak",quantity:3},{item_key:"ore_copper",quantity:2}],
+    tool_wooden_axe:[{item_key:"wood_oak",quantity:3},{item_key:"ore_copper",quantity:2}]
+  }[itemKey];
+  if(!costs) {
+    await interaction.reply({content:"Esta herramienta todavía no tiene materiales de mejora configurados.",ephemeral:true});
+    return;
+  }
+  const userId=interaction.user.id;
+  const client=await pool.connect();
+  let upgraded;
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO economy_profiles(user_id) VALUES($1) ON CONFLICT DO NOTHING",[userId]);
+    const tool=await client.query(
+      `SELECT ii.instance_id,ii.upgrade_level,ii.durability,ii.max_durability,i.name
+       FROM economy_item_instances ii JOIN economy_items i ON i.item_key=ii.item_key
+       WHERE ii.user_id=$1 AND ii.item_key=$2 AND ii.upgrade_level<5
+       ORDER BY ii.upgrade_level,ii.acquired_at LIMIT 1 FOR UPDATE OF ii`,
+      [userId,itemKey]
+    );
+    if(!tool.rowCount) {
+      await client.query("ROLLBACK");
+      await interaction.reply({content:"No tienes una herramienta mejorable de ese tipo o ya alcanzó el nivel máximo 5.",ephemeral:true});
+      return;
+    }
+    const currentLevel=Number(tool.rows[0].upgrade_level);
+    const multiplier=currentLevel+1;
+    const missing=[];
+    for(const cost of costs) {
+      const owned=await client.query(
+        "SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key=$2 FOR UPDATE",
+        [userId,cost.item_key]
+      );
+      const quantity=Number(owned.rows[0]?.quantity || 0);
+      const required=cost.quantity*multiplier;
+      if(quantity<required) {
+        const item=await client.query("SELECT name FROM economy_items WHERE item_key=$1",[cost.item_key]);
+        missing.push((item.rows[0]?.name || cost.item_key)+" ("+(required-quantity)+")");
+      }
+    }
+    if(missing.length) {
+      await client.query("ROLLBACK");
+      await interaction.reply({content:"Te faltan materiales para esta mejora: **"+missing.join("**, **")+"**.",ephemeral:true});
+      return;
+    }
+    for(const cost of costs) {
+      await client.query(
+        "UPDATE economy_global_inventory SET quantity=quantity-$3,updated_at=NOW() WHERE user_id=$1 AND item_key=$2",
+        [userId,cost.item_key,cost.quantity*multiplier]
+      );
+    }
+    const nextLevel=currentLevel+1;
+    const updated=await client.query(
+      `UPDATE economy_item_instances
+       SET upgrade_level=$2,
+           max_durability=COALESCE(max_durability,30)+5,
+           durability=LEAST(COALESCE(max_durability,30)+5,COALESCE(durability,max_durability,30)+5)
+       WHERE instance_id=$1
+       RETURNING durability,max_durability`,
+      [tool.rows[0].instance_id,nextLevel]
+    );
+    await client.query("COMMIT");
+    upgraded={name:tool.rows[0].name,level:nextLevel,durability:Number(updated.rows[0].durability),max:Number(updated.rows[0].max_durability)};
+  } catch(error) {
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  } finally { client.release(); }
+  const rarity=["Común","Poco común","Rara","Épica","Legendaria","Mítica"][upgraded.level];
+  await interaction.reply({
+    embeds:[new EmbedBuilder().setColor(0x9b59b6).setTitle("⚒️ ¡Herramienta mejorada!")
+      .setDescription("**"+upgraded.name+"** ha alcanzado el nivel **"+upgraded.level+"/5**.\nRareza: **"+rarity+"**\nDurabilidad: **"+upgraded.durability+"/"+upgraded.max+"**.")
+      .setFooter({text:"Cada mejora aumenta la durabilidad máxima en 5 y su coste en materiales."})]
+  });
+}
+
 async function autocompleteRepairTools(interaction) {
   const focused = String(interaction.options.getFocused() || "").trim();
   try {
@@ -606,6 +708,7 @@ export async function handleEconomyRpgActivityInteraction(interaction) {
   if (interaction.isAutocomplete()) {
     if (interaction.commandName === "craft") await autocompleteRpgRecipes(interaction);
     else if (interaction.commandName === "repair") await autocompleteRepairTools(interaction);
+    else if (interaction.commandName === "upgrade") await autocompleteUpgradeTools(interaction);
     else await autocompleteRpgZones(interaction);
     return;
   }
@@ -631,6 +734,14 @@ export async function handleEconomyRpgActivityInteraction(interaction) {
     catch (error) {
       console.error("[ECONOMÍA RPG] Error reparando herramienta:",error);
       await interaction.reply({content:"No se pudo reparar la herramienta. Inténtalo de nuevo más tarde.",ephemeral:true}).catch(()=>{});
+    }
+    return;
+  }
+  if (interaction.commandName === "upgrade") {
+    try { await upgradeRpgTool(interaction); }
+    catch (error) {
+      console.error("[ECONOMÍA RPG] Error mejorando herramienta:",error);
+      await interaction.reply({content:"No se pudo mejorar la herramienta. Inténtalo de nuevo más tarde.",ephemeral:true}).catch(()=>{});
     }
     return;
   }
