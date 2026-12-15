@@ -38,7 +38,9 @@ export const economyRpgActivityCommandDefinitions = [
   new SlashCommandBuilder().setName("recipes").setDescription("Consulta las recetas disponibles en el taller RPG.").toJSON(),
   new SlashCommandBuilder().setName("craft").setDescription("Fabrica un objeto usando los materiales de tu inventario global.")
     .addStringOption(o => o.setName("receta").setDescription("Receta que quieres fabricar.").setRequired(true).setAutocomplete(true))
-    .addIntegerOption(o => o.setName("cantidad").setDescription("Número de veces que quieres fabricar.").setMinValue(1).setMaxValue(10).setRequired(false)).toJSON()
+    .addIntegerOption(o => o.setName("cantidad").setDescription("Número de veces que quieres fabricar.").setMinValue(1).setMaxValue(10).setRequired(false)).toJSON(),
+  new SlashCommandBuilder().setName("repair").setDescription("Repara una herramienta usando materiales de tu inventario global.")
+    .addStringOption(o => o.setName("herramienta").setDescription("Herramienta que quieres reparar.").setRequired(true).setAutocomplete(true)).toJSON()
 ];
 
 function chooseWeighted(rows) {
@@ -393,6 +395,108 @@ async function craftRpgItem(interaction) {
   await interaction.reply({embeds:[embed]});
 }
 
+const RPG_TOOL_REPAIR_COSTS = {
+  tool_wooden_rod: [{ item_key:"wood_pine",quantity:2 },{ item_key:"bait_worm",quantity:1 }],
+  tool_wooden_pickaxe: [{ item_key:"wood_oak",quantity:2 },{ item_key:"ore_copper",quantity:1 }],
+  tool_wooden_axe: [{ item_key:"wood_oak",quantity:2 },{ item_key:"ore_copper",quantity:1 }]
+};
+
+async function autocompleteRepairTools(interaction) {
+  const focused = String(interaction.options.getFocused() || "").trim();
+  try {
+    const result = await pool.query(
+      `SELECT i.item_key,i.name,COUNT(ii.instance_id)::integer AS owned,
+              MIN(ii.durability) AS lowest_durability
+       FROM economy_item_instances ii
+       JOIN economy_items i ON i.item_key=ii.item_key
+       WHERE ii.user_id=$1 AND i.item_type='tool'
+         AND ii.max_durability IS NOT NULL AND ii.durability IS NOT NULL
+         AND ii.durability<ii.max_durability
+         AND ($2='' OR i.name ILIKE $3 OR i.item_key ILIKE $3)
+       GROUP BY i.item_key,i.name
+       ORDER BY MIN(ii.durability),i.name LIMIT 25`,
+      [interaction.user.id,focused,"%" + focused + "%"]
+    );
+    await interaction.respond(result.rows.map(row => ({
+      name:(row.name + " · " + row.lowest_durability + " de durabilidad · " + row.owned + " unidades").slice(0,100),
+      value:row.item_key
+    })));
+  } catch (error) {
+    console.error("[ECONOMÍA RPG] Error buscando herramientas para reparar:",error);
+    await interaction.respond([]);
+  }
+}
+
+async function repairRpgTool(interaction) {
+  const itemKey=interaction.options.getString("herramienta",true);
+  const costs=RPG_TOOL_REPAIR_COSTS[itemKey];
+  if (!costs) {
+    await interaction.reply({content:"Esa herramienta todavía no tiene un sistema de reparación configurado.",ephemeral:true});
+    return;
+  }
+  const userId=interaction.user.id;
+  const client=await pool.connect();
+  let repaired;
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING",[userId]);
+    const tool=await client.query(
+      `SELECT ii.instance_id,ii.durability,ii.max_durability,i.name
+       FROM economy_item_instances ii JOIN economy_items i ON i.item_key=ii.item_key
+       WHERE ii.user_id=$1 AND ii.item_key=$2
+         AND ii.durability IS NOT NULL AND ii.max_durability IS NOT NULL
+         AND ii.durability<ii.max_durability
+       ORDER BY ii.durability ASC,ii.acquired_at
+       LIMIT 1 FOR UPDATE OF ii`,
+      [userId,itemKey]
+    );
+    if (!tool.rowCount) {
+      await client.query("ROLLBACK");
+      await interaction.reply({content:"No tienes ninguna herramienta de ese tipo que necesite reparación.",ephemeral:true});
+      return;
+    }
+    const missing=[];
+    for (const cost of costs) {
+      const owned=await client.query(
+        "SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key=$2 FOR UPDATE",
+        [userId,cost.item_key]
+      );
+      const quantity=Number(owned.rows[0]?.quantity || 0);
+      if (quantity<cost.quantity) {
+        const item=await client.query("SELECT name FROM economy_items WHERE item_key=$1",[cost.item_key]);
+        missing.push((item.rows[0]?.name || cost.item_key) + " (" + (cost.quantity-quantity) + ")");
+      }
+    }
+    if (missing.length) {
+      await client.query("ROLLBACK");
+      await interaction.reply({content:"Te faltan materiales para reparar: **" + missing.join("**, **") + "**.",ephemeral:true});
+      return;
+    }
+    for (const cost of costs) {
+      await client.query(
+        "UPDATE economy_global_inventory SET quantity=quantity-$3,updated_at=NOW() WHERE user_id=$1 AND item_key=$2",
+        [userId,cost.item_key,cost.quantity]
+      );
+    }
+    const update=await client.query(
+      "UPDATE economy_item_instances SET durability=max_durability WHERE instance_id=$1 RETURNING durability,max_durability",
+      [tool.rows[0].instance_id]
+    );
+    await client.query("COMMIT");
+    repaired={name:tool.rows[0].name,before:Number(tool.rows[0].durability),after:Number(update.rows[0].durability),max:Number(update.rows[0].max_durability)};
+  } catch (error) {
+    await client.query("ROLLBACK").catch(()=>{});
+    throw error;
+  } finally {
+    client.release();
+  }
+  await interaction.reply({
+    embeds:[new EmbedBuilder().setColor(0x57f287).setTitle("🔧 Herramienta reparada")
+      .setDescription("Has reparado **" + repaired.name + "**. Su durabilidad ha pasado de **" + repaired.before + "/" + repaired.max + "** a **" + repaired.after + "/" + repaired.max + "**.")
+      .setFooter({text:"La reparación consume materiales de tu inventario global."})]
+  });
+}
+
 async function showRpgEnergy(interaction) {
   const userId = interaction.user.id;
   const client = await pool.connect();
@@ -501,6 +605,7 @@ async function autocompleteRpgZones(interaction) {
 export async function handleEconomyRpgActivityInteraction(interaction) {
   if (interaction.isAutocomplete()) {
     if (interaction.commandName === "craft") await autocompleteRpgRecipes(interaction);
+    else if (interaction.commandName === "repair") await autocompleteRepairTools(interaction);
     else await autocompleteRpgZones(interaction);
     return;
   }
@@ -518,6 +623,14 @@ export async function handleEconomyRpgActivityInteraction(interaction) {
     catch (error) {
       console.error("[ECONOMÍA RPG] Error fabricando objeto:", error);
       await interaction.reply({ content: "No se pudo completar la fabricación. Inténtalo de nuevo más tarde.", ephemeral: true }).catch(() => {});
+    }
+    return;
+  }
+  if (interaction.commandName === "repair") {
+    try { await repairRpgTool(interaction); }
+    catch (error) {
+      console.error("[ECONOMÍA RPG] Error reparando herramienta:",error);
+      await interaction.reply({content:"No se pudo reparar la herramienta. Inténtalo de nuevo más tarde.",ephemeral:true}).catch(()=>{});
     }
     return;
   }
