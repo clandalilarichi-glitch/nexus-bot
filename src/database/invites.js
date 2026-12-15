@@ -81,15 +81,48 @@ export async function getCachedGuildInvites(guildId) {
 }
 
 export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId, inviteType }) {
-  const result = await pool.query(
-    `INSERT INTO invite_uses
-       (guild_id, invite_code, inviter_id, invited_user_id, invite_type)
-     VALUES ($1,$2,$3,$4,$5)
-     RETURNING id`,
-    [guildId, inviteCode ?? "unknown", inviterId ?? null, userId,
-      ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown"]
-  );
-  return result.rows[0];
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const previous = await client.query(
+      `SELECT id, left_at FROM invite_uses
+       WHERE guild_id = $1 AND invited_user_id = $2
+       ORDER BY joined_at DESC LIMIT 1 FOR UPDATE`,
+      [guildId, userId]
+    );
+    let row;
+    if (previous.rows[0]) {
+      const existing = previous.rows[0];
+      if (existing.left_at) {
+        const updated = await client.query(
+          `UPDATE invite_uses SET left_at = NULL, rejoin_count = rejoin_count + 1,
+             invite_code = $2, inviter_id = COALESCE(inviter_id, $3),
+             invite_type = $4
+           WHERE id = $1 RETURNING id, rejoin_count`,
+          [existing.id, inviteCode ?? "unknown", inviterId ?? null,
+            ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown"]
+        );
+        row = updated.rows[0];
+      } else {
+        row = existing;
+      }
+    } else {
+      const inserted = await client.query(
+        `INSERT INTO invite_uses
+           (guild_id, invite_code, inviter_id, invited_user_id, invite_type)
+         VALUES ($1,$2,$3,$4,$5)
+         RETURNING id, rejoin_count`,
+        [guildId, inviteCode ?? "unknown", inviterId ?? null, userId,
+          ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown"]
+      );
+      row = inserted.rows[0];
+    }
+    await client.query("COMMIT");
+    return row;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release(); }
 }
 
 export async function recordInviteLeave(guildId, userId) {
