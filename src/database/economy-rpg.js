@@ -181,6 +181,7 @@ const ECONOMY_RPG_SCHEMA = `
     metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
     PRIMARY KEY (user_id, profession_key)
   );
+  ALTER TABLE economy_user_professions ADD COLUMN IF NOT EXISTS shift_started_at TIMESTAMPTZ;
 
   CREATE TABLE IF NOT EXISTS economy_pet_settings (
     settings_key VARCHAR(32) PRIMARY KEY,
