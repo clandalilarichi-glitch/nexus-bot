@@ -77,6 +77,48 @@ export async function syncEconomyConfigurations() {
         throw error;
       } finally { client.release(); }
     }
+    if (payload.rpg_items !== undefined && payload.rpg_items !== null) {
+      if (!Array.isArray(payload.rpg_items) || payload.rpg_items.length > 500) throw new Error("Catálogo global de objetos RPG no válido.");
+      const itemKeys = new Set();
+      const itemTypes = ["material","fish","ore","wood","tool","bait","consumable","egg","pet","recipe","treasure","furniture","collectible","other"];
+      const rarities = ["common","uncommon","rare","epic","legendary","mythic"];
+      for (const item of payload.rpg_items) {
+        if (!item || !/^[a-z0-9_]{2,80}$/.test(item.item_key || "") || itemKeys.has(item.item_key) ||
+            typeof item.name !== "string" || !item.name.trim() || item.name.length > 120 ||
+            typeof item.description !== "string" || item.description.length > 500 ||
+            !itemTypes.includes(item.item_type) || !rarities.includes(item.rarity) ||
+            typeof item.stackable !== "boolean" || !Number.isSafeInteger(item.max_stack) || item.max_stack < 1 || item.max_stack > 1000000 ||
+            !Number.isSafeInteger(item.base_value) || item.base_value < 0 || item.base_value > 1000000000 ||
+            typeof item.sellable !== "boolean" || typeof item.tradable !== "boolean" || typeof item.active !== "boolean" ||
+            (!item.stackable && item.max_stack !== 1) ||
+            (item.metadata !== undefined && (!item.metadata || typeof item.metadata !== "object" || Array.isArray(item.metadata)))) {
+          throw new Error("Definición de objeto RPG inválida.");
+        }
+        itemKeys.add(item.item_key);
+      }
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        for (const item of payload.rpg_items) {
+          await client.query(
+            `INSERT INTO economy_items
+             (item_key,name,description,item_type,rarity,stackable,max_stack,base_value,sellable,tradable,metadata,active,updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,NOW())
+             ON CONFLICT (item_key) DO UPDATE SET
+               name=EXCLUDED.name,description=EXCLUDED.description,item_type=EXCLUDED.item_type,
+               rarity=EXCLUDED.rarity,stackable=EXCLUDED.stackable,max_stack=EXCLUDED.max_stack,
+               base_value=EXCLUDED.base_value,sellable=EXCLUDED.sellable,tradable=EXCLUDED.tradable,
+               metadata=EXCLUDED.metadata,active=EXCLUDED.active,updated_at=NOW()`,
+            [item.item_key,item.name.trim(),item.description,item.item_type,item.rarity,item.stackable,item.max_stack,item.base_value,item.sellable,item.tradable,JSON.stringify(item.metadata || {}),item.active]
+          );
+        }
+        await client.query("UPDATE economy_items SET active=FALSE,updated_at=NOW() WHERE NOT (item_key = ANY($1::varchar[]))", [payload.rpg_items.map(item=>item.item_key)]);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally { client.release(); }
+    }
     let applied = 0, skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !Array.isArray(entry?.items)) { skipped++; continue; }
