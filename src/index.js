@@ -259,6 +259,7 @@ async function shutdown(signal) {
   if (ticketsSyncTimer) clearInterval(ticketsSyncTimer);
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
+  if (invitesSyncTimer) clearInterval(invitesSyncTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   client.destroy();
