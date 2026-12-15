@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
-import { getEconomyWallet } from "../database/economy.js";
+import { getEconomyWallet, transferEconomyCoins } from "../database/economy.js";
 
 const DAILY_REWARD = 100;
 const DAILY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -14,6 +14,12 @@ export const economyCommandDefinitions = [
   new SlashCommandBuilder()
     .setName("daily")
     .setDescription("Recoge tu recompensa diaria de monedas.")
+    .toJSON(),
+  new SlashCommandBuilder()
+    .setName("pay")
+    .setDescription("Transfiere monedas a otro miembro del servidor.")
+    .addUserOption(option => option.setName("usuario").setDescription("Miembro que recibirá las monedas.").setRequired(true))
+    .addIntegerOption(option => option.setName("cantidad").setDescription("Cantidad de monedas que quieres enviar.").setMinValue(1).setRequired(true))
     .toJSON()
 ];
 
@@ -92,6 +98,38 @@ async function claimDaily(guildId, userId) {
   }
 }
 
+async function handlePay(interaction) {
+  const recipient = interaction.options.getUser("usuario", true);
+  const amount = interaction.options.getInteger("cantidad", true);
+  if (recipient.bot) {
+    await interaction.reply({ content: "No puedes transferir monedas a un bot.", ephemeral: true });
+    return;
+  }
+  if (recipient.id === interaction.user.id) {
+    await interaction.reply({ content: "No puedes transferirte monedas a ti mismo.", ephemeral: true });
+    return;
+  }
+  const result = await transferEconomyCoins({
+    guildId: interaction.guildId,
+    fromUserId: interaction.user.id,
+    toUserId: recipient.id,
+    amount,
+    idempotencyKey: "pay:" + interaction.id
+  });
+  if (!result.success) {
+    const message = result.reason === "insufficient_funds"
+      ? "No tienes suficientes monedas. Tu saldo actual es **" + result.balance.toLocaleString("es-ES") + " 🪙**."
+      : "La cantidad no es válida para esta transferencia.";
+    await interaction.reply({ content: message, ephemeral: true });
+    return;
+  }
+  await interaction.reply({
+    content: " has transferido **" + amount.toLocaleString("es-ES") + " 🪙** a " + recipient.toString() +
+      ". Tu nuevo saldo es **" + result.senderBalance.toLocaleString("es-ES") + " 🪙**.",
+    allowedMentions: { users: [recipient.id] }
+  });
+}
+
 async function handleDaily(interaction) {
   const result = await claimDaily(interaction.guildId, interaction.user.id);
   if (!result.success) {
@@ -112,10 +150,11 @@ async function handleDaily(interaction) {
 
 export async function handleEconomyInteraction(interaction) {
   if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
-  if (interaction.commandName !== "balance" && interaction.commandName !== "daily") return;
+  if (!["balance", "daily", "pay"].includes(interaction.commandName)) return;
   try {
     if (interaction.commandName === "balance") await handleBalance(interaction);
-    else await handleDaily(interaction);
+    else if (interaction.commandName === "daily") await handleDaily(interaction);
+    else await handlePay(interaction);
   } catch (error) {
     console.error("[ECONOMÍA] Error procesando comando:", error);
     const message = "No se pudo completar la operación de Economía. Inténtalo de nuevo más tarde.";
