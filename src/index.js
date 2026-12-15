@@ -138,7 +138,7 @@ client.once("ready", async (readyClient) => {
   ticketsSyncTimer.unref?.();
 
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
-  ticketsSweepTimer = setInterval(() => { void processInactiveTickets(client); }, 60 * 1000);
+  ticketsSweepTimer = setInterval(() => { void processInactiveTickets(client).catch(error => console.error("[TICKETS] Error revisando inactividad:", error)); }, 60 * 1000);
   ticketsSweepTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
@@ -243,6 +243,8 @@ async function shutdown(signal) {
   if (communitySyncTimer) clearInterval(communitySyncTimer);
   if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
+  if (ticketsSyncTimer) clearInterval(ticketsSyncTimer);
+  if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   client.destroy();
