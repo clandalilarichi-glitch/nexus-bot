@@ -95,7 +95,7 @@ export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId,
     // Serializa las entradas/reincorporaciones del mismo miembro dentro del servidor.
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", [guildId, userId]);
     const previous = await client.query(
-      `SELECT id, left_at FROM invite_uses
+      `SELECT id, left_at, inviter_id, invite_type FROM invite_uses
        WHERE guild_id = $1 AND invited_user_id = $2
        ORDER BY joined_at DESC LIMIT 1 FOR UPDATE`,
       [guildId, userId]
@@ -108,7 +108,7 @@ export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId,
           `UPDATE invite_uses SET left_at = NULL, rejoin_count = rejoin_count + 1,
              invite_code = $2, inviter_id = COALESCE(inviter_id, $3),
              invite_type = CASE WHEN $4 = 'unknown' THEN invite_type ELSE $4 END
-           WHERE id = $1 RETURNING id, rejoin_count`,
+           WHERE id = $1 RETURNING id, rejoin_count, inviter_id, invite_type`,
           [existing.id, inviteCode ?? "unknown", inviterId ?? null,
             ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown"]
         );
@@ -121,7 +121,7 @@ export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId,
         `INSERT INTO invite_uses
            (guild_id, invite_code, inviter_id, invited_user_id, invite_type)
          VALUES ($1,$2,$3,$4,$5)
-         RETURNING id, rejoin_count`,
+         RETURNING id, rejoin_count, inviter_id, invite_type`,
         [guildId, inviteCode ?? "unknown", inviterId ?? null, userId,
           ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown"]
       );
