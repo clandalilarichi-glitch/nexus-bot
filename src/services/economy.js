@@ -3,6 +3,170 @@ import { pool } from "../database/database.js";
 import { getEconomyWallet, transferEconomyCoins } from "../database/economy.js";
 
 const DAILY_REWARD = 100;
+const WEEKLY_MISSIONS = [
+  { key: "messages_100", title: "Conversador", description: "Envía 100 mensajes en el servidor.", type: "messages", target: 100, reward: 250 },
+  { key: "messages_300", title: "Muy activo", description: "Envía 300 mensajes en el servidor.", type: "messages", target: 300, reward: 600 },
+  { key: "daily_3", title: "Constancia diaria", description: "Recoge tu recompensa diaria 3 veces.", type: "daily", target: 3, reward: 400 },
+  { key: "work_5", title: "A trabajar", description: "Completa 5 jornadas de trabajo.", type: "work", target: 5, reward: 350 },
+  { key: "invite_1", title: "Una nueva cara", description: "Consigue 1 invitación válida.", type: "invites", target: 1, reward: 500 },
+  { key: "shop_2", title: "Cliente habitual", description: "Compra 2 artículos en la tienda.", type: "shop_purchase", target: 2, reward: 300 },
+  { key: "giveaway_1", title: "Participa", description: "Participa en 1 sorteo o evento.", type: "community", target: 1, reward: 250 }
+];
+
+function getMadridWeekKey(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  const localDate = new Date(Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day)));
+  const day = (localDate.getUTCDay() + 6) % 7;
+  localDate.setUTCDate(localDate.getUTCDate() - day);
+  return localDate.toISOString().slice(0, 10);
+}
+
+async function ensureWeeklyMissions(guildId, weekKey) {
+  for (const mission of WEEKLY_MISSIONS) {
+    await pool.query(
+      `INSERT INTO economy_weekly_missions
+       (guild_id, week_key, mission_key, title, description, mission_type, target, reward)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (guild_id, week_key, mission_key) DO NOTHING`,
+      [guildId, weekKey, mission.key, mission.title, mission.description, mission.type, mission.target, mission.reward]
+    );
+  }
+}
+
+export async function recordWeeklyMissionProgress({ guildId, userId, type, amount = 1 }) {
+  if (!guildId || !userId || !Number.isSafeInteger(amount) || amount <= 0) return;
+  const weekKey = getMadridWeekKey();
+  await ensureWeeklyMissions(guildId, weekKey);
+  await pool.query(
+    `INSERT INTO economy_mission_progress
+     (guild_id, user_id, week_key, mission_key, progress)
+     SELECT $1, $2, $3, mission_key, LEAST($4, target)
+     FROM economy_weekly_missions
+     WHERE guild_id = $1 AND week_key = $3 AND mission_type = $5
+     ON CONFLICT (guild_id, user_id, week_key, mission_key)
+     DO UPDATE SET
+       progress = LEAST(economy_weekly_missions.target,
+         economy_mission_progress.progress + EXCLUDED.progress),
+       completed_at = CASE
+         WHEN LEAST(economy_weekly_missions.target,
+           economy_mission_progress.progress + EXCLUDED.progress) >= economy_weekly_missions.target
+         THEN COALESCE(economy_mission_progress.completed_at, NOW())
+         ELSE economy_mission_progress.completed_at END,
+       updated_at = NOW()`,
+    [guildId, userId, weekKey, amount, type]
+  );
+}
+
+async function handleMissions(interaction) {
+  const weekKey = getMadridWeekKey();
+  await ensureWeeklyMissions(interaction.guildId, weekKey);
+  const result = await pool.query(
+    `SELECT m.mission_key, m.title, m.description, m.target, m.reward,
+            COALESCE(p.progress, 0) AS progress, p.completed_at, p.claimed_at
+     FROM economy_weekly_missions m
+     LEFT JOIN economy_mission_progress p
+       ON p.guild_id = m.guild_id AND p.week_key = m.week_key
+       AND p.mission_key = m.mission_key AND p.user_id = $3
+     WHERE m.guild_id = $1 AND m.week_key = $2
+     ORDER BY m.mission_key`,
+    [interaction.guildId, weekKey, interaction.user.id]
+  );
+  const lines = result.rows.map(mission => {
+    const progress = Number(mission.progress);
+    const status = mission.claimed_at ? " <a:done:0>Reclamada" :
+      progress >= Number(mission.target) ? "✅ Completada · usa /missionclaim" : "🔄 En progreso";
+    return "**" + mission.title + "** — " + mission.description +
+      "\\nProgreso: **" + progress + "/" + mission.target + "** · Premio: **" +
+      Number(mission.reward).toLocaleString("es-ES") + " 🪙**\\n" + status;
+  });
+  await interaction.reply({
+    content: "**Misiones semanales**\\nSemana desde el lunes: " + weekKey +
+      "\\n\\n" + lines.join("\\n\\n"),
+    ephemeral: true
+  });
+}
+
+async function handleMissionClaim(interaction) {
+  const missionKey = interaction.options.getString("mision", true);
+  const weekKey = getMadridWeekKey();
+  await ensureWeeklyMissions(interaction.guildId, weekKey);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const missionResult = await client.query(
+      `SELECT m.title, m.target, m.reward, p.progress, p.claimed_at
+       FROM economy_weekly_missions m
+       LEFT JOIN economy_mission_progress p
+         ON p.guild_id = m.guild_id AND p.week_key = m.week_key
+         AND p.mission_key = m.mission_key AND p.user_id = $3
+       WHERE m.guild_id = $1 AND m.week_key = $2 AND m.mission_key = $4
+       FOR UPDATE OF m`,
+      [interaction.guildId, weekKey, interaction.user.id, missionKey]
+    );
+    const mission = missionResult.rows[0];
+    if (!mission) {
+      await client.query("ROLLBACK");
+      await interaction.reply({ content: "No existe esa misión esta semana. Consulta /missions.", ephemeral: true });
+      return;
+    }
+    if (!mission.progress || Number(mission.progress) < Number(mission.target)) {
+      await client.query("ROLLBACK");
+      await interaction.reply({ content: "Todavía no has completado esta misión.", ephemeral: true });
+      return;
+    }
+    if (mission.claimed_at) {
+      await client.query("ROLLBACK");
+      await interaction.reply({ content: "Ya has reclamado esta recompensa.", ephemeral: true });
+      return;
+    }
+    await client.query(
+      `INSERT INTO economy_wallets (guild_id, user_id) VALUES ($1,$2)
+       ON CONFLICT (guild_id,user_id) DO NOTHING`,
+      [interaction.guildId, interaction.user.id]
+    );
+    const wallet = await client.query(
+      "SELECT balance FROM economy_wallets WHERE guild_id=$1 AND user_id=$2 FOR UPDATE",
+      [interaction.guildId, interaction.user.id]
+    );
+    const reward = Number(mission.reward);
+    const balance = Number(wallet.rows[0].balance) + reward;
+    if (!Number.isSafeInteger(balance)) throw new Error("El saldo supera el límite admitido.");
+    const idempotencyKey = "mission:" + weekKey + ":" + missionKey;
+    await client.query(
+      `INSERT INTO economy_transactions
+       (guild_id,user_id,amount,balance_after,transaction_type,idempotency_key,metadata)
+       VALUES ($1,$2,$3,$4,'mission_reward',$5,$6::jsonb)`,
+      [interaction.guildId, interaction.user.id, reward, balance, idempotencyKey,
+       JSON.stringify({ missionKey, weekKey })]
+    );
+    await client.query(
+      `UPDATE economy_wallets SET balance=$3, lifetime_earned=lifetime_earned+$4, updated_at=NOW()
+       WHERE guild_id=$1 AND user_id=$2`,
+      [interaction.guildId, interaction.user.id, balance, reward]
+    );
+    await client.query(
+      `UPDATE economy_mission_progress SET claimed_at=NOW(), updated_at=NOW()
+       WHERE guild_id=$1 AND user_id=$2 AND week_key=$3 AND mission_key=$4`,
+      [interaction.guildId, interaction.user.id, weekKey, missionKey]
+    );
+    await client.query("COMMIT");
+    await interaction.reply({
+      content: "¡Has reclamado **" + reward.toLocaleString("es-ES") +
+        " 🪙** por la misión **" + mission.title + "**! Tu saldo es **" +
+        balance.toLocaleString("es-ES") + " 🪙**.",
+      ephemeral: true
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 const DAILY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export const economyCommandDefinitions = [
@@ -14,6 +178,15 @@ export const economyCommandDefinitions = [
   new SlashCommandBuilder()
     .setName("daily")
     .setDescription("Recoge tu recompensa diaria de monedas.")
+    .toJSON(),
+  new SlashCommandBuilder()
+    .setName("missions")
+    .setDescription("Consulta tus misiones semanales y su progreso.")
+    .toJSON(),
+  new SlashCommandBuilder()
+    .setName("missionclaim")
+    .setDescription("Reclama la recompensa de una misión completada.")
+    .addStringOption(option => option.setName("mision").setDescription("Clave de la misión completada.").setRequired(true).addChoices(...WEEKLY_MISSIONS.map(m => ({ name: m.title, value: m.key }))))
     .toJSON(),
   new SlashCommandBuilder()
     .setName("pay")
@@ -150,11 +323,13 @@ async function handleDaily(interaction) {
 
 export async function handleEconomyInteraction(interaction) {
   if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
-  if (!["balance", "daily", "pay"].includes(interaction.commandName)) return;
+  if (!["balance", "daily", "pay", "missions", "missionclaim"].includes(interaction.commandName)) return;
   try {
     if (interaction.commandName === "balance") await handleBalance(interaction);
     else if (interaction.commandName === "daily") await handleDaily(interaction);
-    else await handlePay(interaction);
+    else if (interaction.commandName === "pay") await handlePay(interaction);
+    else if (interaction.commandName === "missions") await handleMissions(interaction);
+    else await handleMissionClaim(interaction);
   } catch (error) {
     console.error("[ECONOMÍA] Error procesando comando:", error);
     const message = "No se pudo completar la operación de Economía. Inténtalo de nuevo más tarde.";
