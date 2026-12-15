@@ -112,7 +112,7 @@ export async function syncEconomyConfigurations() {
             [item.item_key,item.name.trim(),item.description,item.item_type,item.rarity,item.stackable,item.max_stack,item.base_value,item.sellable,item.tradable,JSON.stringify(item.metadata || {}),item.active]
           );
         }
-        await client.query("UPDATE economy_items SET active=FALSE,updated_at=NOW() WHERE NOT (item_key = ANY($1::varchar[]))", [payload.rpg_items.map(item=>item.item_key)]);
+        await client.query("UPDATE economy_items SET active=FALSE,updated_at=NOW() WHERE metadata->>'guildShopCategory' IS NULL AND NOT (item_key = ANY($1::varchar[]))", [payload.rpg_items.map(item=>item.item_key)]);
         await client.query("COMMIT");
       } catch (error) {
         await client.query("ROLLBACK").catch(() => {});
