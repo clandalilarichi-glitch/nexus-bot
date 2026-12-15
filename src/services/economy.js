@@ -55,11 +55,16 @@ export async function recordWeeklyMissionProgress({ guildId, userId, type, amoun
      WHERE guild_id = $1 AND week_key = $3 AND mission_type = $5
      ON CONFLICT (guild_id, user_id, week_key, mission_key)
      DO UPDATE SET
-       progress = LEAST(economy_weekly_missions.target,
+       progress = LEAST(
+         (SELECT target FROM economy_weekly_missions
+          WHERE guild_id=EXCLUDED.guild_id AND week_key=EXCLUDED.week_key
+            AND mission_key=EXCLUDED.mission_key),
          economy_mission_progress.progress + EXCLUDED.progress),
        completed_at = CASE
-         WHEN LEAST(economy_weekly_missions.target,
-           economy_mission_progress.progress + EXCLUDED.progress) >= economy_weekly_missions.target
+         WHEN economy_mission_progress.progress + EXCLUDED.progress >=
+           (SELECT target FROM economy_weekly_missions
+            WHERE guild_id=EXCLUDED.guild_id AND week_key=EXCLUDED.week_key
+              AND mission_key=EXCLUDED.mission_key)
          THEN COALESCE(economy_mission_progress.completed_at, NOW())
          ELSE economy_mission_progress.completed_at END,
        updated_at = NOW()`,
