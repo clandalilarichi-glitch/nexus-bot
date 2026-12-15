@@ -96,11 +96,11 @@ async function activePet(c,userId,lock=false) {
 async function buyPetFood(interaction) {
   const quantity=interaction.options.getInteger("cantidad")??1;
   const c=await pool.connect();
-  const settings=await getPetSettings(c);
-  const cost=settings.food_price*quantity;
   try {
     await c.query("BEGIN");
     await ensurePetProfile(c,interaction.user.id);
+    const settings=await getPetSettings(c);
+    const cost=settings.food_price*quantity;
     const wallet=await c.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
     if(Number(wallet.rows[0].balance)<cost){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas **"+cost+" monedas** para comprar "+quantity+" comida(s).",ephemeral:true});}
     const balance=Number(wallet.rows[0].balance)-cost;
