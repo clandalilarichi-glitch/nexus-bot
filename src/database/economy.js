@@ -1,0 +1,200 @@
+import { pool } from "./database.js";
+
+const ECONOMY_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS economy_settings (
+    guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    currency_name VARCHAR(30) NOT NULL DEFAULT 'monedas',
+    currency_emoji VARCHAR(20) NOT NULL DEFAULT '🪙',
+    settings JSONB NOT NULL DEFAULT '{}'::JSONB,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS economy_wallets (
+    guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    user_id VARCHAR(20) NOT NULL,
+    balance BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    lifetime_earned BIGINT NOT NULL DEFAULT 0 CHECK (lifetime_earned >= 0),
+    lifetime_spent BIGINT NOT NULL DEFAULT 0 CHECK (lifetime_spent >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (guild_id, user_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS economy_transactions (
+    id BIGSERIAL PRIMARY KEY,
+    guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    user_id VARCHAR(20) NOT NULL,
+    amount BIGINT NOT NULL CHECK (amount <> 0),
+    balance_after BIGINT NOT NULL CHECK (balance_after >= 0),
+    transaction_type VARCHAR(40) NOT NULL,
+    idempotency_key VARCHAR(160),
+    metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_economy_transactions_idempotency
+    ON economy_transactions(guild_id, user_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+
+  CREATE INDEX IF NOT EXISTS idx_economy_transactions_history
+    ON economy_transactions(guild_id, user_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS economy_claims (
+    guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    user_id VARCHAR(20) NOT NULL,
+    claim_type VARCHAR(40) NOT NULL,
+    claim_key VARCHAR(120) NOT NULL,
+    reward_amount BIGINT NOT NULL CHECK (reward_amount >= 0),
+    claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (guild_id, user_id, claim_type, claim_key)
+  );
+`;
+
+export async function initializeEconomyDatabase() {
+  await pool.query(ECONOMY_SCHEMA);
+  console.log("[ECONOMÍA] Base de datos preparada.");
+}
+
+function validateTransaction(guildId, userId, amount, transactionType) {
+  if (!/^\\d{17,20}$/.test(String(guildId)) || !/^\\d{17,20}$/.test(String(userId))) {
+    throw new TypeError("El servidor o el usuario no tiene un ID de Discord válido.");
+  }
+  if (!Number.isSafeInteger(amount) || amount === 0) {
+    throw new TypeError("La cantidad debe ser un entero seguro distinto de cero.");
+  }
+  if (typeof transactionType !== "string" || !/^[a-z][a-z0-9_]{1,39}$/.test(transactionType)) {
+    throw new TypeError("El tipo de transacción no es válido.");
+  }
+}
+
+/**
+ * Registra un movimiento en el monedero central.
+ * Los importes positivos añaden monedas y los negativos las descuentan.
+ * Una clave de idempotencia impide procesar dos veces la misma recompensa.
+ */
+export async function applyEconomyTransaction({
+  guildId,
+  userId,
+  amount,
+  transactionType,
+  idempotencyKey = null,
+  metadata = {}
+}) {
+  validateTransaction(guildId, userId, amount, transactionType);
+  if (idempotencyKey !== null && (typeof idempotencyKey !== "string" || idempotencyKey.length < 1 || idempotencyKey.length > 160)) {
+    throw new TypeError("La clave de idempotencia no es válida.");
+  }
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    throw new TypeError("Los metadatos deben ser un objeto.");
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO economy_wallets (guild_id, user_id)
+       VALUES ($1, $2)
+       ON CONFLICT (guild_id, user_id) DO NOTHING`,
+      [guildId, userId]
+    );
+
+    const walletResult = await client.query(
+      "SELECT balance FROM economy_wallets WHERE guild_id = $1 AND user_id = $2 FOR UPDATE",
+      [guildId, userId]
+    );
+
+    if (idempotencyKey) {
+      const duplicateResult = await client.query(
+        `SELECT id, amount, balance_after
+         FROM economy_transactions
+         WHERE guild_id = $1 AND user_id = $2 AND idempotency_key = $3`,
+        [guildId, userId, idempotencyKey]
+      );
+      if (duplicateResult.rowCount > 0) {
+        await client.query("COMMIT");
+        const duplicate = duplicateResult.rows[0];
+        return {
+          success: true,
+          duplicate: true,
+          balance: Number(duplicate.balance_after),
+          transactionId: Number(duplicate.id)
+        };
+      }
+    }
+
+    const currentBalance = Number(walletResult.rows[0].balance);
+    const nextBalance = currentBalance + amount;
+    if (!Number.isSafeInteger(nextBalance) || nextBalance < 0) {
+      await client.query("ROLLBACK");
+      return { success: false, reason: "insufficient_funds", balance: currentBalance };
+    }
+
+    const transactionResult = await client.query(
+      `INSERT INTO economy_transactions (
+         guild_id, user_id, amount, balance_after, transaction_type, idempotency_key, metadata
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+       RETURNING id`,
+      [guildId, userId, amount, nextBalance, transactionType, idempotencyKey, JSON.stringify(metadata)]
+    );
+
+    await client.query(
+      `UPDATE economy_wallets
+       SET balance = $3,
+           lifetime_earned = lifetime_earned + CASE WHEN $4 > 0 THEN $4 ELSE 0 END,
+           lifetime_spent = lifetime_spent + CASE WHEN $4 < 0 THEN ABS($4) ELSE 0 END,
+           updated_at = NOW()
+       WHERE guild_id = $1 AND user_id = $2`,
+      [guildId, userId, nextBalance, amount]
+    );
+
+    await client.query("COMMIT");
+    return {
+      success: true,
+      duplicate: false,
+      balance: nextBalance,
+      transactionId: Number(transactionResult.rows[0].id)
+    };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function getEconomyWallet(guildId, userId) {
+  const result = await pool.query(
+    `INSERT INTO economy_wallets (guild_id, user_id)
+     VALUES ($1, $2)
+     ON CONFLICT (guild_id, user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+     RETURNING guild_id, user_id, balance, lifetime_earned, lifetime_spent, created_at, updated_at`,
+    [guildId, userId]
+  );
+  const wallet = result.rows[0];
+  return {
+    ...wallet,
+    balance: Number(wallet.balance),
+    lifetime_earned: Number(wallet.lifetime_earned),
+    lifetime_spent: Number(wallet.lifetime_spent)
+  };
+}
+
+export async function getEconomyHistory(guildId, userId, limit = 10) {
+  const safeLimit = Math.min(50, Math.max(1, Math.trunc(Number(limit) || 10)));
+  const result = await pool.query(
+    `SELECT id, amount, balance_after, transaction_type, metadata, created_at
+     FROM economy_transactions
+     WHERE guild_id = $1 AND user_id = $2
+     ORDER BY created_at DESC, id DESC
+     LIMIT $3`,
+    [guildId, userId, safeLimit]
+  );
+  return result.rows.map(row => ({
+    ...row,
+    id: Number(row.id),
+    amount: Number(row.amount),
+    balance_after: Number(row.balance_after)
+  }));
+}
