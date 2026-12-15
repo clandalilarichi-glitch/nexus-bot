@@ -241,6 +241,7 @@ export async function handleEconomyRpgProfessionInteraction(interaction) {
   } catch(error) {
     console.error("[PROFESIONES RPG] Error:",error);
     const response={content:"No se pudo completar la operación profesional. Inténtalo de nuevo más tarde.",ephemeral:true};
-    if(interaction.replied||interaction.deferred) await interaction.followUp(response).catch(()=>{});\n    else await interaction.reply(response).catch(()=>{});
+    if(interaction.replied||interaction.deferred) await interaction.followUp(response).catch(()=>{});
+    else await interaction.reply(response).catch(()=>{});
   }
 }
