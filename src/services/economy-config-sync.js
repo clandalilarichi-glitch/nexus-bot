@@ -50,7 +50,6 @@ export async function syncEconomyConfigurations() {
           "INSERT INTO economy_settings (guild_id, settings, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (guild_id) DO UPDATE SET settings=economy_settings.settings || EXCLUDED.settings, updated_at=NOW()",
           [entry.guildId, JSON.stringify({ robbery, activities })]
         );
-        await client.query("BEGIN");
         for (const item of entry.items) {
           if (!item || !/^[a-z0-9_-]{2,60}$/.test(item.item_key || "") ||
               typeof item.name !== "string" || !item.name.trim() || item.name.length > 100 ||
