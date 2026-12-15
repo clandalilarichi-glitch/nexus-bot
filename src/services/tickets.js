@@ -175,7 +175,16 @@ async function claimTicket(interaction, ticketId) {
   const member=await getInteractionMember(interaction);
   if(!isStaff(member,roles)){await interaction.reply({content:"Solo el staff puede reclamar este ticket.",ephemeral:true});return;}
   if(ticket.claimed_by && ticket.claimed_by!==interaction.user.id){await interaction.reply({content:`Este ticket ya lo está atendiendo <@${ticket.claimed_by}>.`,ephemeral:true});return;}
-  await pool.query("UPDATE tickets SET claimed_by=$2,last_activity_at=NOW() WHERE id=$1",[ticketId,interaction.user.id]);
+  // Reclamo atómico: evita que dos miembros del staff se asignen el mismo ticket a la vez.
+  const claimed=await pool.query(
+    "UPDATE tickets SET claimed_by=$2,last_activity_at=NOW() WHERE id=$1 AND status='open' AND (claimed_by IS NULL OR claimed_by=$2) RETURNING id",
+    [ticketId,interaction.user.id]
+  );
+  if(!claimed.rowCount){
+    const current=(await pool.query("SELECT claimed_by FROM tickets WHERE id=$1",[ticketId])).rows[0];
+    await interaction.reply({content:current?.claimed_by? `Este ticket ya lo está atendiendo <@${current.claimed_by}>.` : "Este ticket ya no está disponible.",ephemeral:true});
+    return;
+  }
   await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'claimed')",[ticketId,interaction.user.id]);
   await logTicketEvent(interaction.client, interaction.guildId, "🧑‍💼 Ticket #" + ticketId + " asignado a " + interaction.user.tag + " · <#" + ticket.channel_id + ">");
   await interaction.reply({content:`<@${interaction.user.id}> se ha hecho cargo de este ticket.`});
