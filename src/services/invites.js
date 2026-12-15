@@ -9,6 +9,7 @@ import {
   updateVanityProgress,
   getInviteLeaderboard,
   getInviteRewardLevels,
+  getManagedInviteRewardRoleIds,
   getActiveRegularInvites
 } from "../database/invites.js";
 
@@ -262,7 +263,7 @@ async function getJoinAttribution(guild) {
 
 export async function syncInviteRewardRoles(guild, inviterId = null, forceRemove = false) {
   const levels = await getInviteRewardLevels(guild.id);
-  const roleIds = [...new Set(levels.map(level => level.role_id).filter(id => /^\\d{17,20}$/.test(id || "")))];
+  const roleIds = [...new Set(await getManagedInviteRewardRoleIds(guild.id))].filter(id => /^\\d{17,20}$/.test(id || ""));
   if (!roleIds.length) return;
   const guildSettings = await getGuildSettings(guild.id);
   const premium = guildSettings?.premium_status === "premium_permanent";
