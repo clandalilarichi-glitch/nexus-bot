@@ -85,7 +85,7 @@ export async function initializeInviteTracking(client) {
         });
         if (progress?.changed) {
           const previousRoleIds = Array.isArray(settings.vanity_levels)
-            ? settings.vanity_levels.map(item => item.roleId).filter(id => /^\\d{17,20}$/.test(id || ""))
+            ? settings.vanity_levels.map(item => item.roleId).filter(id => /^\d{17,20}$/.test(id || ""))
             : [];
           const roles = previousRoleIds.map(id => guild.roles.cache.get(id)).filter(Boolean);
           if (roles.length) {
@@ -263,7 +263,7 @@ async function getJoinAttribution(guild) {
 
 export async function syncInviteRewardRoles(guild, inviterId = null, forceRemove = false) {
   const levels = await getInviteRewardLevels(guild.id);
-  const roleIds = [...new Set(await getManagedInviteRewardRoleIds(guild.id))].filter(id => /^\\d{17,20}$/.test(id || ""));
+  const roleIds = [...new Set(await getManagedInviteRewardRoleIds(guild.id))].filter(id => /^\d{17,20}$/.test(id || ""));
   if (!roleIds.length) return;
   const guildSettings = await getGuildSettings(guild.id);
   const premium = guildSettings?.premium_status === "premium_permanent";
