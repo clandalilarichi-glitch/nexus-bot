@@ -19,6 +19,7 @@ import { syncCommunityConfigurations } from "./services/community-config-sync.js
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
 import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
+import { handleInviteMemberAdd, handleInviteMemberRemove, handleInvitesInteraction, initializeInviteTracking, invitesCommandDefinitions } from "./services/invites.js";
 import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCleanup, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import {
@@ -28,7 +29,7 @@ import {
 } from "./services/community-events.js";
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites]
 });
 
 const STATS_SYNC_INTERVAL = 5 * 60 * 1000;
@@ -91,7 +92,7 @@ async function syncGlobalStats() {
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -121,6 +122,7 @@ client.once("ready", async (readyClient) => {
   await syncLevelsConfigurations();
   await syncTicketsConfigurations(readyClient);
   await syncInvitesConfigurations();
+  await initializeInviteTracking(readyClient);
   await processInactiveTickets(readyClient);
   await processRatedTicketCleanup(readyClient);
   await syncCommunityChannels(readyClient);
@@ -177,6 +179,7 @@ client.on("interactionCreate", (interaction) => {
   void handleCommunityRoleInteraction(interaction);
   void handleLevelsInteraction(interaction);
   void handleTicketsInteraction(interaction);
+  void handleInvitesInteraction(interaction);
   void handleModerationInteraction(interaction).catch((error) => {
     console.error("[MODERACIÓN] Error procesando comando:", error);
   });
@@ -188,6 +191,7 @@ client.on("messageCreate", (message) => {
 });
 
 client.on("guildMemberAdd", (member) => {
+  void handleInviteMemberAdd(member);
   void handleCommunityMemberAdd(member);
   void (async () => {
     try {
@@ -213,6 +217,7 @@ client.on("guildMemberUpdate", (oldMember, newMember) => {
 });
 
 client.on("guildMemberRemove", (member) => {
+  void handleInviteMemberRemove(member);
   void handleCommunityMemberRemove(member);
   void (async () => {
     try {
@@ -227,6 +232,7 @@ client.on("guildMemberRemove", (member) => {
 client.on("guildCreate", async (guild) => {
   try {
     await registerGuild(guild);
+    await initializeInviteTracking({ guilds: { cache: new Map([[guild.id, guild]]) } });
     await syncPremiumEntitlements();
     await syncGlobalStats();
   } catch (error) {
