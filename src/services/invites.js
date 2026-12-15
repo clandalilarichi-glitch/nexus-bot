@@ -209,7 +209,8 @@ async function handleInviteStats(interaction) {
   const result = await pool.query(
     `SELECT COUNT(*) FILTER (WHERE invite_type = 'regular')::INTEGER AS total,
             COUNT(*) FILTER (WHERE invite_type = 'regular' AND left_at IS NULL)::INTEGER AS active,
-            COUNT(*) FILTER (WHERE invite_type = 'regular' AND left_at IS NOT NULL)::INTEGER AS left
+            COUNT(*) FILTER (WHERE invite_type = 'regular' AND left_at IS NOT NULL)::INTEGER AS left,
+            COALESCE(SUM(rejoin_count) FILTER (WHERE invite_type = 'regular'), 0)::INTEGER AS rejoins
      FROM invite_uses WHERE guild_id = $1 AND inviter_id = $2`,
     [interaction.guildId, target.id]
   );
@@ -219,7 +220,8 @@ async function handleInviteStats(interaction) {
     .addFields(
       { name: "Invitaciones válidas", value: String(stats.total), inline: true },
       { name: "Miembros dentro", value: String(stats.active), inline: true },
-      { name: "Salidas", value: String(stats.left), inline: true }
+      { name: "Salidas", value: String(stats.left), inline: true },
+      { name: "Reincorporaciones", value: String(stats.rejoins), inline: true }
     );
   await interaction.reply({ embeds: [embed], ephemeral: false });
 }
