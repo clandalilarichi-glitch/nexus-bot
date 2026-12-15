@@ -423,6 +423,13 @@ const ECONOMY_RPG_SCHEMA = `
     ('wood_worldtree','Madera del árbol mundo','Una madera mítica casi imposible de obtener.','wood','legendary',500)
   ON CONFLICT (item_key) DO NOTHING;
 
+  INSERT INTO economy_items (item_key,name,description,item_type,rarity,base_value,stackable,max_stack,active,metadata)
+  VALUES
+    ('tool_wooden_rod','Caña de pesca sencilla','Una caña básica fabricada en el taller.','tool','common',45,FALSE,1,TRUE,'{"max_durability":30,"tool_category":"fishing"}'::jsonb),
+    ('tool_wooden_pickaxe','Pico de madera reforzado','Un pico artesanal para trabajos mineros básicos.','tool','common',65,FALSE,1,TRUE,'{"max_durability":35,"tool_category":"mining"}'::jsonb),
+    ('tool_wooden_axe','Hacha de madera reforzada','Un hacha artesanal para trabajos de tala.','tool','common',55,FALSE,1,TRUE,'{"max_durability":35,"tool_category":"woodcutting"}'::jsonb)
+  ON CONFLICT (item_key) DO NOTHING;
+
   INSERT INTO economy_locations (location_key,name,description,activity_type,required_level,energy_cost,cooldown_seconds,active,metadata)
   VALUES
     ('riverbank','Ribera tranquila','Una zona segura para aprender a pescar.','fishing',1,0,300,TRUE,'{}'::jsonb),
@@ -475,6 +482,24 @@ const ECONOMY_RPG_SCHEMA = `
     ('worldtree_sanctuary','wood_redwood',1,2,70),
     ('worldtree_sanctuary','wood_worldtree',1,1,30)
   ON CONFLICT (location_key,item_key) DO NOTHING;
+
+  INSERT INTO economy_recipes (recipe_key,output_item_key,output_quantity,required_level,duration_seconds,active,metadata)
+  VALUES
+    ('wooden_fishing_rod','tool_wooden_rod',1,1,0,TRUE,'{"crafting_xp":12}'::jsonb),
+    ('wooden_pickaxe','tool_wooden_pickaxe',1,2,0,TRUE,'{"crafting_xp":16}'::jsonb),
+    ('wooden_axe','tool_wooden_axe',1,2,0,TRUE,'{"crafting_xp":14}'::jsonb)
+  ON CONFLICT (recipe_key) DO NOTHING;
+
+  INSERT INTO economy_recipe_ingredients (recipe_key,item_key,quantity)
+  VALUES
+    ('wooden_fishing_rod','wood_pine',3),
+    ('wooden_fishing_rod','bait_worm',1),
+    ('wooden_pickaxe','wood_oak',3),
+    ('wooden_pickaxe','ore_copper',2),
+    ('wooden_pickaxe','explore_herb',1),
+    ('wooden_axe','wood_oak',3),
+    ('wooden_axe','ore_copper',1)
+  ON CONFLICT (recipe_key,item_key) DO NOTHING;
 
   INSERT INTO economy_rpg_schema_version(version)
   VALUES (1)
