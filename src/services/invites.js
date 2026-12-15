@@ -173,6 +173,16 @@ export async function refreshVanityProgress(client) {
   }
 }
 
+function getSafeInviteImageUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 async function sendConfiguredMessage(guild, channelId, content, imageUrl) {
   if (!channelId) return;
   const channel = await guild.channels.fetch(channelId).catch(() => null);
@@ -180,8 +190,9 @@ async function sendConfiguredMessage(guild, channelId, content, imageUrl) {
     console.warn("[INVITACIONES] Canal no válido: " + channelId + " en " + guild.id);
     return;
   }
-  const payload = imageUrl
-    ? { embeds: [new EmbedBuilder().setDescription(content).setImage(imageUrl)], allowedMentions: { parse: [], users: [] } }
+  const safeImageUrl = getSafeInviteImageUrl(imageUrl);
+  const payload = safeImageUrl
+    ? { embeds: [new EmbedBuilder().setDescription(content).setImage(safeImageUrl)], allowedMentions: { parse: [], users: [] } }
     : { content, allowedMentions: { parse: [], users: [] } };
   await channel.send(payload);
 }
@@ -201,6 +212,8 @@ async function logInvite(guild, settings, title, description, color = 0x5865f2) 
   const channel = await guild.channels.fetch(settings.log_channel_id).catch(() => null);
   if (!channel?.isTextBased() || typeof channel.send !== "function") return;
   const embed = new EmbedBuilder().setColor(color).setTitle(title).setDescription(description).setTimestamp();
+  const imageUrl = getSafeInviteImageUrl(settings.welcome_image_url);
+  if (imageUrl) embed.setImage(imageUrl);
   await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(error => {
     console.error("[INVITACIONES] No se pudo publicar el registro en " + guild.id + ":", error);
   });
