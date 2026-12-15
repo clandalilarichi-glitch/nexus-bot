@@ -327,18 +327,61 @@ const ACTIVITY_CONFIG = {
 
 const DEFAULT_ACTIVITY_MESSAGES = {
   work: {
-    success: "{user}, has terminado tu jornada y has ganado {amount} 🪙. Tu saldo es {balance} 🪙.",
-    failure: "{user}, has terminado tu jornada, pero hoy no has conseguido recompensa."
+    success: [
+      "💼 {user}, jornada completada. Has ganado {amount} 🪙. Saldo: {balance} 🪙.",
+      "🛠️ ¡Buen trabajo, {user}! Tu esfuerzo vale {amount} 🪙. Ahora tienes {balance} 🪙.",
+      "📦 {user}, has terminado el turno y cobrado {amount} 🪙. Saldo total: {balance} 🪙.",
+      "☕ Nómina lista para {user}: +{amount} 🪙. Tu monedero tiene {balance} 🪙.",
+      "⭐ {user}, hoy has cumplido. Recibes {amount} 🪙 y te quedas con {balance} 🪙."
+    ],
+    failure: [
+      "😓 {user}, hoy no ha salido el trabajo. Vuelve a intentarlo más tarde.",
+      "📉 Mala jornada, {user}. Esta vez te vas sin cobrar.",
+      "🧰 {user}, el turno ha sido complicado y no has conseguido recompensa.",
+      "🌧️ Hoy no era tu día, {user}. No has ganado monedas.",
+      "🕒 {user}, has terminado la jornada, pero esta vez no hay paga extra."
+    ]
   },
   crime: {
-    success: "{user}, ¡el golpe ha salido bien! Has conseguido {amount} 🪙. Tu saldo es {balance} 🪙.",
-    failure: "{user}, te han descubierto. Has pagado una multa de {fine} 🪙. Tu saldo es {balance} 🪙."
+    success: [
+      "🕶️ {user}, ¡el golpe ha salido perfecto! Te llevas {amount} 🪙. Saldo: {balance} 🪙.",
+      "💰 ¡Botín conseguido, {user}! Has ganado {amount} 🪙. Ahora tienes {balance} 🪙.",
+      "🚗 {user}, has conseguido escapar con {amount} 🪙. Tu saldo es {balance} 🪙.",
+      "🎯 Operación exitosa: {user} consigue {amount} 🪙. Saldo actual: {balance} 🪙.",
+      "🥷 Nadie te ha detenido, {user}. Has conseguido {amount} 🪙."
+    ],
+    failure: [
+      "🚨 {user}, te han descubierto y pagas {fine} 🪙 de multa. Saldo: {balance} 🪙.",
+      "👮 ¡Alto ahí, {user}! La operación ha fallado. Multa: {fine} 🪙.",
+      "🚔 {user}, la policía ha frustrado el golpe. Pierdes {fine} 🪙.",
+      "📛 Mala suerte, {user}: te han pillado y la multa asciende a {fine} 🪙.",
+      "⛓️ {user}, el plan salió mal. Has pagado {fine} 🪙 y te quedan {balance} 🪙."
+    ]
   },
   slut: {
-    success: "{user}, tu aventura de humor ha salido bien y has ganado {amount} 🪙. Tu saldo es {balance} 🪙.",
-    failure: "{user}, tu aventura de humor no ha dado recompensa esta vez."
+    success: [
+      "🎉 {user}, ¡tu aventura ha salido genial! Ganas {amount} 🪙. Saldo: {balance} 🪙.",
+      "🍀 Día de suerte para {user}: +{amount} 🪙. Ahora tienes {balance} 🪙.",
+      "✨ {user}, has triunfado en tu actividad y recibes {amount} 🪙.",
+      "🎊 ¡Premio para {user}! Has conseguido {amount} 🪙. Saldo: {balance} 🪙.",
+      "🌟 {user}, la suerte está de tu lado. Te llevas {amount} 🪙."
+    ],
+    failure: [
+      "😅 {user}, esta vez la suerte no te ha acompañado. ¡Otra será!",
+      "🙈 Vaya, {user}... hoy no has conseguido monedas.",
+      "🍂 No ha sido tu día, {user}. Esta aventura no da recompensa.",
+      "🤷 {user}, el resultado no ha sido el esperado. No ganas monedas esta vez.",
+      "🎭 Final inesperado para {user}: hoy te quedas sin premio."
+    ]
   }
 };
+
+function pickActivityMessage(value, fallback) {
+  const messages = Array.isArray(value) ? value : (typeof value === "string" ? [value] : []);
+  const valid = messages.filter(message => typeof message === "string" && message.trim());
+  const choices = valid.length ? valid : fallback;
+  return choices[Math.floor(Math.random() * choices.length)];
+}
 
 function renderActivityMessage(template, values) {
   return String(template || "")
@@ -418,8 +461,8 @@ async function handleEconomyActivity(interaction, command) {
     );
     const custom = settings.rows[0]?.activities?.[command] || {};
     const template = success
-      ? (custom.success || DEFAULT_ACTIVITY_MESSAGES[command].success)
-      : (custom.failure || DEFAULT_ACTIVITY_MESSAGES[command].failure);
+      ? pickActivityMessage(custom.success, DEFAULT_ACTIVITY_MESSAGES[command].success)
+      : pickActivityMessage(custom.failure, DEFAULT_ACTIVITY_MESSAGES[command].failure);
     result = { success, reward, fine, balance: balanceAfter, template };
     await client.query("COMMIT");
   } catch (error) {
