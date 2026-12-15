@@ -1,0 +1,232 @@
+import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
+import { pool } from "../database/database.js";
+import {
+  cacheGuildInvites,
+  getInvitesSettings,
+  recordInviteJoin,
+  recordInviteLeave,
+  updateVanityProgress,
+  getInviteLeaderboard
+} from "../database/invites.js";
+
+const inviteCache = new Map();
+
+export const invitesCommandDefinitions = [
+  new SlashCommandBuilder()
+    .setName("invites")
+    .setDescription("Consulta las invitaciones de un miembro.")
+    .addSubcommand(sub => sub.setName("stats").setDescription("Muestra el resumen de invitaciones.")
+      .addUserOption(option => option.setName("usuario").setDescription("Miembro que quieres consultar.").setRequired(false)))
+    .addSubcommand(sub => sub.setName("top").setDescription("Muestra el ranking de invitadores."))
+    .toJSON()
+];
+
+function inviteSnapshot(collection) {
+  return new Map([...collection.values()].map(invite => [invite.code, {
+    uses: Number(invite.uses || 0),
+    inviterId: invite.inviter?.id ?? null
+  }]));
+}
+
+async function fetchVanity(guild) {
+  try {
+    const data = await guild.fetchVanityData();
+    return { code: data?.code ?? null, uses: Number(data?.uses || 0) };
+  } catch (error) {
+    if (error?.code !== 50013 && error?.code !== 50001) {
+      console.warn("[INVITACIONES] No se pudo consultar Vanity en " + guild.id + ":", error.message);
+    }
+    return null;
+  }
+}
+
+async function fetchInvites(guild) {
+  try {
+    const collection = await guild.invites.fetch();
+    const snapshot = inviteSnapshot(collection);
+    inviteCache.set(guild.id, snapshot);
+    await cacheGuildInvites(guild.id, [...collection.values()].map(invite => ({
+      code: invite.code,
+      inviterId: invite.inviter?.id ?? null,
+      uses: Number(invite.uses || 0),
+      maxUses: Number(invite.maxUses || 0),
+      expiresAt: invite.expiresAt ?? null,
+      isVanity: false
+    })));
+    return { collection, snapshot };
+  } catch (error) {
+    if (error?.code !== 50013 && error?.code !== 50001) {
+      console.warn("[INVITACIONES] No se pudieron consultar invitaciones en " + guild.id + ":", error.message);
+    }
+    return null;
+  }
+}
+
+export async function initializeInviteTracking(client) {
+  for (const guild of client.guilds.cache.values()) {
+    await fetchInvites(guild);
+    const settings = await getInvitesSettings(guild.id).catch(() => null);
+    if (settings?.vanity_enabled) {
+      const vanity = await fetchVanity(guild);
+      if (vanity) {
+        const progress = await updateVanityProgress(guild.id, vanity.code, vanity.uses, settings.vanity_levels).catch(error => {
+          console.error("[VANITY] No se pudo inicializar el contador en " + guild.id + ":", error);
+          return null;
+        });
+        if (progress?.changed) {
+          console.warn("[VANITY] El enlace Vanity cambió en " + guild.id + "; se inició una nueva temporada.");
+        }
+      }
+    }
+  }
+}
+
+async function sendConfiguredMessage(guild, channelId, content, imageUrl) {
+  if (!channelId) return;
+  const channel = await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel?.isTextBased() || typeof channel.send !== "function") {
+    console.warn("[INVITACIONES] Canal no válido: " + channelId + " en " + guild.id);
+    return;
+  }
+  const payload = imageUrl
+    ? { embeds: [new EmbedBuilder().setDescription(content).setImage(imageUrl)], allowedMentions: { parse: [], users: [] } }
+    : { content, allowedMentions: { parse: [], users: [] } };
+  await channel.send(payload);
+}
+
+function welcomeText(template, member, inviter) {
+  return String(template || "¡Bienvenido/a {user}! Invitado por {inviter}.")
+    .replaceAll("{user}", "<@" + member.id + ">")
+    .replaceAll("{username}", member.user.username)
+    .replaceAll("{server}", member.guild.name)
+    .replaceAll("{inviter}", inviter ? "<@" + inviter + ">" : "una invitación desconocida")
+    .replaceAll("{invites}", "—")
+    .slice(0, 1900);
+}
+
+async function logInvite(guild, settings, title, description, color = 0x5865f2) {
+  if (!settings?.log_channel_id) return;
+  const channel = await guild.channels.fetch(settings.log_channel_id).catch(() => null);
+  if (!channel?.isTextBased() || typeof channel.send !== "function") return;
+  const embed = new EmbedBuilder().setColor(color).setTitle(title).setDescription(description).setTimestamp();
+  await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(error => {
+    console.error("[INVITACIONES] No se pudo publicar el registro en " + guild.id + ":", error);
+  });
+}
+
+async function getJoinAttribution(guild) {
+  const before = inviteCache.get(guild.id) ?? new Map();
+  const fetched = await fetchInvites(guild);
+  let used = null;
+  if (fetched) {
+    for (const invite of fetched.collection.values()) {
+      const previousUses = before.get(invite.code)?.uses ?? 0;
+      if (Number(invite.uses || 0) > previousUses) {
+        used = invite;
+        break;
+      }
+    }
+  }
+  if (used) return { type: "regular", code: used.code, inviterId: used.inviter?.id ?? null };
+
+  const settings = await getInvitesSettings(guild.id).catch(() => null);
+  if (settings?.vanity_enabled) {
+    const vanity = await fetchVanity(guild);
+    if (vanity) {
+      const progress = await updateVanityProgress(guild.id, vanity.code, vanity.uses, settings.vanity_levels);
+      if (progress?.changed) {
+        await logInvite(guild, settings, "Enlace Vanity modificado", "El código Vanity cambió. Se ha iniciado una nueva temporada y el progreso anterior ya no se conserva.", 0xfee75c);
+      }
+      if (progress?.delta > 0) {
+        await logInvite(guild, settings, "Uso de enlace Vanity", "Se han registrado " + progress.delta + " uso(s) nuevos. Progreso de temporada: **" + progress.totalUses + "** usos.", 0x57f287);
+      }
+      return { type: "vanity", code: vanity.code || "vanity", inviterId: null };
+    }
+  }
+  return { type: "unknown", code: "unknown", inviterId: null };
+}
+
+export async function handleInviteMemberAdd(member) {
+  try {
+    const settings = await getInvitesSettings(member.guild.id);
+    if (!settings) return;
+    const attribution = await getJoinAttribution(member.guild);
+    await recordInviteJoin({
+      guildId: member.guild.id,
+      userId: member.id,
+      inviteCode: attribution.code,
+      inviterId: attribution.inviterId,
+      inviteType: attribution.type
+    });
+    if (settings.enabled && settings.welcome_channel_id) {
+      await sendConfiguredMessage(
+        member.guild,
+        settings.welcome_channel_id,
+        welcomeText(settings.welcome_message, member, attribution.inviterId),
+        settings.welcome_image_url
+      ).catch(error => console.error("[INVITACIONES] No se pudo enviar la bienvenida:", error));
+    }
+    const source = attribution.type === "regular"
+      ? "Invitación de <@" + attribution.inviterId + "> (código " + attribution.code + ")."
+      : attribution.type === "vanity" ? "Enlace Vanity del servidor." : "No se pudo identificar la invitación utilizada.";
+    await logInvite(member.guild, settings, "Nuevo miembro", "<@" + member.id + "> se ha unido.\n" + source, 0x57f287);
+  } catch (error) {
+    console.error("[INVITACIONES] Error registrando entrada en " + member.guild.id + ":", error);
+  }
+}
+
+export async function handleInviteMemberRemove(member) {
+  try {
+    const settings = await getInvitesSettings(member.guild.id);
+    await recordInviteLeave(member.guild.id, member.id);
+    if (settings) await logInvite(member.guild, settings, "Miembro salió", "<@" + member.id + "> ha abandonado el servidor.", 0xed4245);
+  } catch (error) {
+    console.error("[INVITACIONES] Error registrando salida en " + member.guild.id + ":", error);
+  }
+}
+
+async function handleInviteStats(interaction) {
+  const target = interaction.options.getUser("usuario") ?? interaction.user;
+  const result = await pool.query(
+    `SELECT COUNT(*) FILTER (WHERE invite_type = 'regular')::INTEGER AS total,
+            COUNT(*) FILTER (WHERE invite_type = 'regular' AND left_at IS NULL)::INTEGER AS active,
+            COUNT(*) FILTER (WHERE invite_type = 'regular' AND left_at IS NOT NULL)::INTEGER AS left
+     FROM invite_uses WHERE guild_id = $1 AND inviter_id = $2`,
+    [interaction.guildId, target.id]
+  );
+  const stats = result.rows[0];
+  const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("Invitaciones de " + target.username)
+    .setThumbnail(target.displayAvatarURL())
+    .addFields(
+      { name: "Invitaciones válidas", value: String(stats.total), inline: true },
+      { name: "Miembros dentro", value: String(stats.active), inline: true },
+      { name: "Salidas", value: String(stats.left), inline: true }
+    );
+  await interaction.reply({ embeds: [embed], ephemeral: false });
+}
+
+async function handleInviteTop(interaction) {
+  const rows = await getInviteLeaderboard(interaction.guildId, 10);
+  if (!rows.length) {
+    await interaction.reply({ content: "Todavía no hay invitaciones registradas.", ephemeral: true });
+    return;
+  }
+  const lines = rows.map((row, index) =>
+    "**" + (index + 1) + ".** <@" + row.inviter_id + "> — " + row.active_invites + " dentro · " + row.total_invites + " invitaciones"
+  );
+  const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("Top de invitadores").setDescription(lines.join("\n"));
+  await interaction.reply({ embeds: [embed] });
+}
+
+export async function handleInvitesInteraction(interaction) {
+  if (!interaction.isChatInputCommand() || !interaction.inGuild() || interaction.commandName !== "invites") return;
+  try {
+    if (interaction.options.getSubcommand() === "top") await handleInviteTop(interaction);
+    else await handleInviteStats(interaction);
+  } catch (error) {
+    console.error("[INVITACIONES] Error en /invites:", error);
+    const message = "No se pudo consultar el sistema de invitaciones.";
+    if (interaction.replied || interaction.deferred) await interaction.followUp({ content: message, ephemeral: true }).catch(() => {});
+    else await interaction.reply({ content: message, ephemeral: true }).catch(() => {});
+  }
+}
