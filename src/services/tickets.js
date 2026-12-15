@@ -213,20 +213,36 @@ async function handleTicketsCommand(interaction) {
 }
 
 export async function handleTicketsInteraction(interaction) {
-  if(!interaction.isButton()) return;
-  const id=interaction.customId;
-  try {
-    if(id.startsWith("nexus_ticket_open:")){await openTicket(interaction,id.split(":")[1]);return;}
-    if(id.startsWith("nexus_ticket_claim:")){await claimTicket(interaction,id.split(":")[1]);return;}
-    if(id.startsWith("nexus_ticket_close:")){await closeTicket(interaction,id.split(":")[1]);return;}
-    if(id.startsWith("nexus_ticket_rate:")){
-      const [,ticketId,rating]=id.split(":");await rateTicket(interaction,ticketId,Number(rating));return;
+  if (interaction.isChatInputCommand() && interaction.commandName === "tickets") {
+    try { await handleTicketsCommand(interaction); }
+    catch (error) {
+      console.error("[TICKETS] Error en panel staff:", error);
+      await interaction.reply({ content: "No se pudo cargar el panel de Tickets.", ephemeral: true }).catch(() => {});
     }
-  } catch(error) {
-    console.error("[TICKETS] Error procesando interacción:",error);
-    const payload={content:"No se pudo completar esta acción de ticket. Inténtalo de nuevo.",ephemeral:true};
-    if(interaction.deferred||interaction.replied) await interaction.followUp(payload).catch(()=>{});
-    else await interaction.reply(payload).catch(()=>{});
+    return;
+  }
+  if (!interaction.isButton() && !interaction.isModalSubmit()) return;
+  const id = interaction.customId;
+  try {
+    if (interaction.isModalSubmit() && id.startsWith("nexus_ticket_rating_comment:")) {
+      const [, ticketId, rating] = id.split(":");
+      await submitTicketRating(interaction, ticketId, Number(rating));
+      return;
+    }
+    if (!interaction.isButton()) return;
+    if (id.startsWith("nexus_ticket_open:")) { await openTicket(interaction, id.split(":")[1]); return; }
+    if (id.startsWith("nexus_ticket_claim:")) { await claimTicket(interaction, id.split(":")[1]); return; }
+    if (id.startsWith("nexus_ticket_close:")) { await closeTicket(interaction, id.split(":")[1]); return; }
+    if (id.startsWith("nexus_ticket_rate:")) {
+      const [, ticketId, rating] = id.split(":");
+      await rateTicket(interaction, ticketId, Number(rating));
+      return;
+    }
+  } catch (error) {
+    console.error("[TICKETS] Error procesando interacción:", error);
+    const payload = { content: "No se pudo completar esta acción de ticket. Inténtalo de nuevo.", ephemeral: true };
+    if (interaction.deferred || interaction.replied) await interaction.followUp(payload).catch(() => {});
+    else await interaction.reply(payload).catch(() => {});
   }
 }
 
