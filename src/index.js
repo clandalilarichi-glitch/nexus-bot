@@ -19,7 +19,7 @@ import { syncCommunityConfigurations } from "./services/community-config-sync.js
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
 import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
-import { handleInviteMemberAdd, handleInviteMemberRemove, handleInvitesInteraction, initializeInviteTracking, invitesCommandDefinitions } from "./services/invites.js";
+import { handleInviteMemberAdd, handleInviteMemberRemove, handleInvitesInteraction, initializeInviteTracking, refreshVanityProgress, invitesCommandDefinitions } from "./services/invites.js";
 import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCleanup, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import {
@@ -43,6 +43,7 @@ let ticketsSyncTimer = null;
 let ticketsSweepTimer = null;
 let ticketsCleanupTimer = null;
 let invitesSyncTimer = null;
+let vanityRefreshTimer = null;
 let isShuttingDown = false;
 
 async function syncGlobalStats() {
@@ -123,6 +124,7 @@ client.once("ready", async (readyClient) => {
   await syncTicketsConfigurations(readyClient);
   await syncInvitesConfigurations();
   await initializeInviteTracking(readyClient);
+  await refreshVanityProgress(readyClient);
   await processInactiveTickets(readyClient);
   await processRatedTicketCleanup(readyClient);
   await syncCommunityChannels(readyClient);
@@ -153,6 +155,9 @@ client.once("ready", async (readyClient) => {
   ticketsCleanupTimer.unref?.();
 
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
+  if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
+  vanityRefreshTimer = setInterval(() => { void refreshVanityProgress(client); }, 5 * 60 * 1000);
+  vanityRefreshTimer.unref?.();
   invitesSyncTimer = setInterval(() => { void syncInvitesConfigurations(); }, 60 * 1000);
   invitesSyncTimer.unref?.();
 
@@ -266,6 +271,7 @@ async function shutdown(signal) {
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
+  if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   client.destroy();
