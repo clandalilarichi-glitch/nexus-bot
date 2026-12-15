@@ -29,7 +29,7 @@ export async function syncEconomyConfigurations() {
     if (!response.ok) throw new Error(`NEXUS CONTROL respondió HTTP ${response.status}.`);
     const payload = await response.json();
     if (!Array.isArray(payload?.configs)) throw new Error("Lista de configuraciones de Economía no válida.");
-    if (payload.rpg_zones !== undefined) {
+    if (payload.rpg_zones !== undefined && payload.rpg_zones !== null) {
       if (!Array.isArray(payload.rpg_zones) || payload.rpg_zones.length > 200) throw new Error("Catálogo global de zonas RPG no válido.");
       const zoneKeys = new Set();
       for (const zone of payload.rpg_zones) {
@@ -70,9 +70,7 @@ export async function syncEconomyConfigurations() {
             [zone.location_key,zone.name.trim(),zone.description,zone.activity_type,zone.required_level,zone.energy_cost,zone.cooldown_seconds,zone.active,JSON.stringify(metadata)]
           );
         }
-        if (payload.rpg_zones.length) {
-          await client.query("UPDATE economy_locations SET active=FALSE WHERE NOT (location_key = ANY($1::varchar[]))", [payload.rpg_zones.map(zone=>zone.location_key)]);
-        }
+        await client.query("UPDATE economy_locations SET active=FALSE WHERE NOT (location_key = ANY($1::varchar[]))", [payload.rpg_zones.map(zone=>zone.location_key)]);
         await client.query("COMMIT");
       } catch (error) {
         await client.query("ROLLBACK").catch(() => {});
