@@ -72,6 +72,37 @@ const ECONOMY_SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_economy_mission_progress_user
     ON economy_mission_progress(guild_id, user_id, week_key);
 
+
+  CREATE TABLE IF NOT EXISTS economy_shop_items (
+    guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    item_key VARCHAR(60) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    description VARCHAR(240) NOT NULL DEFAULT '',
+    category VARCHAR(30) NOT NULL DEFAULT 'objects',
+    price BIGINT NOT NULL CHECK (price > 0),
+    stock BIGINT,
+    weekly_only BOOLEAN NOT NULL DEFAULT FALSE,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (guild_id, item_key),
+    CHECK (stock IS NULL OR stock >= 0)
+  );
+
+  CREATE TABLE IF NOT EXISTS economy_inventory (
+    id BIGSERIAL PRIMARY KEY,
+    guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    user_id VARCHAR(20) NOT NULL,
+    item_key VARCHAR(60) NOT NULL,
+    quantity BIGINT NOT NULL DEFAULT 1 CHECK (quantity > 0),
+    metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
+    acquired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (guild_id, user_id, item_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_economy_inventory_user
+    ON economy_inventory(guild_id, user_id, acquired_at DESC);
+
   CREATE TABLE IF NOT EXISTS economy_claims (
     guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
     user_id VARCHAR(20) NOT NULL,
