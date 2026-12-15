@@ -209,7 +209,8 @@ async function handleTicketsCommand(interaction) {
   if (!interaction.inGuild()) return;
   const settings=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
   const roles=Array.isArray(settings?.staff_role_ids)?settings.staff_role_ids:[];
-  if(!isStaff(interaction.member,roles)){
+  const member=await getInteractionMember(interaction);
+  if(!isStaff(member,roles)){
     await interaction.reply({content:"Este panel está reservado al equipo de staff.",ephemeral:true});
     return;
   }
