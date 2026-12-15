@@ -168,7 +168,14 @@ async function openTicket(interaction, type) {
   const embed = new EmbedBuilder().setColor(0x397de8).setTitle(`${TYPE_EMOJIS[type]} ${TYPE_LABELS[type]}`)
     .setDescription(`Hola <@${interaction.user.id}>. El equipo de NEXUS BOT atenderá tu solicitud aquí.\n\nExplica el motivo con el mayor detalle posible. Un miembro del staff podrá reclamar el ticket.`)
     .addFields({name:"Estado",value:"Abierto",inline:true},{name:"Solicitante",value:`<@${interaction.user.id}>`,inline:true});
-  await channel.send({content:`<@${interaction.user.id}> ${staffRoles.map(id=>`<@&${id}>`).join(" ")}`.trim(),embeds:[embed],components:[ticketControls(ticketId)],allowedMentions:{users:[interaction.user.id],roles:staffRoles}});
+  try {
+    await channel.send({content:`<@${interaction.user.id}> ${staffRoles.map(id=>`<@&${id}>`).join(" ")}`.trim(),embeds:[embed],components:[ticketControls(ticketId)],allowedMentions:{users:[interaction.user.id],roles:staffRoles}});
+  } catch(error) {
+    await pool.query("DELETE FROM ticket_events WHERE ticket_id=$1",[ticketId]).catch(()=>{});
+    await pool.query("DELETE FROM tickets WHERE id=$1",[ticketId]).catch(()=>{});
+    await channel.delete("No se pudo publicar el panel inicial del ticket").catch(()=>{});
+    throw error;
+  }
   await interaction.editReply({content:`Tu ticket está listo: <#${channel.id}>`,ephemeral:true});
 }
 
@@ -181,17 +188,30 @@ async function claimTicket(interaction, ticketId) {
   const member=await getInteractionMember(interaction);
   if(!isStaff(member,roles)){await interaction.reply({content:"Solo el staff puede reclamar este ticket.",ephemeral:true});return;}
   if(ticket.claimed_by && ticket.claimed_by!==interaction.user.id){await interaction.reply({content:`Este ticket ya lo está atendiendo <@${ticket.claimed_by}>.`,ephemeral:true});return;}
-  // Reclamo atómico: evita que dos miembros del staff se asignen el mismo ticket a la vez.
-  const claimed=await pool.query(
-    "UPDATE tickets SET claimed_by=$2,last_activity_at=NOW() WHERE id=$1 AND status='open' AND (claimed_by IS NULL OR claimed_by=$2) RETURNING id",
-    [ticketId,interaction.user.id]
-  );
+  // Reclamo y evento se guardan juntos: evita asignaciones sin historial.
+  const db=await pool.connect();
+  let claimed;
+  try {
+    await db.query("BEGIN");
+    claimed=await db.query(
+      "UPDATE tickets SET claimed_by=$2,last_activity_at=NOW() WHERE id=$1 AND status='open' AND (claimed_by IS NULL OR claimed_by=$2) RETURNING id",
+      [ticketId,interaction.user.id]
+    );
+    if(claimed.rowCount) {
+      await db.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'claimed')",[ticketId,interaction.user.id]);
+    }
+    await db.query("COMMIT");
+  } catch(error) {
+    await db.query("ROLLBACK").catch(()=>{});
+    throw error;
+  } finally {
+    db.release();
+  }
   if(!claimed.rowCount){
     const current=(await pool.query("SELECT claimed_by FROM tickets WHERE id=$1",[ticketId])).rows[0];
     await interaction.reply({content:current?.claimed_by? `Este ticket ya lo está atendiendo <@${current.claimed_by}>.` : "Este ticket ya no está disponible.",ephemeral:true});
     return;
   }
-  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'claimed')",[ticketId,interaction.user.id]);
   await logTicketEvent(interaction.client, interaction.guildId, "🧑‍💼 Ticket #" + ticketId + " asignado a " + interaction.user.tag + " · <#" + ticket.channel_id + ">");
   await interaction.reply({content:`<@${interaction.user.id}> se ha hecho cargo de este ticket.`});
 }
@@ -228,6 +248,13 @@ async function beginClose(client, ticket, actorId, channel, automatic=false) {
     await pool.query("UPDATE tickets SET status='open',closed_at=NULL WHERE id=$1 AND status='awaiting_rating'",[ticket.id]).catch(rollbackError => {
       console.error("[TICKETS] No se pudo revertir el cierre:", rollbackError);
     });
+    if (channel?.permissionOverwrites) {
+      await channel.permissionOverwrites.edit(ticket.user_id, {
+        SendMessages: true,
+        ViewChannel: true,
+        ReadMessageHistory: true
+      }).catch(rollbackError => console.error("[TICKETS] No se pudieron restaurar los permisos del solicitante:",rollbackError));
+    }
     if (closeEventSaved) {
       await pool.query("DELETE FROM ticket_events WHERE ticket_id=$1 AND event_type='closed' AND actor_id IS NOT DISTINCT FROM $2 AND details=$3::jsonb",
         [ticket.id,actorId,JSON.stringify({automatic})]).catch(rollbackError => console.error("[TICKETS] No se pudo revertir el evento de cierre:",rollbackError));
