@@ -91,7 +91,8 @@ export async function syncEconomyConfigurations() {
             !Number.isSafeInteger(item.base_value) || item.base_value < 0 || item.base_value > 1000000000 ||
             typeof item.sellable !== "boolean" || typeof item.tradable !== "boolean" || typeof item.active !== "boolean" ||
             (!item.stackable && item.max_stack !== 1) ||
-            (item.metadata !== undefined && (!item.metadata || typeof item.metadata !== "object" || Array.isArray(item.metadata)))) {
+            (item.metadata !== undefined && (!item.metadata || typeof item.metadata !== "object" || Array.isArray(item.metadata))) ||
+            (item.item_type === "tool" && (!Number.isSafeInteger(item.metadata?.max_durability) || item.metadata.max_durability < 1 || item.metadata.max_durability > 10000 || !["fishing","mining","woodcutting"].includes(item.metadata?.tool_category)))) {
           throw new Error("Definición de objeto RPG inválida.");
         }
         itemKeys.add(item.item_key);
