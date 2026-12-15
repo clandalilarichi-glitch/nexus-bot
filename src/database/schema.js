@@ -378,6 +378,9 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS welcome_channel_id VARCHAR(20),
       ADD COLUMN IF NOT EXISTS log_channel_id VARCHAR(20),
       ADD COLUMN IF NOT EXISTS control_updated_at TIMESTAMPTZ;
+    ALTER TABLE invites_settings
+      ADD COLUMN IF NOT EXISTS vanity_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS vanity_levels JSONB NOT NULL DEFAULT '[]'::JSONB;
   `);
 
   console.log("[POSTGRESQL] Esquema inicial preparado.");
