@@ -4,13 +4,14 @@ import { getGlobalEconomyWallet, transferGlobalEconomyCoins, claimGlobalDailyRew
 
 const DAILY_REWARD = 100;
 const WEEKLY_MISSIONS = [
-  { key: "messages_100", title: "Conversador", description: "Envía 100 mensajes en el servidor.", type: "messages", target: 100, reward: 250 },
-  { key: "messages_300", title: "Muy activo", description: "Envía 300 mensajes en el servidor.", type: "messages", target: 300, reward: 600 },
-  { key: "daily_3", title: "Constancia diaria", description: "Recoge tu recompensa diaria 3 veces.", type: "daily", target: 3, reward: 400 },
-  { key: "work_5", title: "A trabajar", description: "Completa 5 jornadas de trabajo.", type: "work", target: 5, reward: 350 },
-  { key: "invite_1", title: "Una nueva cara", description: "Consigue 1 invitación válida.", type: "invites", target: 1, reward: 500 },
-  { key: "shop_2", title: "Cliente habitual", description: "Compra 2 artículos en la tienda.", type: "shop_purchase", target: 2, reward: 300 },
-  { key: "giveaway_1", title: "Participa", description: "Participa en 1 sorteo o evento.", type: "community", target: 1, reward: 250 }
+  { key: "fish_20", title: "Pescador de río", description: "Consigue 20 capturas pescando.", type: "fishing", target: 20, reward: 450 },
+  { key: "mine_20", title: "A pico y pala", description: "Extrae 20 minerales en las minas.", type: "mining", target: 20, reward: 500 },
+  { key: "explore_10", title: "Explorador", description: "Completa 10 expediciones de exploración.", type: "exploration", target: 10, reward: 550 },
+  { key: "wood_20", title: "Leñador", description: "Recolecta 20 unidades de madera.", type: "woodcutting", target: 20, reward: 450 },
+  { key: "craft_5", title: "Artesano", description: "Fabrica 5 objetos en el taller.", type: "crafting", target: 5, reward: 600 },
+  { key: "trade_3", title: "Comerciante", description: "Completa 3 operaciones en el mercado.", type: "trading", target: 3, reward: 500 },
+  { key: "pet_adventure_5", title: "Compañero aventurero", description: "Completa 5 aventuras con tu mascota.", type: "pet_adventure", target: 5, reward: 650 },
+  { key: "profession_5", title: "Profesional", description: "Completa 5 turnos de profesión.", type: "profession_work", target: 5, reward: 500 }
 ];
 
 function getMadridWeekKey(date = new Date()) {
@@ -30,13 +31,14 @@ async function ensureWeeklyMissions(guildId, weekKey) {
      (guild_id, week_key, mission_key, title, description, mission_type, target, reward)
      SELECT $1, $2, mission_key, title, description, mission_type, target, reward
      FROM (VALUES
-       ('messages_100','Conversador','Envía 100 mensajes en el servidor.','messages',100,250),
-       ('messages_300','Muy activo','Envía 300 mensajes en el servidor.','messages',300,600),
-       ('daily_3','Constancia diaria','Recoge tu recompensa diaria 3 veces.','daily',3,400),
-       ('work_5','A trabajar','Completa 5 jornadas de trabajo.','work',5,350),
-       ('invite_1','Una nueva cara','Consigue 1 invitación válida.','invites',1,500),
-       ('shop_2','Cliente habitual','Compra 2 artículos en la tienda.','shop_purchase',2,300),
-       ('giveaway_1','Participa','Participa en 1 sorteo o evento.','community',1,250)
+       ('fish_20','Pescador de río','Consigue 20 capturas pescando.','fishing',20,450),
+       ('mine_20','A pico y pala','Extrae 20 minerales en las minas.','mining',20,500),
+       ('explore_10','Explorador','Completa 10 expediciones de exploración.','exploration',10,550),
+       ('wood_20','Leñador','Recolecta 20 unidades de madera.','woodcutting',20,450),
+       ('craft_5','Artesano','Fabrica 5 objetos en el taller.','crafting',5,600),
+       ('trade_3','Comerciante','Completa 3 operaciones en el mercado.','trading',3,500),
+       ('pet_adventure_5','Compañero aventurero','Completa 5 aventuras con tu mascota.','pet_adventure',5,650),
+       ('profession_5','Profesional','Completa 5 turnos de profesión.','profession_work',5,500)
      ) AS mission(mission_key,title,description,mission_type,target,reward)
      ON CONFLICT (guild_id, week_key, mission_key) DO NOTHING`,
     [guildId, weekKey]
