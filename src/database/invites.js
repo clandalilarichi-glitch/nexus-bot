@@ -1,0 +1,133 @@
+import { pool } from "./database.js";
+
+export async function applyInvitesControlConfig(guildId, config, updatedAt) {
+  const result = await pool.query(
+    `INSERT INTO invites_settings (
+       guild_id, enabled, welcome_image_url, welcome_channel_id,
+       log_channel_id, welcome_message, control_updated_at, updated_at
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       enabled = EXCLUDED.enabled,
+       welcome_image_url = EXCLUDED.welcome_image_url,
+       welcome_channel_id = EXCLUDED.welcome_channel_id,
+       log_channel_id = EXCLUDED.log_channel_id,
+       welcome_message = EXCLUDED.welcome_message,
+       control_updated_at = EXCLUDED.control_updated_at,
+       updated_at = NOW()
+     WHERE invites_settings.control_updated_at IS NULL
+        OR invites_settings.control_updated_at < EXCLUDED.control_updated_at
+     RETURNING guild_id`,
+    [
+      guildId,
+      config.enabled === true,
+      typeof config.welcome_image_url === "string" ? config.welcome_image_url.slice(0, 1000) : "",
+      /^\d{17,20}$/.test(config.welcome_channel_id || "") ? config.welcome_channel_id : null,
+      /^\d{17,20}$/.test(config.log_channel_id || "") ? config.log_channel_id : null,
+      typeof config.welcome_message === "string" ? config.welcome_message.slice(0, 1000) : "¡Bienvenido/a {user}! Invitado por {inviter}.",
+      new Date(updatedAt)
+    ]
+  );
+  return result.rowCount > 0;
+}
+
+export async function cacheGuildInvites(guildId, invites) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    for (const invite of invites) {
+      await client.query(
+        `INSERT INTO guild_invites
+           (guild_id, invite_code, inviter_id, uses, max_uses, expires_at, is_vanity, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+         ON CONFLICT (guild_id, invite_code) DO UPDATE SET
+           inviter_id = EXCLUDED.inviter_id,
+           uses = EXCLUDED.uses,
+           max_uses = EXCLUDED.max_uses,
+           expires_at = EXCLUDED.expires_at,
+           is_vanity = EXCLUDED.is_vanity,
+           updated_at = NOW()`,
+        [guildId, invite.code, invite.inviterId ?? null, invite.uses ?? 0,
+          invite.maxUses ?? 0, invite.expiresAt ?? null, invite.isVanity === true]
+      );
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function getCachedGuildInvites(guildId) {
+  const result = await pool.query(
+    "SELECT invite_code, inviter_id, uses, is_vanity FROM guild_invites WHERE guild_id = $1",
+    [guildId]
+  );
+  return result.rows;
+}
+
+export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId, inviteType }) {
+  const result = await pool.query(
+    `INSERT INTO invite_uses
+       (guild_id, invite_code, inviter_id, invited_user_id, invite_type)
+     VALUES ($1,$2,$3,$4,$5)
+     RETURNING id`,
+    [guildId, inviteCode ?? "unknown", inviterId ?? null, userId,
+      ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown"]
+  );
+  return result.rows[0];
+}
+
+export async function recordInviteLeave(guildId, userId) {
+  const result = await pool.query(
+    `UPDATE invite_uses SET left_at = NOW()
+     WHERE id = (
+       SELECT id FROM invite_uses
+       WHERE guild_id = $1 AND invited_user_id = $2 AND left_at IS NULL
+       ORDER BY joined_at DESC LIMIT 1
+     )
+     RETURNING id`,
+    [guildId, userId]
+  );
+  return result.rowCount > 0;
+}
+
+export async function updateVanityProgress(guildId, vanityCode, totalUses) {
+  const safeUses = Math.max(0, Math.trunc(Number(totalUses) || 0));
+  const result = await pool.query(
+    `INSERT INTO vanity_progress (guild_id, vanity_code, total_uses, last_verified_at, updated_at)
+     VALUES ($1,$2,$3,NOW(),NOW())
+     ON CONFLICT (guild_id) DO UPDATE SET
+       vanity_code = EXCLUDED.vanity_code,
+       total_uses = EXCLUDED.total_uses,
+       current_level = GREATEST(
+         vanity_progress.current_level,
+         CASE WHEN EXCLUDED.total_uses >= 250 THEN 3
+              WHEN EXCLUDED.total_uses >= 100 THEN 2
+              WHEN EXCLUDED.total_uses >= 25 THEN 1 ELSE 0 END
+       ),
+       last_verified_at = NOW(),
+       updated_at = NOW()
+     RETURNING current_level, total_uses`,
+    [guildId, vanityCode ?? null, safeUses]
+  );
+  return result.rows[0];
+}
+
+export async function getInviteLeaderboard(guildId, limit = 10) {
+  const safeLimit = Math.min(25, Math.max(1, Math.trunc(Number(limit) || 10)));
+  const result = await pool.query(
+    `SELECT inviter_id,
+            COUNT(*) FILTER (WHERE left_at IS NULL AND invite_type = 'regular')::INTEGER AS active_invites,
+            COUNT(*) FILTER (WHERE invite_type = 'regular')::INTEGER AS total_invites,
+            COUNT(*) FILTER (WHERE left_at IS NOT NULL AND invite_type = 'regular')::INTEGER AS left_invites
+     FROM invite_uses
+     WHERE guild_id = $1 AND inviter_id IS NOT NULL
+     GROUP BY inviter_id
+     ORDER BY active_invites DESC, total_invites DESC
+     LIMIT $2`,
+    [guildId, safeLimit]
+  );
+  return result.rows;
+}
