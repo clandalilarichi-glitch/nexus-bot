@@ -446,6 +446,16 @@ const ECONOMY_RPG_SCHEMA = `
     ('worldtree_sanctuary','Santuario del árbol mundo','Un santuario protegido donde crecen árboles ancestrales.','woodcutting',10,20,900,TRUE,'{"requires_location_key":"redwood_grove"}'::jsonb)
   ON CONFLICT (location_key) DO NOTHING;
 
+  UPDATE economy_locations
+  SET metadata = metadata || '{"required_tool_key":"tool_wooden_rod"}'::jsonb
+  WHERE location_key IN ('silver_lake','moonlit_coast');
+  UPDATE economy_locations
+  SET metadata = metadata || '{"required_tool_key":"tool_wooden_pickaxe"}'::jsonb
+  WHERE location_key IN ('deep_iron_mine','obsidian_depths');
+  UPDATE economy_locations
+  SET metadata = metadata || '{"required_tool_key":"tool_wooden_axe"}'::jsonb
+  WHERE location_key IN ('redwood_grove','worldtree_sanctuary');
+
   INSERT INTO economy_loot_tables (location_key,item_key,min_quantity,max_quantity,drop_weight)
   VALUES
     ('riverbank','fish_sardine',1,2,70),
