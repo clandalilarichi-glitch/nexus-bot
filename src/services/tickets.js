@@ -98,11 +98,12 @@ export async function publishTicketPanel(client, guildId) {
 }
 
 async function openTicket(interaction, type) {
+  await interaction.deferReply({ ephemeral: true });
   const settingsResult = await pool.query("SELECT * FROM tickets_settings WHERE guild_id=$1", [interaction.guildId]);
   const settings = settingsResult.rows[0];
   const flag = { support: "support_enabled", reports: "reports_enabled", questions: "questions_enabled" }[type];
   if (!settings?.enabled || !settings[flag]) {
-    await interaction.reply({ content: "Este tipo de ticket no está disponible ahora mismo.", ephemeral: true });
+    await interaction.editReply({ content: "Este tipo de ticket no está disponible ahora mismo.", ephemeral: true });
     return;
   }
   const existing = await pool.query(
@@ -110,7 +111,7 @@ async function openTicket(interaction, type) {
     [interaction.guildId, interaction.user.id]
   );
   if (existing.rowCount) {
-    await interaction.reply({ content: "Ya tienes una solicitud abierta: <#" + existing.rows[0].channel_id + ">.", ephemeral: true });
+    await interaction.editReply({ content: "Ya tienes una solicitud abierta: <#" + existing.rows[0].channel_id + ">.", ephemeral: true });
     return;
   }
   const guild = interaction.guild;
@@ -137,7 +138,7 @@ async function openTicket(interaction, type) {
   } catch (error) {
     await channel.delete("No se pudo registrar el ticket en la base de datos").catch(() => {});
     if (error?.code === "23505") {
-      await interaction.reply({ content: "Ya tienes otro ticket abierto. Comprueba tus canales privados.", ephemeral: true });
+      await interaction.editReply({ content: "Ya tienes otro ticket abierto. Comprueba tus canales privados.", ephemeral: true });
       return;
     }
     throw error;
@@ -149,7 +150,7 @@ async function openTicket(interaction, type) {
     .setDescription(`Hola <@${interaction.user.id}>. El equipo de NEXUS BOT atenderá tu solicitud aquí.\n\nExplica el motivo con el mayor detalle posible. Un miembro del staff podrá reclamar el ticket.`)
     .addFields({name:"Estado",value:"Abierto",inline:true},{name:"Solicitante",value:`<@${interaction.user.id}>`,inline:true});
   await channel.send({content:`<@${interaction.user.id}> ${staffRoles.map(id=>`<@&${id}>`).join(" ")}`.trim(),embeds:[embed],components:[ticketControls(ticketId)],allowedMentions:{users:[interaction.user.id],roles:staffRoles}});
-  await interaction.reply({content:`Tu ticket está listo: <#${channel.id}>`,ephemeral:true});
+  await interaction.editReply({content:`Tu ticket está listo: <#${channel.id}>`,ephemeral:true});
 }
 
 async function claimTicket(interaction, ticketId) {
