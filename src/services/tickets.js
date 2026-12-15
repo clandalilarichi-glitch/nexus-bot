@@ -191,10 +191,15 @@ async function closeTicket(interaction,ticketId) {
 }
 
 async function rateTicket(interaction,ticketId,rating) {
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    await interaction.reply({content:"La valoración debe estar entre 1 y 5 estrellas.",ephemeral:true});
+    return;
+  }
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND status='awaiting_rating'",[ticketId]);
   const ticket=result.rows[0];
   if(!ticket){await interaction.reply({content:"Esta valoración ya no está disponible.",ephemeral:true});return;}
   if(interaction.user.id!==ticket.user_id){await interaction.reply({content:"Solo la persona que abrió el ticket puede valorarlo.",ephemeral:true});return;}
+  if(interaction.channelId!==ticket.channel_id){await interaction.reply({content:"La valoración solo se puede enviar desde el canal original del ticket.",ephemeral:true});return;}
   const modal=new ModalBuilder().setCustomId(`nexus_ticket_rating_comment:${ticketId}:${rating}`).setTitle("Valora la atención recibida");
   const comment=new TextInputBuilder().setCustomId("comment").setLabel("Comentario (opcional)").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500);
   modal.addComponents(new ActionRowBuilder().addComponents(comment));
@@ -202,11 +207,17 @@ async function rateTicket(interaction,ticketId,rating) {
 }
 
 async function submitTicketRating(interaction,ticketId,rating) {
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    await interaction.reply({content:"La valoración debe estar entre 1 y 5 estrellas.",ephemeral:true});
+    return;
+  }
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND status='awaiting_rating'",[ticketId]);
   const ticket=result.rows[0];
   if(!ticket||interaction.user.id!==ticket.user_id){await interaction.reply({content:"Esta valoración ya no está disponible.",ephemeral:true});return;}
+  if(interaction.channelId!==ticket.channel_id){await interaction.reply({content:"La valoración solo se puede enviar desde el canal original del ticket.",ephemeral:true});return;}
   const comment=interaction.fields.getTextInputValue("comment")?.trim()||null;
-  await pool.query("UPDATE tickets SET rating=$2,rating_comment=$3,rated_at=NOW(),status='closed' WHERE id=$1 AND status='awaiting_rating'",[ticketId,rating,comment]);
+  const saved=await pool.query("UPDATE tickets SET rating=$2,rating_comment=$3,rated_at=NOW(),status='closed' WHERE id=$1 AND status='awaiting_rating' RETURNING id",[ticketId,rating,comment]);
+  if(!saved.rowCount){await interaction.reply({content:"Esta valoración ya fue registrada.",ephemeral:true});return;}
   await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'rated',$3::jsonb)",[ticketId,interaction.user.id,JSON.stringify({rating,comment})]);
   await interaction.reply({content:`¡Gracias por valorar la atención con ${rating}/5 estrellas!`,ephemeral:true});
   const guild=await interaction.client.guilds.fetch(ticket.guild_id).catch(()=>null);
