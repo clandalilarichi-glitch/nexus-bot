@@ -11,7 +11,6 @@ const TYPE_EMOJIS = { support: "🛟", reports: "🚩", questions: "❓" };
 function isStaff(member, roleIds = []) {
   if (!member) return false;
   return member.permissions.has(PermissionFlagsBits.Administrator) ||
-    member.permissions.has(PermissionFlagsBits.ManageChannels) ||
     roleIds.some(id => member.roles.cache.has(id));
 }
 
@@ -130,7 +129,8 @@ async function claimTicket(interaction, ticketId) {
 }
 
 async function beginClose(client, ticket, actorId, channel, automatic=false) {
-  await pool.query("UPDATE tickets SET status='awaiting_rating',closed_at=NOW() WHERE id=$1 AND status='open'",[ticket.id]);
+  const changed=await pool.query("UPDATE tickets SET status='awaiting_rating',closed_at=NOW() WHERE id=$1 AND status='open' RETURNING id",[ticket.id]);
+  if(!changed.rowCount) return false;
   await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'closed',$3::jsonb)",[ticket.id,actorId,JSON.stringify({automatic})]);
   const staffText=ticket.claimed_by?`La persona que atendió tu ticket fue <@${ticket.claimed_by}>.`:"No se registró una persona asignada a este ticket.";
   const content=`Tu ticket se ha cerrado. ${staffText}\n\nValora la atención recibida:`;
@@ -202,7 +202,7 @@ async function handleTicketsCommand(interaction) {
   const own=stats.rows[0];
   const lines=open.rows.map(ticket=>`• **#${ticket.id}** · ${TYPE_LABELS[ticket.ticket_type]} · <#${ticket.channel_id}> · ${ticket.claimed_by?`Staff: <@${ticket.claimed_by}>`:"Sin asignar"}`);
   const embed=new EmbedBuilder().setColor(0x397de8).setTitle("NEXUS · Gestión de tickets")
-    .setDescription(lines.length?lines.join("\\n"):"No hay tickets abiertos en este momento.")
+    .setDescription(lines.length?lines.join("\n"):"No hay tickets abiertos en este momento.")
     .addFields(
       {name:"Tus tickets atendidos",value:String(own.total),inline:true},
       {name:"Valoración media",value:own.average===null?"Sin valoraciones":`${own.average}/5 ⭐`,inline:true},
