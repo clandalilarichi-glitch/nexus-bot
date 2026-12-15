@@ -8,7 +8,7 @@ import { initializeDatabase } from "./database/schema.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
 import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissionProgress } from "./services/economy.js";
 import { economyExtraCommandDefinitions, handleEconomyExtraInteraction } from "./services/economy-extras.js";
-import { economyCasinoCommandDefinitions, handleEconomyCasinoInteraction } from "./services/economy-casino.js";
+import { economyCasinoCommandDefinitions, handleEconomyCasinoInteraction } from "./services/economy-casino.js";\nimport { processVoiceActivityRewards, rewardChatActivity, seedVoiceActivity } from "./services/economy-activity.js";
 import {
   markGuildAsLeft,
   registerGuild,
@@ -34,7 +34,7 @@ import {
 } from "./services/community-events.js";
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildVoiceStates]
 });
 
 const STATS_SYNC_INTERVAL = 5 * 60 * 1000;
@@ -48,7 +48,7 @@ let ticketsSyncTimer = null;
 let ticketsSweepTimer = null;
 let ticketsCleanupTimer = null;
 let invitesSyncTimer = null;
-let economySyncTimer = null;
+let economySyncTimer = null;\nlet voiceActivityTimer = null;
 let vanityRefreshTimer = null;
 let isShuttingDown = false;
 
@@ -213,7 +213,7 @@ client.on("messageCreate", (message) => {
   }
 });
 
-client.on("guildMemberAdd", (member) => {
+client.on("voiceStateUpdate", (oldState, newState) => {\n  if (newState.channelId && (oldState.channelId !== newState.channelId || !oldState.channelId)) {\n    void seedVoiceActivity(newState);\n  }\n});\n\nclient.on("guildMemberAdd", (member) => {
   void handleInviteMemberAdd(member);
   void handleCommunityMemberAdd(member);
   void (async () => {
