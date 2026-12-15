@@ -15,6 +15,7 @@ import {
 
 const inviteCache = new Map();
 const inviteRewardCleanupCache = new Map();
+const inviteRewardConfigCache = new Map();
 
 export const invitesCommandDefinitions = [
   new SlashCommandBuilder()
@@ -265,6 +266,9 @@ export async function syncInviteRewardRoles(guild, inviterId = null, forceRemove
   const levels = await getInviteRewardLevels(guild.id);
   const roleIds = [...new Set(await getManagedInviteRewardRoleIds(guild.id))].filter(id => /^\d{17,20}$/.test(id || ""));
   if (!roleIds.length) return;
+  const configSignature = JSON.stringify(levels.map(level => [level.required_invites, level.role_id]));
+  const previousConfigSignature = inviteRewardConfigCache.get(guild.id);
+  inviteRewardConfigCache.set(guild.id, configSignature);
   const guildSettings = await getGuildSettings(guild.id);
   const premium = guildSettings?.premium_status === "premium_permanent";
   const roles = roleIds.map(id => guild.roles.cache.get(id)).filter(Boolean);
@@ -284,8 +288,24 @@ export async function syncInviteRewardRoles(guild, inviterId = null, forceRemove
     return;
   }
 
+  const wasCleanedAfterPremiumLoss = inviteRewardCleanupCache.has(guild.id);
   inviteRewardCleanupCache.delete(guild.id);
-  if (!inviterId) return;
+  if (!inviterId) {
+    const configurationChanged = previousConfigSignature !== undefined && previousConfigSignature !== configSignature;
+    if (wasCleanedAfterPremiumLoss || configurationChanged) {
+      const inviters = await pool.query(
+        `SELECT DISTINCT inviter_id FROM invite_uses
+         WHERE guild_id = $1 AND invite_type = 'regular' AND inviter_id IS NOT NULL`,
+        [guild.id]
+      );
+      for (const row of inviters.rows) {
+        await syncInviteRewardRoles(guild, row.inviter_id).catch(error =>
+          console.warn("[INVITACIONES] No se pudieron recalcular las recompensas de " + row.inviter_id + ":", error.message)
+        );
+      }
+    }
+    return;
+  }
   const member = await guild.members.fetch(inviterId).catch(() => null);
   if (!member || member.user.bot) return;
   const activeInvites = await getActiveRegularInvites(guild.id, inviterId);
