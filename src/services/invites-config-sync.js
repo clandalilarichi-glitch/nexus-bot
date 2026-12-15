@@ -1,6 +1,6 @@
 import { env } from "../config/env.js";
 import { applyInvitesControlConfig, getInvitesSettings, getVanityCurrentLevel } from "../database/invites.js";
-import { syncVanityCommunityRoles } from "./invites.js";
+import { removeObsoleteVanityCommunityRoles, syncVanityCommunityRoles } from "./invites.js";
 
 let syncInProgress = false;
 
@@ -16,7 +16,7 @@ function getInvitesConfigUrl() {
   } catch { return null; }
 }
 
-export async function syncInvitesConfigurations(client = null, syncChangedVanityRoles = false) {
+export async function syncInvitesConfigurations(client = null, syncChangedVanityRoles = false, cleanupObsoleteVanityRoles = false) {
   const url = getInvitesConfigUrl();
   if (!url) return { skipped: true, reason: "integration_not_configured" };
   if (syncInProgress) return { skipped: true, reason: "sync_in_progress" };
@@ -37,17 +37,22 @@ export async function syncInvitesConfigurations(client = null, syncChangedVanity
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !entry?.config || !entry?.updatedAt) { skipped++; continue; }
       try {
-        const previousSettings = syncChangedVanityRoles && client ? await getInvitesSettings(entry.guildId) : null;
+        const previousSettings = client && (syncChangedVanityRoles || cleanupObsoleteVanityRoles) ? await getInvitesSettings(entry.guildId) : null;
         const wasApplied = await applyInvitesControlConfig(entry.guildId, entry.config, entry.updatedAt);
         if (wasApplied) {
           applied++;
           // La primera sincronización al arrancar no reparte roles; solo aplica cambios posteriores del panel.
-          if (syncChangedVanityRoles && client) {
+          if (client && (syncChangedVanityRoles || cleanupObsoleteVanityRoles)) {
             const guild = client.guilds.cache.get(entry.guildId);
             const settings = await getInvitesSettings(entry.guildId);
             if (guild) {
-              const currentLevel = settings?.vanity_enabled ? await getVanityCurrentLevel(entry.guildId) : 0;
-              await syncVanityCommunityRoles(guild, settings, currentLevel, previousSettings);
+              if (cleanupObsoleteVanityRoles) {
+                // Al arrancar solo se retiran recompensas antiguas; nunca se asignan roles.
+                await removeObsoleteVanityCommunityRoles(guild, settings, previousSettings);
+              } else {
+                const currentLevel = settings?.vanity_enabled ? await getVanityCurrentLevel(entry.guildId) : 0;
+                await syncVanityCommunityRoles(guild, settings, currentLevel, previousSettings);
+              }
             }
           }
         } else skipped++;
