@@ -381,6 +381,16 @@ export async function initializeDatabase() {
     ALTER TABLE invites_settings
       ADD COLUMN IF NOT EXISTS vanity_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS vanity_levels JSONB NOT NULL DEFAULT '[]'::JSONB;
+    ALTER TABLE vanity_progress
+      ADD COLUMN IF NOT EXISTS last_discord_uses INTEGER NOT NULL DEFAULT 0;
+
+    CREATE TABLE IF NOT EXISTS vanity_change_logs (
+      id BIGSERIAL PRIMARY KEY,
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      previous_code VARCHAR(32),
+      new_code VARCHAR(32),
+      changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
 
   console.log("[POSTGRESQL] Esquema inicial preparado.");
