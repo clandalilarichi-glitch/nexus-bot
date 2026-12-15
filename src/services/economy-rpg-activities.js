@@ -24,22 +24,15 @@ const ACTIVITIES = {
     description: "Has talado árboles en", zoneDefault: "forest_grove", disabledMessage: "La tala RPG está desactivada en este servidor."
   }
 };
-const CHOICES = {
-  fish: [{ name: "Ribera tranquila", value: "riverbank" }],
-  mine: [{ name: "Mina de cobre", value: "copper_mine" }],
-  explore: [{ name: "Bosque susurrante", value: "whispering_forest" }],
-  chop: [{ name: "Arboleda del roble", value: "forest_grove" }]
-};
-
 export const economyRpgActivityCommandDefinitions = [
   new SlashCommandBuilder().setName("fish").setDescription("Pesca y consigue peces para tu inventario global.")
-    .addStringOption(o => o.setName("zona").setDescription("Zona donde quieres pescar.").setRequired(false).addChoices(...CHOICES.fish)).toJSON(),
+    .addStringOption(o => o.setName("zona").setDescription("Busca una zona de pesca disponible.").setRequired(false).setAutocomplete(true)).toJSON(),
   new SlashCommandBuilder().setName("mine").setDescription("Extrae minerales y materiales para tu inventario global.")
-    .addStringOption(o => o.setName("zona").setDescription("Mina donde quieres trabajar.").setRequired(false).addChoices(...CHOICES.mine)).toJSON(),
+    .addStringOption(o => o.setName("zona").setDescription("Busca una mina disponible.").setRequired(false).setAutocomplete(true)).toJSON(),
   new SlashCommandBuilder().setName("explore").setDescription("Explora lugares y encuentra materiales y tesoros.")
-    .addStringOption(o => o.setName("zona").setDescription("Lugar que quieres explorar.").setRequired(false).addChoices(...CHOICES.explore)).toJSON(),
+    .addStringOption(o => o.setName("zona").setDescription("Busca un lugar para explorar.").setRequired(false).setAutocomplete(true)).toJSON(),
   new SlashCommandBuilder().setName("chop").setDescription("Tala árboles y consigue madera para tu inventario global.")
-    .addStringOption(o => o.setName("zona").setDescription("Bosque donde quieres talar.").setRequired(false).addChoices(...CHOICES.chop)).toJSON(),
+    .addStringOption(o => o.setName("zona").setDescription("Busca un bosque donde talar.").setRequired(false).setAutocomplete(true)).toJSON(),
   new SlashCommandBuilder().setName("zones").setDescription("Consulta las zonas RPG desbloqueadas y los requisitos de las demás.").toJSON(),
   new SlashCommandBuilder().setName("energy").setDescription("Consulta tu energía RPG y cuánto falta para recuperarla.").toJSON()
 ];
@@ -316,7 +309,35 @@ async function showRpgZones(interaction) {
   } finally { client.release(); }
 }
 
+async function autocompleteRpgZones(interaction) {
+  const activity = ACTIVITIES[interaction.commandName];
+  if (!activity) return;
+  const focused = String(interaction.options.getFocused() || "").trim();
+  try {
+    const result = await pool.query(
+      `SELECT location_key,name,required_level
+       FROM economy_locations
+       WHERE activity_type=$1 AND active=TRUE
+         AND ($2='' OR name ILIKE $3 OR location_key ILIKE $3)
+       ORDER BY required_level,name
+       LIMIT 25`,
+      [activity.type,focused,\x27%\x27 + focused + \x27%\x27]
+    );
+    await interaction.respond(result.rows.map(zone => ({
+      name: (zone.name + " · Nivel " + zone.required_level).slice(0,100),
+      value: zone.location_key
+    })));
+  } catch (error) {
+    console.error("[ECONOMÍA RPG] Error buscando zonas:", error);
+    await interaction.respond([]);
+  }
+}
+
 export async function handleEconomyRpgActivityInteraction(interaction) {
+  if (interaction.isAutocomplete()) {
+    await autocompleteRpgZones(interaction);
+    return;
+  }
   if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
   if (interaction.commandName === "energy") {
     try { await showRpgEnergy(interaction); }
