@@ -5,13 +5,7 @@ import { recordWeeklyMissionProgress } from "./economy.js";
 const EGG_PRICE = 500;
 const PET_FOOD_PRICE = 25;
 const PET_XP_PER_LEVEL = 100;
-const PET_SPECIES = [
-  { key:"pet_fox", name:"Zorrito", rarity:"common", weight:55, emoji:"🦊" },
-  { key:"pet_owl", name:"Búho", rarity:"uncommon", weight:27, emoji:"🦉" },
-  { key:"pet_wolf", name:"Lobo lunar", rarity:"rare", weight:13, emoji:"🐺" },
-  { key:"pet_dragon", name:"Dragón celestial", rarity:"epic", weight:4, emoji:"🐉" },
-  { key:"pet_phoenix", name:"Fénix", rarity:"legendary", weight:1, emoji:"🔥" }
-];
+
 
 export const economyPetCommandDefinitions = [
   new SlashCommandBuilder().setName("pet").setDescription("Gestiona tus mascotas RPG.")
@@ -27,11 +21,13 @@ export const economyPetCommandDefinitions = [
     .toJSON()
 ];
 
-function pickSpecies() {
-  const total=PET_SPECIES.reduce((sum,p)=>sum+p.weight,0);
+function pickSpecies(rows) {
+  const available=rows.filter(p=>p.active&&Number(p.weight)>0);
+  const total=available.reduce((sum,p)=>sum+Number(p.weight),0);
+  if(!total) throw new Error("No hay especies de mascotas activas.");
   let roll=Math.random()*total;
-  for (const pet of PET_SPECIES) { roll-=pet.weight; if(roll<0) return pet; }
-  return PET_SPECIES[0];
+  for(const pet of available){roll-=Number(p.weight);if(roll<0)return pet;}
+  return available[0];
 }
 function rarityLabel(value) {
   return ({common:"Común",uncommon:"Poco común",rare:"Rara",epic:"Épica",legendary:"Legendaria"})[value]||value;
@@ -46,24 +42,28 @@ async function buyEgg(interaction) {
     await c.query("BEGIN"); await ensurePetProfile(c,interaction.user.id);
     const wallet=await c.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
     if(Number(wallet.rows[0].balance)<EGG_PRICE){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas **500 monedas** para comprar un huevo.",ephemeral:true});}
+    const speciesRows=await c.query("SELECT species_key,name,rarity,hatch_seconds,metadata,active FROM economy_pet_species WHERE active=TRUE");
+    const species=pickSpecies(speciesRows.rows.map(row=>({...row,weight:Number(row.metadata?.weight||0),emoji:row.metadata?.emoji||"🐾"})));
     const next=Number(wallet.rows[0].balance)-EGG_PRICE;
     await c.query("UPDATE economy_global_wallets SET balance=$2,lifetime_spent=lifetime_spent+$3,updated_at=NOW() WHERE user_id=$1",[interaction.user.id,next,EGG_PRICE]);
     await c.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'pet_egg_purchase',$4,$5,$6::jsonb)",
       [interaction.user.id,-EGG_PRICE,next,interaction.guildId,"pet-egg:"+interaction.id,JSON.stringify({price:EGG_PRICE})]);
-    await c.query("INSERT INTO economy_eggs(owner_id,egg_item_key,started_at,hatches_at) VALUES($1,'egg_mysterious',NOW(),NOW()+INTERVAL '30 minutes')",[interaction.user.id]);
+    await c.query("INSERT INTO economy_eggs(owner_id,egg_item_key,started_at,hatches_at,metadata) VALUES($1,'egg_mysterious',NOW(),NOW()+($2 * INTERVAL '1 second'),$3::jsonb)",[interaction.user.id,Number(species.hatch_seconds),JSON.stringify({species_key:species.species_key})]);
     await c.query("COMMIT");
-    return interaction.reply({content:"🥚 Has comprado un **Huevo misterioso**. La incubación termina en 30 minutos. Usa `/pet hatch` cuando esté listo. Saldo: **"+next+"** monedas.",ephemeral:true});
+    return interaction.reply({content:"🥚 Has comprado un **Huevo misterioso**. Su incubación dura "+Math.ceil(Number(species.hatch_seconds)/60)+" minutos. Usa `/pet hatch` cuando esté listo. Saldo: **"+next+"** monedas.",ephemeral:true});
   } catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;} finally{c.release();}
 }
 async function hatchEgg(interaction) {
   const c=await pool.connect();
   try {
     await c.query("BEGIN"); await ensurePetProfile(c,interaction.user.id);
-    const egg=await c.query("SELECT egg_id FROM economy_eggs WHERE owner_id=$1 AND hatched_at IS NULL AND hatches_at<=NOW() ORDER BY hatches_at LIMIT 1 FOR UPDATE",[interaction.user.id]);
+    const egg=await c.query("SELECT egg_id,metadata FROM economy_eggs WHERE owner_id=$1 AND hatched_at IS NULL AND hatches_at<=NOW() ORDER BY hatches_at LIMIT 1 FOR UPDATE",[interaction.user.id]);
     if(!egg.rowCount){const pending=await c.query("SELECT MIN(hatches_at) AS next FROM economy_eggs WHERE owner_id=$1 AND hatched_at IS NULL",[interaction.user.id]);await c.query("ROLLBACK");
       const next=pending.rows[0]?.next;return interaction.reply({content:next?"Tu huevo sigue incubándose. Podrás abrirlo <t:"+Math.floor(new Date(next).getTime()/1000)+":R>.":"No tienes huevos listos para abrir. Compra uno con `/pet egg`.",ephemeral:true});}
-    const species=pickSpecies();
-    const created=await c.query("INSERT INTO economy_pets(owner_id,species_key,active,metadata) VALUES($1,$2,NOT EXISTS(SELECT 1 FROM economy_pets WHERE owner_id=$1 AND active=TRUE),$3::jsonb) RETURNING pet_id,active",[interaction.user.id,species.key,JSON.stringify({rarity:species.rarity})]);
+    const speciesResult=await c.query("SELECT species_key,name,rarity,metadata FROM economy_pet_species WHERE species_key=$1 AND active=TRUE",[egg.rows[0].metadata?.species_key]);
+    if(!speciesResult.rowCount){await c.query("ROLLBACK");return interaction.reply({content:"La especie asignada a este huevo ya no está disponible. Contacta con soporte.",ephemeral:true});}
+    const species={...speciesResult.rows[0],emoji:speciesResult.rows[0].metadata?.emoji||"🐾"};
+    const created=await c.query("INSERT INTO economy_pets(owner_id,species_key,active,metadata) VALUES($1,$2,NOT EXISTS(SELECT 1 FROM economy_pets WHERE owner_id=$1 AND active=TRUE),$3::jsonb) RETURNING pet_id,active",[interaction.user.id,species.species_key,JSON.stringify({rarity:species.rarity})]);
     await c.query("UPDATE economy_eggs SET hatched_at=NOW(),result_pet_id=$2 WHERE egg_id=$1",[egg.rows[0].egg_id,created.rows[0].pet_id]);
     await c.query("COMMIT");
     return interaction.reply({embeds:[new EmbedBuilder().setColor(0x8e44ad).setTitle("🥚 ¡Tu huevo ha eclosionado!").setDescription(species.emoji+" **"+species.name+"**\nRareza: **"+rarityLabel(species.rarity)+"**"+(created.rows[0].active?"\nYa es tu mascota activa.":"\nUsa `/pet active` para activarla."))],ephemeral:true});
