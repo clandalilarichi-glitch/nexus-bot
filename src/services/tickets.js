@@ -102,10 +102,20 @@ async function openTicket(interaction, type) {
     permissionOverwrites: overwrites,
     topic: `NEXUS TICKET | ${type} | user:${interaction.user.id}`
   });
-  const created = await pool.query(
-    "INSERT INTO tickets (guild_id,channel_id,user_id,ticket_type) VALUES ($1,$2,$3,$4) RETURNING id",
-    [guild.id,channel.id,interaction.user.id,type]
-  );
+  let created;
+  try {
+    created = await pool.query(
+      "INSERT INTO tickets (guild_id,channel_id,user_id,ticket_type) VALUES ($1,$2,$3,$4) RETURNING id",
+      [guild.id,channel.id,interaction.user.id,type]
+    );
+  } catch (error) {
+    await channel.delete("No se pudo registrar el ticket en la base de datos").catch(() => {});
+    if (error?.code === "23505") {
+      await interaction.reply({ content: "Ya tienes otro ticket abierto. Comprueba tus canales privados.", ephemeral: true });
+      return;
+    }
+    throw error;
+  }
   const ticketId = created.rows[0].id;
   await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'opened')",[ticketId,interaction.user.id]);
   const embed = new EmbedBuilder().setColor(0x397de8).setTitle(`${TYPE_EMOJIS[type]} ${TYPE_LABELS[type]}`)
