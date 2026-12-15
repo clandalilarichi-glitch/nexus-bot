@@ -1,4 +1,5 @@
 import { pool } from "../database/database.js";
+import { applyGlobalEconomyTransaction } from "../database/economy-rpg.js";
 
 const DEFAULTS = {
   chat: { enabled: true, reward: 5, cooldown_seconds: 60, daily_limit: 300 },
@@ -68,32 +69,25 @@ async function awardActivity({ guildId, userId, type, config, seedOnly = false }
       await client.query("COMMIT");
       return { awarded: false, reason: "daily_limit" };
     }
-    await client.query(
-      "INSERT INTO economy_wallets (guild_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
-      [guildId,userId]
-    );
-    const wallet = await client.query(
-      "SELECT balance FROM economy_wallets WHERE guild_id=$1 AND user_id=$2 FOR UPDATE",
-      [guildId,userId]
-    );
-    const balance = Number(wallet.rows[0].balance) + setting.reward;
-    if (!Number.isSafeInteger(balance)) throw new Error("Saldo de actividad no válido.");
-    const key = "activity-reward:" + type + ":" + userId + ":" + Date.now();
-    await client.query(
-      `INSERT INTO economy_transactions (guild_id,user_id,amount,balance_after,transaction_type,idempotency_key,metadata)
-       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
-      [guildId,userId,setting.reward,balance,type + "_activity_reward",key,JSON.stringify({ activity:type })]
-    );
-    await client.query(
-      "UPDATE economy_wallets SET balance=$3,lifetime_earned=lifetime_earned+$4,updated_at=NOW() WHERE guild_id=$1 AND user_id=$2",
-      [guildId,userId,balance,setting.reward]
-    );
+    const key = "activity-reward:" + type + ":" + userId + ":" + guildId + ":" + dayKey + ":" + Math.floor(Date.now() / intervalMs);
+    const globalResult = await applyGlobalEconomyTransaction({
+      userId,
+      amount: setting.reward,
+      transactionType: type + "_activity_reward",
+      idempotencyKey: key,
+      sourceGuildId: guildId,
+      metadata: { activity: type, dailyLimit: setting.daily_limit }
+    });
+    if (!globalResult.success) {
+      await client.query("ROLLBACK");
+      return { awarded: false, reason: "wallet_error" };
+    }
     await client.query(
       "UPDATE economy_activity_cooldowns SET last_reward_at=NOW(),daily_key=$4,daily_earned=$5 WHERE guild_id=$1 AND user_id=$2 AND activity_type=$3",
       [guildId,userId,type,dayKey,earnedToday + setting.reward]
     );
     await client.query("COMMIT");
-    return { awarded:true, amount:setting.reward, balance };
+    return { awarded:true, amount:setting.reward, balance:globalResult.balance };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
