@@ -179,6 +179,39 @@ async function submitTicketRating(interaction,ticketId,rating) {
   }
 }
 
+
+export const ticketsCommandDefinitions = [
+  new SlashCommandBuilder()
+    .setName("tickets")
+    .setDescription("Abre el panel de gestión y estadísticas de Tickets.")
+    .toJSON()
+];
+
+async function handleTicketsCommand(interaction) {
+  if (!interaction.inGuild()) return;
+  const settings=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
+  const roles=Array.isArray(settings?.staff_role_ids)?settings.staff_role_ids:[];
+  if(!isStaff(interaction.member,roles)){
+    await interaction.reply({content:"Este panel está reservado al equipo de staff.",ephemeral:true});
+    return;
+  }
+  const [open,stats]=await Promise.all([
+    pool.query("SELECT id,channel_id,user_id,ticket_type,claimed_by,created_at FROM tickets WHERE guild_id=$1 AND status='open' ORDER BY created_at ASC LIMIT 10",[interaction.guildId]),
+    pool.query("SELECT COUNT(*)::int AS total,ROUND(AVG(rating)::numeric,2) AS average,COUNT(rating)::int AS rated FROM tickets WHERE guild_id=$1 AND claimed_by=$2",[interaction.guildId,interaction.user.id])
+  ]);
+  const own=stats.rows[0];
+  const lines=open.rows.map(ticket=>`• **#${ticket.id}** · ${TYPE_LABELS[ticket.ticket_type]} · <#${ticket.channel_id}> · ${ticket.claimed_by?`Staff: <@${ticket.claimed_by}>`:"Sin asignar"}`);
+  const embed=new EmbedBuilder().setColor(0x397de8).setTitle("NEXUS · Gestión de tickets")
+    .setDescription(lines.length?lines.join("\\n"):"No hay tickets abiertos en este momento.")
+    .addFields(
+      {name:"Tus tickets atendidos",value:String(own.total),inline:true},
+      {name:"Valoración media",value:own.average===null?"Sin valoraciones":`${own.average}/5 ⭐`,inline:true},
+      {name:"Valoraciones recibidas",value:String(own.rated),inline:true}
+    )
+    .setFooter({text:"Mostrando hasta 10 tickets abiertos. Abre el canal para atenderlos."});
+  await interaction.reply({embeds:[embed],ephemeral:true});
+}
+
 export async function handleTicketsInteraction(interaction) {
   if(!interaction.isButton()) return;
   const id=interaction.customId;
