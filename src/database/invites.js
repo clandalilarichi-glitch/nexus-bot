@@ -106,26 +106,50 @@ export async function recordInviteLeave(guildId, userId) {
   return result.rowCount > 0;
 }
 
-export async function updateVanityProgress(guildId, vanityCode, totalUses) {
-  const safeUses = Math.max(0, Math.trunc(Number(totalUses) || 0));
-  const result = await pool.query(
-    `INSERT INTO vanity_progress (guild_id, vanity_code, total_uses, last_verified_at, updated_at)
-     VALUES ($1,$2,$3,NOW(),NOW())
-     ON CONFLICT (guild_id) DO UPDATE SET
-       vanity_code = EXCLUDED.vanity_code,
-       total_uses = EXCLUDED.total_uses,
-       current_level = GREATEST(
-         vanity_progress.current_level,
-         CASE WHEN EXCLUDED.total_uses >= 250 THEN 3
-              WHEN EXCLUDED.total_uses >= 100 THEN 2
-              WHEN EXCLUDED.total_uses >= 25 THEN 1 ELSE 0 END
-       ),
-       last_verified_at = NOW(),
-       updated_at = NOW()
-     RETURNING current_level, total_uses`,
-    [guildId, vanityCode ?? null, safeUses]
-  );
-  return result.rows[0];
+export async function getInvitesSettings(guildId) {
+  const result = await pool.query("SELECT * FROM invites_settings WHERE guild_id = $1", [guildId]);
+  return result.rows[0] ?? null;
+}
+
+export async function updateVanityProgress(guildId, vanityCode, discordUses, levels = []) {
+  const safeUses = Math.max(0, Math.trunc(Number(discordUses) || 0));
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const previous = await client.query(
+      "SELECT vanity_code, last_discord_uses, total_uses, current_level FROM vanity_progress WHERE guild_id = $1 FOR UPDATE",
+      [guildId]
+    );
+    const old = previous.rows[0] ?? null;
+    const changed = Boolean(old && old.vanity_code !== (vanityCode ?? null));
+    const baseline = !old || changed ? safeUses : Number(old.last_discord_uses || 0);
+    const delta = !old || changed ? 0 : Math.max(0, safeUses - baseline);
+    const total = changed ? 0 : Number(old?.total_uses || 0) + delta;
+    const thresholds = [1,2,3].map(level => {
+      const configured = Array.isArray(levels) ? levels.find(item => Number(item.level) === level) : null;
+      return Number(configured?.requiredUses) > 0 ? Number(configured.requiredUses) : [25,100,250][level-1];
+    });
+    const level = total >= thresholds[2] ? 3 : total >= thresholds[1] ? 2 : total >= thresholds[0] ? 1 : 0;
+    if (changed) {
+      await client.query(
+        "INSERT INTO vanity_change_logs (guild_id, previous_code, new_code) VALUES ($1,$2,$3)",
+        [guildId, old.vanity_code, vanityCode ?? null]
+      );
+    }
+    await client.query(
+      `INSERT INTO vanity_progress (guild_id, vanity_code, total_uses, current_level, last_discord_uses, last_verified_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,NOW(),NOW())
+       ON CONFLICT (guild_id) DO UPDATE SET vanity_code = EXCLUDED.vanity_code,
+         total_uses = EXCLUDED.total_uses, current_level = EXCLUDED.current_level,
+         last_discord_uses = EXCLUDED.last_discord_uses, last_verified_at = NOW(), updated_at = NOW()`,
+      [guildId, vanityCode ?? null, total, level, safeUses]
+    );
+    await client.query("COMMIT");
+    return { totalUses: total, currentLevel: level, previousLevel: changed ? 0 : Number(old?.current_level || 0), delta, changed };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release(); }
 }
 
 export async function getInviteLeaderboard(guildId, limit = 10) {
