@@ -25,6 +25,14 @@ export async function applyInvitesControlConfig(guildId, config, updatedAt) {
         new Date(updatedAt)]
     );
     if (result.rowCount) {
+      await client.query("DELETE FROM invite_reward_levels WHERE guild_id = $1", [guildId]);
+      for (const reward of (Array.isArray(config.invite_rewards) ? config.invite_rewards : [])) {
+        await client.query(
+          `INSERT INTO invite_reward_levels (guild_id, required_invites, role_id, reward_text, updated_at)
+           VALUES ($1,$2,$3,$4,NOW())`,
+          [guildId, reward.requiredInvites, reward.roleId, String(reward.rewardText || "").slice(0, 500)]
+        );
+      }
       for (const level of (Array.isArray(config.vanity_levels) ? config.vanity_levels : [])) {
         await client.query(
           `INSERT INTO vanity_level_rewards (guild_id, level, required_uses, role_id, reward_text, updated_at)
@@ -140,11 +148,11 @@ export async function recordInviteLeave(guildId, userId) {
          WHERE guild_id = $1 AND invited_user_id = $2 AND left_at IS NULL
          ORDER BY joined_at DESC LIMIT 1
        )
-       RETURNING id`,
+       RETURNING id, inviter_id, invite_type`,
       [guildId, userId]
     );
     await client.query("COMMIT");
-    return result.rowCount > 0;
+    return result.rows[0] ?? null;
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -202,6 +210,25 @@ export async function updateVanityProgress(guildId, vanityCode, discordUses, lev
     await client.query("ROLLBACK");
     throw error;
   } finally { client.release(); }
+}
+
+export async function getInviteRewardLevels(guildId) {
+  const result = await pool.query(
+    "SELECT required_invites, role_id, reward_text FROM invite_reward_levels WHERE guild_id = $1 ORDER BY required_invites ASC",
+    [guildId]
+  );
+  return result.rows;
+}
+
+export async function getActiveRegularInvites(guildId, inviterId) {
+  const result = await pool.query(
+    `SELECT COUNT(*)::INTEGER AS count
+     FROM invite_uses
+     WHERE guild_id = $1 AND inviter_id = $2
+       AND invite_type = 'regular' AND left_at IS NULL`,
+    [guildId, inviterId]
+  );
+  return Number(result.rows[0]?.count || 0);
 }
 
 export async function getInviteLeaderboard(guildId, limit = 10) {
