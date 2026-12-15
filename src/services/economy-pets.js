@@ -1,0 +1,156 @@
+import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
+import { pool } from "../database/database.js";
+
+const EGG_PRICE = 500;
+const PET_XP_PER_LEVEL = 100;
+const PET_SPECIES = [
+  { key:"pet_fox", name:"Zorrito", rarity:"common", weight:55, emoji:"🦊" },
+  { key:"pet_owl", name:"Búho", rarity:"uncommon", weight:27, emoji:"🦉" },
+  { key:"pet_wolf", name:"Lobo lunar", rarity:"rare", weight:13, emoji:"🐺" },
+  { key:"pet_dragon", name:"Dragón celestial", rarity:"epic", weight:4, emoji:"🐉" },
+  { key:"pet_phoenix", name:"Fénix", rarity:"legendary", weight:1, emoji:"🔥" }
+];
+
+export const economyPetCommandDefinitions = [
+  new SlashCommandBuilder().setName("pet").setDescription("Gestiona tus mascotas RPG.")
+    .addSubcommand(s=>s.setName("egg").setDescription("Compra un huevo misterioso por 500 monedas."))
+    .addSubcommand(s=>s.setName("hatch").setDescription("Abre un huevo que haya terminado de incubarse."))
+    .addSubcommand(s=>s.setName("list").setDescription("Consulta tu colección de mascotas."))
+    .addSubcommand(s=>s.setName("active").setDescription("Elige tu mascota activa.")
+      .addStringOption(o=>o.setName("mascota").setDescription("ID corto de la mascota de tu colección.").setRequired(true).setAutocomplete(true)))
+    .addSubcommand(s=>s.setName("care").setDescription("Cuida a tu mascota activa usando comida."))
+    .addSubcommand(s=>s.setName("train").setDescription("Entrena a tu mascota activa para ganar experiencia."))
+    .addSubcommand(s=>s.setName("adventure").setDescription("Envía a tu mascota activa a una aventura."))
+    .toJSON()
+];
+
+function pickSpecies() {
+  const total=PET_SPECIES.reduce((sum,p)=>sum+p.weight,0);
+  let roll=Math.random()*total;
+  for (const pet of PET_SPECIES) { roll-=pet.weight; if(roll<0) return pet; }
+  return PET_SPECIES[0];
+}
+function rarityLabel(value) {
+  return ({common:"Común",uncommon:"Poco común",rare:"Rara",epic:"Épica",legendary:"Legendaria"})[value]||value;
+}
+async function ensurePetProfile(client,userId) {
+  await client.query("INSERT INTO economy_profiles(user_id) VALUES($1) ON CONFLICT DO NOTHING",[userId]);
+  await client.query("INSERT INTO economy_global_wallets(user_id) VALUES($1) ON CONFLICT DO NOTHING",[userId]);
+}
+async function buyEgg(interaction) {
+  const c=await pool.connect();
+  try {
+    await c.query("BEGIN"); await ensurePetProfile(c,interaction.user.id);
+    const wallet=await c.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
+    if(Number(wallet.rows[0].balance)<EGG_PRICE){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas **500 monedas** para comprar un huevo.",ephemeral:true});}
+    const next=Number(wallet.rows[0].balance)-EGG_PRICE;
+    await c.query("UPDATE economy_global_wallets SET balance=$2,lifetime_spent=lifetime_spent+$3,updated_at=NOW() WHERE user_id=$1",[interaction.user.id,next,EGG_PRICE]);
+    await c.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'pet_egg_purchase',$4,$5,$6::jsonb)",
+      [interaction.user.id,-EGG_PRICE,next,interaction.guildId,"pet-egg:"+interaction.id,JSON.stringify({price:EGG_PRICE})]);
+    await c.query("INSERT INTO economy_eggs(owner_id,egg_item_key,started_at,hatches_at) VALUES($1,'egg_mysterious',NOW(),NOW()+INTERVAL '30 minutes')",[interaction.user.id]);
+    await c.query("COMMIT");
+    return interaction.reply({content:"🥚 Has comprado un **Huevo misterioso**. La incubación termina en 30 minutos. Usa `/pet hatch` cuando esté listo. Saldo: **"+next+"** monedas.",ephemeral:true});
+  } catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;} finally{c.release();}
+}
+async function hatchEgg(interaction) {
+  const c=await pool.connect();
+  try {
+    await c.query("BEGIN"); await ensurePetProfile(c,interaction.user.id);
+    const egg=await c.query("SELECT egg_id FROM economy_eggs WHERE owner_id=$1 AND hatched_at IS NULL AND hatches_at<=NOW() ORDER BY hatches_at LIMIT 1 FOR UPDATE",[interaction.user.id]);
+    if(!egg.rowCount){const pending=await c.query("SELECT MIN(hatches_at) AS next FROM economy_eggs WHERE owner_id=$1 AND hatched_at IS NULL",[interaction.user.id]);await c.query("ROLLBACK");
+      const next=pending.rows[0]?.next;return interaction.reply({content:next?"Tu huevo sigue incubándose. Podrás abrirlo <t:"+Math.floor(new Date(next).getTime()/1000)+":R>.":"No tienes huevos listos para abrir. Compra uno con `/pet egg`.",ephemeral:true});}
+    const species=pickSpecies();
+    const created=await c.query("INSERT INTO economy_pets(owner_id,species_key,active,metadata) VALUES($1,$2,NOT EXISTS(SELECT 1 FROM economy_pets WHERE owner_id=$1 AND active=TRUE),$3::jsonb) RETURNING pet_id,active",[interaction.user.id,species.key,JSON.stringify({rarity:species.rarity})]);
+    await c.query("UPDATE economy_eggs SET hatched_at=NOW(),result_pet_id=$2 WHERE egg_id=$1",[egg.rows[0].egg_id,created.rows[0].pet_id]);
+    await c.query("COMMIT");
+    return interaction.reply({embeds:[new EmbedBuilder().setColor(0x8e44ad).setTitle("🥚 ¡Tu huevo ha eclosionado!").setDescription(species.emoji+" **"+species.name+"**\nRareza: **"+rarityLabel(species.rarity)+"**"+(created.rows[0].active?"\nYa es tu mascota activa.":"\nUsa `/pet active` para activarla."))],ephemeral:true});
+  } catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;} finally{c.release();}
+}
+async function listPets(interaction) {
+  const r=await pool.query("SELECT p.pet_id,p.nickname,p.level,p.xp,p.happiness,p.hunger,p.active,s.name,s.rarity,s.metadata FROM economy_pets p JOIN economy_pet_species s USING(species_key) WHERE p.owner_id=$1 ORDER BY p.acquired_at",[interaction.user.id]);
+  const eggs=await pool.query("SELECT COUNT(*)::int AS count,MIN(hatches_at) FILTER(WHERE hatches_at>NOW()) AS next FROM economy_eggs WHERE owner_id=$1 AND hatched_at IS NULL",[interaction.user.id]);
+  const lines=r.rows.map(p=>(p.active?"⭐ ":"")+"**"+(p.nickname||p.name)+"** · "+rarityLabel(p.rarity)+" · Nv. "+p.level+" · XP "+p.xp+" · Felicidad "+p.happiness+" · Hambre "+p.hunger+"\nID: `"+p.pet_id.slice(0,8)+"`");
+  const description=(lines.join("\n\n")||"Todavía no tienes mascotas.")+"\n\n🥚 Huevos incubándose: **"+eggs.rows[0].count+"**";
+  return interaction.reply({embeds:[new EmbedBuilder().setColor(0x3498db).setTitle("🐾 Tu colección").setDescription(description)],ephemeral:true});
+}
+async function selectActive(interaction) {
+  const shortId=interaction.options.getString("mascota");
+  const c=await pool.connect();
+  try{await c.query("BEGIN");
+    const pet=await c.query("SELECT pet_id FROM economy_pets WHERE owner_id=$1 AND pet_id::text LIKE $2 LIMIT 1 FOR UPDATE",[interaction.user.id,shortId+"%"]);
+    if(!pet.rowCount){await c.query("ROLLBACK");return interaction.reply({content:"No encuentro esa mascota en tu colección. Consulta `/pet list`.",ephemeral:true});}
+    await c.query("UPDATE economy_pets SET active=FALSE WHERE owner_id=$1",[interaction.user.id]);
+    await c.query("UPDATE economy_pets SET active=TRUE WHERE pet_id=$1",[pet.rows[0].pet_id]);
+    await c.query("COMMIT");return interaction.reply({content:"⭐ Tu mascota activa ha sido actualizada.",ephemeral:true});
+  }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
+}
+async function activePet(c,userId,lock=false) {
+  const r=await c.query("SELECT p.pet_id,p.level,p.xp,p.happiness,p.hunger,p.metadata,s.name,s.rarity FROM economy_pets p JOIN economy_pet_species s USING(species_key) WHERE p.owner_id=$1 AND p.active=TRUE LIMIT 1"+(lock?" FOR UPDATE OF p":""),[userId]);
+  return r.rows[0]||null;
+}
+async function carePet(interaction) {
+  const c=await pool.connect();
+  try{await c.query("BEGIN");const pet=await activePet(c,interaction.user.id,true);
+    if(!pet){await c.query("ROLLBACK");return interaction.reply({content:"No tienes una mascota activa. Usa `/pet list`.",ephemeral:true});}
+    const food=await c.query("SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key='pet_food' FOR UPDATE",[interaction.user.id]);
+    if(!food.rowCount||Number(food.rows[0].quantity)<1){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas comida para mascotas. Puedes conseguirla en la tienda del servidor si está disponible.",ephemeral:true});}
+    await c.query("UPDATE economy_global_inventory SET quantity=quantity-1,updated_at=NOW() WHERE user_id=$1 AND item_key='pet_food'",[interaction.user.id]);
+    await c.query("UPDATE economy_pets SET hunger=GREATEST(0,hunger-40),happiness=LEAST(100,happiness+15),last_cared_at=NOW() WHERE pet_id=$1",[pet.pet_id]);
+    await c.query("COMMIT");return interaction.reply({content:"🧡 Has cuidado de **"+pet.name+"**. Ha comido y está más feliz.",ephemeral:true});
+  }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
+}
+async function trainPet(interaction) {
+  const c=await pool.connect();
+  try{await c.query("BEGIN");const pet=await activePet(c,interaction.user.id,true);
+    if(!pet){await c.query("ROLLBACK");return interaction.reply({content:"No tienes una mascota activa.",ephemeral:true});}
+    const cd=await c.query("SELECT expires_at FROM economy_global_cooldowns WHERE user_id=$1 AND activity_key='pet_training' FOR UPDATE",[interaction.user.id]);
+    if(cd.rowCount&&new Date(cd.rows[0].expires_at)>new Date()){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota necesita descansar. Podrás entrenarla <t:"+Math.floor(new Date(cd.rows[0].expires_at).getTime()/1000)+":R>.",ephemeral:true});}
+    if(Number(pet.happiness)<20){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota está demasiado triste para entrenar. Cuídala primero.",ephemeral:true});}
+    const xp=25, total=Number(pet.xp)+xp, levels=Math.floor(total/PET_XP_PER_LEVEL)-Math.floor(Number(pet.xp)/PET_XP_PER_LEVEL);
+    await c.query("UPDATE economy_pets SET xp=$2,level=level+$3,happiness=GREATEST(0,happiness-8),hunger=LEAST(100,hunger+10) WHERE pet_id=$1",[pet.pet_id,total,levels]);
+    await c.query("INSERT INTO economy_global_cooldowns(user_id,activity_key,last_used_at,expires_at) VALUES($1,'pet_training',NOW(),NOW()+INTERVAL '2 hours') ON CONFLICT(user_id,activity_key) DO UPDATE SET last_used_at=NOW(),expires_at=NOW()+INTERVAL '2 hours'",[interaction.user.id]);
+    await c.query("COMMIT");return interaction.reply({content:"🏅 Entrenamiento completado: **+"+xp+" XP** para "+pet.name+". Nivel actual: **"+(Number(pet.level)+levels)+"**.",ephemeral:true});
+  }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
+}
+async function petAdventure(interaction) {
+  const c=await pool.connect();
+  try{await c.query("BEGIN");await ensurePetProfile(c,interaction.user.id);const pet=await activePet(c,interaction.user.id,true);
+    if(!pet){await c.query("ROLLBACK");return interaction.reply({content:"Necesitas una mascota activa para explorar. Usa `/pet list`.",ephemeral:true});}
+    const cd=await c.query("SELECT expires_at FROM economy_global_cooldowns WHERE user_id=$1 AND activity_key='pet_adventure' FOR UPDATE",[interaction.user.id]);
+    if(cd.rowCount&&new Date(cd.rows[0].expires_at)>new Date()){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota sigue de aventura. Podrá salir de nuevo <t:"+Math.floor(new Date(cd.rows[0].expires_at).getTime()/1000)+":R>.",ephemeral:true});}
+    if(Number(pet.hunger)>80||Number(pet.happiness)<20){await c.query("ROLLBACK");return interaction.reply({content:"Tu mascota necesita comida o cuidados antes de salir de aventura.",ephemeral:true});}
+    const coins=100+Math.floor(Math.random()*101),xp=35;
+    await c.query("INSERT INTO economy_global_wallets(user_id) VALUES($1) ON CONFLICT DO NOTHING",[interaction.user.id]);
+    const w=await c.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
+    const balance=Number(w.rows[0].balance)+coins;
+    await c.query("UPDATE economy_global_wallets SET balance=$2,lifetime_earned=lifetime_earned+$3,updated_at=NOW() WHERE user_id=$1",[interaction.user.id,balance,coins]);
+    await c.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'pet_adventure',$4,$5,$6::jsonb)",[interaction.user.id,coins,balance,interaction.guildId,"pet-adventure:"+interaction.id,JSON.stringify({petId:pet.pet_id})]);
+    const total=Number(pet.xp)+xp,levels=Math.floor(total/PET_XP_PER_LEVEL)-Math.floor(Number(pet.xp)/PET_XP_PER_LEVEL);
+    await c.query("UPDATE economy_pets SET xp=$2,level=level+$3,hunger=LEAST(100,hunger+15),happiness=LEAST(100,happiness+5) WHERE pet_id=$1",[pet.pet_id,total,levels]);
+    await c.query("INSERT INTO economy_global_cooldowns(user_id,activity_key,last_used_at,expires_at) VALUES($1,'pet_adventure',NOW(),NOW()+INTERVAL '6 hours') ON CONFLICT(user_id,activity_key) DO UPDATE SET last_used_at=NOW(),expires_at=NOW()+INTERVAL '6 hours'",[interaction.user.id]);
+    await c.query("COMMIT");return interaction.reply({content:"🧭 **Aventura completada** con "+pet.name+": has encontrado **"+coins+" monedas** y tu mascota gana **"+xp+" XP**. Saldo: **"+balance+"**.",ephemeral:true});
+  }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
+}
+async function autocompletePet(interaction) {
+  const r=await pool.query("SELECT pet_id,nickname,s.name FROM economy_pets p JOIN economy_pet_species s USING(species_key) WHERE owner_id=$1 ORDER BY acquired_at LIMIT 25",[interaction.user.id]);
+  await interaction.respond(r.rows.map(p=>({name:((p.nickname||p.name)+" · "+p.pet_id.slice(0,8)).slice(0,100),value:p.pet_id.slice(0,8)})));
+}
+export async function handleEconomyPetInteraction(interaction) {
+  if(interaction.isAutocomplete()){if(interaction.commandName==="pet"&&interaction.options.getSubcommand()==="active") await autocompletePet(interaction);return;}
+  if(!interaction.isChatInputCommand()||interaction.commandName!=="pet"||!interaction.inGuild())return;
+  try {
+    const sub=interaction.options.getSubcommand();
+    if(sub==="egg")return await buyEgg(interaction);
+    if(sub==="hatch")return await hatchEgg(interaction);
+    if(sub==="list")return await listPets(interaction);
+    if(sub==="active")return await selectActive(interaction);
+    if(sub==="care")return await carePet(interaction);
+    if(sub==="train")return await trainPet(interaction);
+    if(sub==="adventure")return await petAdventure(interaction);
+  } catch(error) {
+    console.error("[ECONOMÍA RPG] Error en mascotas:",error);
+    const payload={content:"No se pudo completar la acción de mascota. Inténtalo de nuevo más tarde.",ephemeral:true};
+    if(interaction.replied||interaction.deferred) await interaction.followUp(payload).catch(()=>{});
+    else await interaction.reply(payload).catch(()=>{});
+  }
+}
