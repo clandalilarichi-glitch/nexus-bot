@@ -28,6 +28,11 @@ export async function applyInvitesControlConfig(guildId, config, updatedAt) {
       await client.query("DELETE FROM invite_reward_levels WHERE guild_id = $1", [guildId]);
       for (const reward of (Array.isArray(config.invite_rewards) ? config.invite_rewards : [])) {
         await client.query(
+          `INSERT INTO invite_reward_role_history (guild_id, role_id)
+           VALUES ($1,$2) ON CONFLICT (guild_id, role_id) DO NOTHING`,
+          [guildId, reward.roleId]
+        );
+        await client.query(
           `INSERT INTO invite_reward_levels (guild_id, required_invites, role_id, reward_text, updated_at)
            VALUES ($1,$2,$3,$4,NOW())`,
           [guildId, reward.requiredInvites, reward.roleId, String(reward.rewardText || "").slice(0, 500)]
@@ -210,6 +215,14 @@ export async function updateVanityProgress(guildId, vanityCode, discordUses, lev
     await client.query("ROLLBACK");
     throw error;
   } finally { client.release(); }
+}
+
+export async function getManagedInviteRewardRoleIds(guildId) {
+  const result = await pool.query(
+    "SELECT role_id FROM invite_reward_role_history WHERE guild_id = $1",
+    [guildId]
+  );
+  return result.rows.map(row => row.role_id);
 }
 
 export async function getInviteRewardLevels(guildId) {
