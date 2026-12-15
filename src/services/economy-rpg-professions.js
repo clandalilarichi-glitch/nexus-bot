@@ -191,7 +191,7 @@ async function workShift(interaction) {
     const day=madridDay();
     const previousDay=row.progress?.last_shift_day||null;
     const streak=previousDay===day?Number(row.progress?.streak_count||1):previousDay===madridDay(new Date(Date.now()-86400000))?Number(row.progress?.streak_count||0)+1:1;
-    const streakBonus=Math.min(10,streak)*Number(m.streak_bonus_percent||0);
+    const streakBonus=Math.min(100,Math.min(10,streak)*Number(m.streak_bonus_percent||0));
     const base=Math.max(0,Number(m.base_reward||0));
     const task=Array.isArray(m.tasks)&&m.tasks.length?m.tasks[Math.floor(Math.random()*m.tasks.length)]:"Completar tu jornada profesional";
     const minigameSuccess=await runProfessionMinigame(interaction,m.minigame_type||"precision",m.difficulty||1,task);
@@ -213,13 +213,13 @@ async function workShift(interaction) {
       [interaction.user.id,key,newLevel,newXp,JSON.stringify({streak_count:streak,last_shift_day:day})]
     );
     await client.query("COMMIT");
-    outcome={name:row.name,emoji:m.emoji||"💼",reward,balance:transaction.balance,xpGain,newLevel,maxLevel,task,streak,streakBonus,promotionEvery:Number(m.promotion_every_levels||5),minigameSuccess};
+    outcome={name:row.name,emoji:m.emoji||"💼",reward,balance:transaction.balance,xpGain,oldLevel:Number(row.profession_level),newLevel,maxLevel,task,streak,streakBonus,promotionEvery:Number(m.promotion_every_levels||5),minigameSuccess};
   } catch(error) {
     await client.query("ROLLBACK").catch(()=>{});
     throw error;
   } finally {client.release();}
   await recordWeeklyMissionProgress({guildId:interaction.guildId,userId:interaction.user.id,type:"profession_work",amount:1});
-  const promoted=outcome.newLevel>1&&outcome.newLevel%outcome.promotionEvery===0;
+  const promoted=Math.floor(outcome.newLevel/outcome.promotionEvery)>Math.floor(outcome.oldLevel/outcome.promotionEvery);
   const embed=new EmbedBuilder().setColor(0x57f287).setTitle(outcome.emoji+" Turno completado · "+outcome.name)
     .setDescription("**Tarea:** "+outcome.task+"\nHas recibido **"+outcome.reward.toLocaleString("es-ES")+" 🪙** y **+"+outcome.xpGain+" XP**.")
     .addFields({name:"Nivel profesional",value:outcome.newLevel+"/"+outcome.maxLevel,inline:true},{name:"Racha",value:String(outcome.streak)+" días · +"+outcome.streakBonus+"%",inline:true},{name:"Monedero global",value:outcome.balance.toLocaleString("es-ES")+" 🪙",inline:true});
