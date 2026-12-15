@@ -207,6 +207,7 @@ client.on("interactionCreate", (interaction) => {
 client.on("messageCreate", (message) => {
   void awardMessageXp(message);
   void recordTicketActivity(message);
+  void rewardChatActivity(message);
   if (!message.author.bot && message.guildId) {
     void recordWeeklyMissionProgress({ guildId: message.guildId, userId: message.author.id, type: "messages" })
       .catch(error => console.error("[ECONOMÍA] Error registrando progreso de misión:", error));
