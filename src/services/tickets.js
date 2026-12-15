@@ -1,5 +1,5 @@
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits,\n  ModalBuilder, TextInputBuilder, TextInputStyle,
   ChannelType
 } from "discord.js";
 import { pool } from "../database/database.js";
@@ -154,16 +154,27 @@ async function rateTicket(interaction,ticketId,rating) {
   const ticket=result.rows[0];
   if(!ticket){await interaction.reply({content:"Esta valoración ya no está disponible.",ephemeral:true});return;}
   if(interaction.user.id!==ticket.user_id){await interaction.reply({content:"Solo la persona que abrió el ticket puede valorarlo.",ephemeral:true});return;}
-  await pool.query("UPDATE tickets SET rating=$2,rated_at=NOW(),status='closed' WHERE id=$1 AND status='awaiting_rating'",[ticketId,rating]);
-  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'rated',$3::jsonb)",[ticketId,interaction.user.id,JSON.stringify({rating})]);
-  await interaction.update({content:`¡Gracias por valorar la atención con ${rating}/5 estrellas!`,components:[]});
+  const modal=new ModalBuilder().setCustomId(`nexus_ticket_rating_comment:${ticketId}:${rating}`).setTitle("Valora la atención recibida");
+  const comment=new TextInputBuilder().setCustomId("comment").setLabel("Comentario (opcional)").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500);
+  modal.addComponents(new ActionRowBuilder().addComponents(comment));
+  await interaction.showModal(modal);
+}
+
+async function submitTicketRating(interaction,ticketId,rating) {
+  const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND status='awaiting_rating'",[ticketId]);
+  const ticket=result.rows[0];
+  if(!ticket||interaction.user.id!==ticket.user_id){await interaction.reply({content:"Esta valoración ya no está disponible.",ephemeral:true});return;}
+  const comment=interaction.fields.getTextInputValue("comment")?.trim()||null;
+  await pool.query("UPDATE tickets SET rating=$2,rating_comment=$3,rated_at=NOW(),status='closed' WHERE id=$1 AND status='awaiting_rating'",[ticketId,rating,comment]);
+  await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type,details) VALUES($1,$2,'rated',$3::jsonb)",[ticketId,interaction.user.id,JSON.stringify({rating,comment})]);
+  await interaction.reply({content:`¡Gracias por valorar la atención con ${rating}/5 estrellas!`,ephemeral:true});
   const guild=await interaction.client.guilds.fetch(ticket.guild_id).catch(()=>null);
   const channel=guild?await guild.channels.fetch(ticket.channel_id).catch(()=>null):null;
   if(channel) await channel.delete("Ticket valorado; historial conservado en PostgreSQL").catch(()=>{});
   if(ticket.claimed_by){
     const settings=(await pool.query("SELECT log_channel_id FROM tickets_settings WHERE guild_id=$1",[ticket.guild_id])).rows[0];
     const logChannel=settings?.log_channel_id?await guild?.channels.fetch(settings.log_channel_id).catch(()=>null):null;
-    if(logChannel?.isTextBased()) await logChannel.send(`⭐ Valoración de ticket #${ticket.id}: **${rating}/5** · Staff: <@${ticket.claimed_by}> · Usuario: <@${ticket.user_id}>.`).catch(()=>{});
+    if(logChannel?.isTextBased()) await logChannel.send(`⭐ Valoración de ticket #${ticket.id}: **${rating}/5** · Staff: <@${ticket.claimed_by}> · Usuario: <@${ticket.user_id}>.${comment?`\\nComentario: ${comment}`:""}`).catch(()=>{});
   }
 }
 
