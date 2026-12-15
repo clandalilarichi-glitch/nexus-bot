@@ -240,14 +240,15 @@ async function beginClose(client, ticket, actorId, channel, automatic=false) {
 }
 
 async function closeTicket(interaction,ticketId) {
+  await interaction.deferReply({ephemeral:true});
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND guild_id=$2 AND status='open'",[ticketId,interaction.guildId]);
   const ticket=result.rows[0];
-  if(!ticket){await interaction.reply({content:"Este ticket ya está cerrado.",ephemeral:true});return;}
+  if(!ticket){await interaction.editReply({content:"Este ticket ya está cerrado."});return;}
   const cfg=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
   const roles=Array.isArray(cfg?.staff_role_ids)?cfg.staff_role_ids:[];
   const member=await getInteractionMember(interaction);
-  if(!isStaff(member,roles)){await interaction.reply({content:"Solo el staff configurado puede cerrar este ticket.",ephemeral:true});return;}
-  await interaction.reply({content:"Cerrando el ticket y solicitando la valoración…",ephemeral:true});
+  if(!isStaff(member,roles)){await interaction.editReply({content:"Solo el staff configurado puede cerrar este ticket."});return;}
+  await interaction.editReply({content:"Cerrando el ticket y solicitando la valoración…"});
   await beginClose(interaction.client,ticket,interaction.user.id,interaction.channel,false);
 }
 
