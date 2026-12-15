@@ -36,11 +36,19 @@ export async function syncEconomyConfigurations() {
           !Number.isSafeInteger(robbery.cooldown_minutes) || robbery.cooldown_minutes < 1 || robbery.cooldown_minutes > 10080 ||
           !Number.isSafeInteger(robbery.max_amount) || robbery.max_amount < 1 || robbery.max_amount > 1000000000 ||
           !Number.isSafeInteger(robbery.fine_percent) || robbery.fine_percent < 1 || robbery.fine_percent > 100) { skipped++; continue; }
+      const activities = entry.activities || {};
+      for (const command of ["work", "crime", "slut"]) {
+        const messages = activities[command] || {};
+        for (const key of ["success", "failure"]) {
+          if (messages[key] !== undefined && (typeof messages[key] !== "string" || messages[key].length > 1500)) throw new Error("Mensaje personalizado inválido para " + command + ".");
+        }
+      }
       const client = await pool.connect();
       try {
+        await client.query("BEGIN");
         await client.query(
           "INSERT INTO economy_settings (guild_id, settings, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (guild_id) DO UPDATE SET settings=economy_settings.settings || EXCLUDED.settings, updated_at=NOW()",
-          [entry.guildId, JSON.stringify({ robbery })]
+          [entry.guildId, JSON.stringify({ robbery, activities })]
         );
         await client.query("BEGIN");
         for (const item of entry.items) {
