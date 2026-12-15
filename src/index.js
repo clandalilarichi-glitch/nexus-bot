@@ -5,6 +5,7 @@ import {
   connectDatabase
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
+import { initializeEconomyDatabase } from "./database/economy.js";
 import {
   markGuildAsLeft,
   registerGuild,
@@ -292,6 +293,7 @@ async function start() {
   try {
     await connectDatabase();
     await initializeDatabase();
+    await initializeEconomyDatabase();
     await client.login(env.discordToken);
   } catch (error) {
     console.error("[NEXUS BOT] No se pudo iniciar:", error);
