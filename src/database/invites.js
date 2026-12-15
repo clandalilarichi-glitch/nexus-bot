@@ -178,7 +178,7 @@ export async function updateVanityProgress(guildId, vanityCode, discordUses, lev
       [guildId, vanityCode ?? null, total, level, safeUses]
     );
     await client.query("COMMIT");
-    return { totalUses: total, currentLevel: level, previousLevel: changed ? 0 : Number(old?.current_level || 0), delta, changed };
+    return { totalUses: total, currentLevel: level, previousLevel: Number(old?.current_level || 0), delta, changed };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
