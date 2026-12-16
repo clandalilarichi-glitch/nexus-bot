@@ -177,6 +177,32 @@ const ECONOMY_RPG_SCHEMA = `
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
 
+  CREATE TABLE IF NOT EXISTS economy_lottery_rounds (
+    round_id BIGSERIAL PRIMARY KEY,
+    status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open','drawn')),
+    pot BIGINT NOT NULL DEFAULT 0 CHECK (pot >= 0),
+    ticket_price BIGINT NOT NULL DEFAULT 100 CHECK (ticket_price > 0),
+    ticket_count INTEGER NOT NULL DEFAULT 0 CHECK (ticket_count >= 0),
+    starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    closes_at TIMESTAMPTZ NOT NULL,
+    winner_user_id VARCHAR(20) REFERENCES economy_profiles(user_id),
+    winning_ticket_id BIGINT,
+    drawn_at TIMESTAMPTZ
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_economy_lottery_one_open_round
+    ON economy_lottery_rounds(status) WHERE status='open';
+  CREATE TABLE IF NOT EXISTS economy_lottery_tickets (
+    ticket_id BIGSERIAL PRIMARY KEY,
+    round_id BIGINT NOT NULL REFERENCES economy_lottery_rounds(round_id) ON DELETE CASCADE,
+    user_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
+    price_paid BIGINT NOT NULL CHECK (price_paid > 0),
+    purchased_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_economy_lottery_tickets_round
+    ON economy_lottery_tickets(round_id,ticket_id);
+  CREATE INDEX IF NOT EXISTS idx_economy_lottery_tickets_user
+    ON economy_lottery_tickets(round_id,user_id);
+  
   CREATE TABLE IF NOT EXISTS economy_races (
     race_key VARCHAR(80) PRIMARY KEY,
     name VARCHAR(120) NOT NULL,
