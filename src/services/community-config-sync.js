@@ -73,13 +73,14 @@ export async function syncCommunityConfigurations(client) {
         for (const panel of configuredPanels) {
           if (!panel || typeof panel.id !== "string") continue;
           try {
-            if (result) {
-              await applyCommunityRolePanelConfig(entry.guildId, panel, entry.updatedAt);
-              if (panel.enabled === true) {
-                await publishCommunityRolePanel(client, entry.guildId, panel.id);
-              } else if (panel.enabled === false) {
-                await deactivateCommunityRolePanel(client, entry.guildId, panel.id, entry.updatedAt);
-              }
+            // Always retry publication, even when the configuration timestamp
+            // was already applied. A previous Discord API/permission failure
+            // must not permanently prevent the panel from being published.
+            await applyCommunityRolePanelConfig(entry.guildId, panel, entry.updatedAt);
+            if (panel.enabled === true) {
+              await publishCommunityRolePanel(client, entry.guildId, panel.id);
+            } else if (panel.enabled === false) {
+              await deactivateCommunityRolePanel(client, entry.guildId, panel.id, entry.updatedAt);
             }
           } catch (error) {
             console.error("[COMUNIDAD] No se pudo actualizar el panel " + panel.id + " en " + entry.guildId + ":", error);
