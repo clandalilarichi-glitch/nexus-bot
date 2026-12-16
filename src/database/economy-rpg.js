@@ -401,6 +401,17 @@ const ECONOMY_RPG_SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_economy_market_active
     ON economy_market_listings(status, created_at DESC);
 
+  CREATE TABLE IF NOT EXISTS economy_market_stalls (
+    owner_id VARCHAR(20) PRIMARY KEY REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
+    stall_name VARCHAR(60) NOT NULL,
+    description VARCHAR(240) NOT NULL DEFAULT '',
+    level INTEGER NOT NULL DEFAULT 1 CHECK (level BETWEEN 1 AND 10),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_economy_market_stall_name_ci
+    ON economy_market_stalls(LOWER(stall_name));
+
   CREATE TABLE IF NOT EXISTS economy_market_bids (
     bid_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     listing_id UUID NOT NULL REFERENCES economy_market_listings(listing_id) ON DELETE CASCADE,
