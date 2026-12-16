@@ -8,6 +8,7 @@ export async function applyVerificationControlConfig(guildId, config, updatedAt)
     enabled: config.enabled === true,
     verification_channel_id: config.verification_channel_id || null,
     verified_role_id: typeof config.verified_role_id === "string" ? config.verified_role_id : "",
+    unverified_role_id: typeof config.unverified_role_id === "string" ? config.unverified_role_id : "",
     log_channel_id: config.log_channel_id || null,
     method: ["buttons", "captcha", "questions"].includes(config.method) ? config.method : "buttons",
     question_prompt: typeof config.question_prompt === "string" ? config.question_prompt : "¿Cuánto es 3 + 4?",
@@ -25,7 +26,9 @@ export async function applyVerificationControlConfig(guildId, config, updatedAt)
     throw new TypeError("La configuración de Verificación contiene valores fuera de rango.");
   }
   if (settings.enabled && (!/^\d{17,20}$/.test(settings.verification_channel_id || "") ||
-      !/^\d{17,20}$/.test(settings.verified_role_id || ""))) {
+      !/^\d{17,20}$/.test(settings.verified_role_id || "") ||
+      !/^\d{17,20}$/.test(settings.unverified_role_id || "") ||
+      settings.verified_role_id === settings.unverified_role_id)) {
     throw new TypeError("Verificación requiere un canal y un rol válidos.");
   }
   if (settings.method === "questions" && settings.enabled && !settings.question_answer) {
