@@ -36,6 +36,7 @@ export async function syncInvitesConfigurations(client = null, syncChangedVanity
     let applied=0, skipped=0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !entry?.config || !entry?.updatedAt) { skipped++; continue; }
+      if (client && !client.guilds.cache.has(entry.guildId)) { skipped++; continue; }
       try {
         const previousSettings = client && (syncChangedVanityRoles || cleanupObsoleteVanityRoles) ? await getInvitesSettings(entry.guildId) : null;
         const wasApplied = await applyInvitesControlConfig(entry.guildId, entry.config, entry.updatedAt);
