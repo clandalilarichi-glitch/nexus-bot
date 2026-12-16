@@ -1,0 +1,160 @@
+import {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder,
+  ModalBuilder, TextInputBuilder, TextInputStyle
+} from "discord.js";
+import { getVerificationSettings, setVerificationPanelMessage } from "../database/verification.js";
+
+const pendingChallenges = new Map();
+
+function sessionKey(guildId, userId) { return guildId + ":" + userId; }
+
+async function sendVerificationLog(guild, settings, member, success, reason) {
+  if (!settings.log_channel_id) return;
+  const channel = await guild.channels.fetch(settings.log_channel_id).catch(() => null);
+  if (!channel?.isTextBased()) return;
+  const embed = new EmbedBuilder()
+    .setColor(success ? 0x35c98b : 0xe05b67)
+    .setTitle(success ? "Miembro verificado" : "Verificación no completada")
+    .setDescription(`Usuario: <@${member.id}>\nResultado: ${reason}`)
+    .setTimestamp();
+  await channel.send({ embeds: [embed] }).catch(error => console.error("[VERIFICACIÓN] No se pudo enviar el registro:", error));
+}
+
+async function completeVerification(interaction, settings) {
+  const guild = interaction.guild;
+  const member = await guild.members.fetch(interaction.user.id);
+  const role = await guild.roles.fetch(settings.verified_role_id).catch(() => null);
+  if (!role || !role.editable || role.managed) {
+    await interaction.reply({ content: "No puedo asignar el rol configurado. Comprueba la jerarquía y los permisos de NEXUS BOT.", ephemeral: true });
+    return;
+  }
+  if (member.roles.cache.has(role.id)) {
+    await interaction.reply({ content: "Tu cuenta ya está verificada.", ephemeral: true });
+    return;
+  }
+  const accountAgeDays = (Date.now() - interaction.user.createdTimestamp) / 86400000;
+  if (settings.block_suspicious_accounts && accountAgeDays < settings.min_account_age_days) {
+    await interaction.reply({ content: `Tu cuenta debe tener al menos ${settings.min_account_age_days} días para completar la verificación. Contacta con el equipo del servidor si necesitas ayuda.`, ephemeral: true });
+    await sendVerificationLog(guild, settings, member, false, "Cuenta por debajo de la antigüedad mínima");
+    return;
+  }
+  await member.roles.add(role, "Verificación completada mediante NEXUS BOT");
+  await interaction.reply({ content: "¡Verificación completada! Ya tienes acceso al servidor.", ephemeral: true });
+  await sendVerificationLog(guild, settings, member, true, "Rol de verificado asignado");
+}
+
+export async function publishVerificationPanel(client, guildId) {
+  const settings = await getVerificationSettings(guildId);
+  if (!settings?.enabled) return { success: false, reason: "module_disabled" };
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return { success: false, reason: "guild_not_found" };
+  const channel = await guild.channels.fetch(settings.verification_channel_id).catch(() => null);
+  if (!channel?.isTextBased() || !channel.permissionsFor(guild.members.me)?.has(["ViewChannel", "SendMessages", "EmbedLinks"])) {
+    return { success: false, reason: "channel_or_permissions_unavailable" };
+  }
+  const embed = new EmbedBuilder()
+    .setColor(0x397ce2)
+    .setTitle("Verificación de acceso")
+    .setDescription("Pulsa el botón para completar la verificación y obtener acceso al servidor.")
+    .setFooter({ text: "NEXUS BOT · Sistema de verificación" });
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("nexus:verification:start").setLabel("Verificarme").setStyle(ButtonStyle.Primary).setEmoji("🔐")
+  );
+  let message = null;
+  if (settings.panel_channel_id === channel.id && settings.panel_message_id) {
+    message = await channel.messages.fetch(settings.panel_message_id).catch(() => null);
+  }
+  if (message) await message.edit({ embeds: [embed], components: [row] });
+  else message = await channel.send({ embeds: [embed], components: [row] });
+  await setVerificationPanelMessage(guildId, channel.id, message.id);
+  return { success: true, messageId: message.id };
+}
+
+async function startChallenge(interaction, settings) {
+  const key = sessionKey(interaction.guildId, interaction.user.id);
+  let question = settings.question_prompt || "Resuelve la operación";
+  let answer = "";
+  if (settings.method === "captcha") {
+    const a = Math.floor(Math.random() * 8) + 2;
+    const b = Math.floor(Math.random() * 8) + 2;
+    question = `¿Cuánto es ${a} + ${b}?`;
+    answer = String(a + b);
+  } else {
+    answer = String(settings.question_answer || "").trim().toLowerCase();
+  }
+  if (!answer) {
+    await interaction.reply({ content: "La verificación no está configurada correctamente. Avisa al equipo del servidor.", ephemeral: true });
+    return;
+  }
+  pendingChallenges.set(key, {
+    answer, expiresAt: Date.now() + settings.timeout_minutes * 60000,
+    attempts: 0, maxAttempts: settings.max_attempts, autoKick: settings.auto_kick
+  });
+  const modal = new ModalBuilder()
+    .setCustomId("nexus:verification:answer")
+    .setTitle("Verificación NEXUS");
+  const field = new TextInputBuilder()
+    .setCustomId("answer")
+    .setLabel(question.slice(0, 45))
+    .setPlaceholder("Escribe tu respuesta")
+    .setStyle(TextInputStyle.Short)
+    .setRequired(true)
+    .setMaxLength(100);
+  modal.addComponents(new ActionRowBuilder().addComponents(field));
+  await interaction.showModal(modal);
+}
+
+export async function handleVerificationInteraction(interaction) {
+  const isStart = interaction.isButton() && interaction.customId === "nexus:verification:start";
+  const isAnswer = interaction.isModalSubmit() && interaction.customId === "nexus:verification:answer";
+  if (!isStart && !isAnswer) return false;
+  try {
+    if (!interaction.guild || !interaction.guildId) {
+      await interaction.reply({ content: "Esta verificación solo funciona dentro de un servidor.", ephemeral: true });
+      return true;
+    }
+    const settings = await getVerificationSettings(interaction.guildId);
+    if (!settings?.enabled) {
+      await interaction.reply({ content: "La verificación no está activa en este servidor.", ephemeral: true });
+      return true;
+    }
+    if (isStart) {
+      if (settings.method === "buttons") await completeVerification(interaction, settings);
+      else await startChallenge(interaction, settings);
+      return true;
+    }
+    const key = sessionKey(interaction.guildId, interaction.user.id);
+    const challenge = pendingChallenges.get(key);
+    if (!challenge || challenge.expiresAt < Date.now()) {
+      pendingChallenges.delete(key);
+      await interaction.reply({ content: "La verificación ha caducado. Pulsa de nuevo el botón del panel.", ephemeral: true });
+      return true;
+    }
+    const answer = interaction.fields.getTextInputValue("answer").trim().toLowerCase();
+    if (answer !== challenge.answer) {
+      challenge.attempts++;
+      if (challenge.attempts >= challenge.maxAttempts) {
+        pendingChallenges.delete(key);
+        await interaction.reply({ content: "Has agotado los intentos de verificación.", ephemeral: true });
+        if (challenge.autoKick) {
+          const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+          if (member?.kickable) await member.kick("No superó la verificación de NEXUS BOT").catch(() => null);
+        }
+        const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+        if (member) await sendVerificationLog(interaction.guild, settings, member, false, "Intentos agotados");
+      } else {
+        await interaction.reply({ content: `Respuesta incorrecta. Te quedan ${challenge.maxAttempts - challenge.attempts} intento(s). Vuelve a pulsar el botón para intentarlo de nuevo.`, ephemeral: true });
+      }
+      return true;
+    }
+    pendingChallenges.delete(key);
+    await completeVerification(interaction, settings);
+    return true;
+  } catch (error) {
+    console.error("[VERIFICACIÓN] Error procesando interacción:", error);
+    if (!interaction.replied && !interaction.deferred) {
+      await interaction.reply({ content: "No se pudo completar la verificación. Contacta con el equipo del servidor.", ephemeral: true }).catch(() => {});
+    }
+    return true;
+  }
+}
