@@ -385,6 +385,10 @@ export async function initializeDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    ALTER TABLE bump_settings
+      ADD COLUMN IF NOT EXISTS reward_every INTEGER NOT NULL DEFAULT 5
+      CHECK (reward_every BETWEEN 2 AND 100);
+
     CREATE TABLE IF NOT EXISTS bump_events (
       id BIGSERIAL PRIMARY KEY,
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
