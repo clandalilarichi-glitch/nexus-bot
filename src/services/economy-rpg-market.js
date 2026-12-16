@@ -9,6 +9,9 @@ export const economyRpgMarketCommandDefinitions = [
       .addStringOption(o=>o.setName("objeto").setDescription("Objeto que quieres vender.").setRequired(true).setAutocomplete(true))
       .addIntegerOption(o=>o.setName("cantidad").setDescription("Cantidad que vas a publicar.").setRequired(true).setMinValue(1).setMaxValue(1000000))
       .addIntegerOption(o=>o.setName("precio").setDescription("Precio por unidad en monedas.").setRequired(true).setMinValue(1).setMaxValue(1000000000)))
+    .addSubcommand(s=>s.setName("selltool").setDescription("Publica una herramienta individual conservando sus mejoras y durabilidad.")
+      .addStringOption(o=>o.setName("herramienta").setDescription("Herramienta individual que quieres vender.").setRequired(true).setAutocomplete(true))
+      .addIntegerOption(o=>o.setName("precio").setDescription("Precio total de la herramienta en monedas.").setRequired(true).setMinValue(1).setMaxValue(1000000000)))
     .addSubcommand(s=>s.setName("buy").setDescription("Compra unidades de un anuncio.")
       .addStringOption(o=>o.setName("anuncio").setDescription("ID del anuncio.").setRequired(true))
       .addIntegerOption(o=>o.setName("cantidad").setDescription("Unidades que quieres comprar.").setRequired(true).setMinValue(1).setMaxValue(1000000)))
@@ -67,6 +70,23 @@ async function autocompleteMarketItems(interaction) {
     );
     await interaction.respond(result.rows.map(row=>({name:(row.name+" · "+row.quantity+" disponibles").slice(0,100),value:row.item_key})));
   } catch(error) { console.error("[MERCADO RPG] Autocomplete:",error); await interaction.respond([]); }
+}
+
+async function autocompleteMarketTools(interaction) {
+  const focused=String(interaction.options.getFocused()||"").trim();
+  try {
+    const result=await pool.query(
+      `SELECT ii.instance_id,ii.durability,ii.max_durability,ii.upgrade_level,i.name
+       FROM economy_item_instances ii JOIN economy_items i ON i.item_key=ii.item_key
+       WHERE ii.user_id=$1 AND ii.market_listing_id IS NULL AND ii.equipped_slot IS NULL
+         AND (ii.durability IS NULL OR ii.durability>0)
+         AND i.active=TRUE AND i.tradable=TRUE AND i.stackable=FALSE AND i.item_type='tool'
+         AND ($2='' OR i.name ILIKE $3 OR ii.instance_id::text ILIKE $3)
+       ORDER BY i.name,ii.upgrade_level DESC LIMIT 25`,
+      [interaction.user.id,focused,"%"+focused+"%"]
+    );
+    await interaction.respond(result.rows.map(row=>({name:(row.name+" · Nv."+row.upgrade_level+" · "+(row.durability===null?"sin desgaste":row.durability+"/"+row.max_durability)).slice(0,100),value:row.instance_id})));
+  } catch(error) { console.error("[MERCADO RPG] Autocomplete herramientas:",error); await interaction.respond([]); }
 }
 
 async function browseMarket(interaction,filter) {
