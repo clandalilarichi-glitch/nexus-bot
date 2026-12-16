@@ -111,8 +111,10 @@ async function playPetGame(interaction,gameKey) {
       [interaction.id,userId,pet.pet_id,gameKey,cfg.itemKey,reward.item_key,cfg.petXp]
     );
     if(!run.rowCount)throw new Error("Esta partida ya se había procesado.");
-    await client.query("UPDATE economy_global_inventory SET quantity=quantity-1,updated_at=NOW() WHERE user_id=$1 AND item_key=$2",[userId,cfg.itemKey]);
-    await client.query("DELETE FROM economy_global_inventory WHERE user_id=$1 AND item_key=$2 AND quantity=0",[userId,cfg.itemKey]);
+    if(gameKey==="fetch"){
+      await client.query("UPDATE economy_global_inventory SET quantity=quantity-1,updated_at=NOW() WHERE user_id=$1 AND item_key=$2",[userId,cfg.itemKey]);
+      await client.query("DELETE FROM economy_global_inventory WHERE user_id=$1 AND item_key=$2 AND quantity=0",[userId,cfg.itemKey]);
+    }
     await client.query("INSERT INTO economy_global_inventory(user_id,item_key,quantity) VALUES($1,$2,1) ON CONFLICT(user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+1,updated_at=NOW()",[userId,reward.item_key]);
     const petXp=Number(pet.xp)+cfg.petXp;
     const petSettings=await client.query("SELECT settings FROM economy_pet_settings WHERE settings_key='global'");
