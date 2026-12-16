@@ -37,6 +37,7 @@ import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } fro
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
 import { processLevelsAdminActions } from "./services/levels-admin-sync.js";
+import { processLevelsDataRequests } from "./services/levels-data-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
 import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
 import { syncEconomyConfigurations } from "./services/economy-config-sync.js";
@@ -65,6 +66,7 @@ let communitySyncTimer = null;
 let communityChannelsSyncTimer = null;
 let levelsSyncTimer = null;
 let levelsAdminTimer = null;
+let levelsDataTimer = null;
 let ticketsSyncTimer = null;
 let ticketsSweepTimer = null;
 let ticketsCleanupTimer = null;
@@ -155,6 +157,7 @@ client.once("ready", async (readyClient) => {
   await syncCommunityConfigurations(readyClient);
   await syncLevelsConfigurations(readyClient);
   await processLevelsAdminActions(readyClient);
+  await processLevelsDataRequests(readyClient);
   await syncTicketsConfigurations(readyClient);
   await syncInvitesConfigurations(readyClient, false, true);
   await syncEconomyConfigurations(readyClient);
@@ -230,6 +233,8 @@ client.once("ready", async (readyClient) => {
   lotteryTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
+  if (levelsAdminTimer) clearInterval(levelsAdminTimer);
+  if (levelsDataTimer) clearInterval(levelsDataTimer);
   levelsSyncTimer = setInterval(() => {
     void syncLevelsConfigurations(client);
   }, 60 * 1000);
@@ -238,6 +243,9 @@ client.once("ready", async (readyClient) => {
   if (levelsAdminTimer) clearInterval(levelsAdminTimer);
   levelsAdminTimer = setInterval(() => { void processLevelsAdminActions(client); }, 30 * 1000);
   levelsAdminTimer.unref?.();
+  if (levelsDataTimer) clearInterval(levelsDataTimer);
+  levelsDataTimer = setInterval(() => { void processLevelsDataRequests(client); }, 5000);
+  levelsDataTimer.unref?.();
 
   if (premiumSyncTimer) clearInterval(premiumSyncTimer);
   premiumSyncTimer = setInterval(() => {
