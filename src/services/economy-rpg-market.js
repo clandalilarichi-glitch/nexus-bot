@@ -337,6 +337,101 @@ async function createAuction(interaction,settings,isTool=false) {
   finally{db.release();}
 }
 
+
+async function placeAuctionBid(interaction) {
+  const listingId=interaction.options.getString("anuncio",true),amount=interaction.options.getInteger("cantidad",true),db=await pool.connect();
+  try{
+    await db.query("BEGIN");
+    const q=await db.query("SELECT * FROM economy_market_listings WHERE listing_id=$1 FOR UPDATE",[listingId]);
+    if(!q.rowCount){await db.query("ROLLBACK");await interaction.reply({content:"No encuentro esa subasta.",ephemeral:true});return;}
+    const listing=q.rows[0];
+    if(listing.status!=="active"||new Date(listing.expires_at)<=new Date()||listing.metadata?.listing_type!=="auction"){await db.query("ROLLBACK");await interaction.reply({content:"La subasta no está activa.",ephemeral:true});return;}
+    if(listing.seller_id===interaction.user.id){await db.query("ROLLBACK");await interaction.reply({content:"No puedes pujar por tu propia subasta.",ephemeral:true});return;}
+    const current=await db.query("SELECT bid_id,bidder_id,amount FROM economy_market_bids WHERE listing_id=$1 AND status='active' FOR UPDATE",[listingId]);
+    if(current.rowCount&&current.rows[0].bidder_id===interaction.user.id){await db.query("ROLLBACK");await interaction.reply({content:"Ya tienes la puja más alta.",ephemeral:true});return;}
+    const minimum=current.rowCount?Number(current.rows[0].amount)+Number(listing.metadata.auction_min_increment||1):Number(listing.unit_price);
+    if(!Number.isSafeInteger(amount)||amount<minimum||amount>1000000000){await db.query("ROLLBACK");await interaction.reply({content:"La puja mínima es "+minimum.toLocaleString("es-ES")+" monedas.",ephemeral:true});return;}
+    const ids=[...new Set([interaction.user.id,...(current.rowCount?[current.rows[0].bidder_id]:[])])].sort();
+    for(const id of ids)await ensureWallet(db,id);
+    const wallets=await db.query("SELECT user_id,balance FROM economy_global_wallets WHERE user_id=ANY($1::varchar[]) ORDER BY user_id FOR UPDATE",[ids]);
+    const balances=new Map(wallets.rows.map(x=>[x.user_id,Number(x.balance)]));
+    if((balances.get(interaction.user.id)||0)<amount){await db.query("ROLLBACK");await interaction.reply({content:"No tienes monedas suficientes para reservar esa puja.",ephemeral:true});return;}
+    const next=balances.get(interaction.user.id)-amount;
+    await db.query("UPDATE economy_global_wallets SET balance=$2,updated_at=NOW() WHERE user_id=$1",[interaction.user.id,next]);
+    await db.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'market_bid_escrow',$4,$5,$6::jsonb)",[interaction.user.id,-amount,next,interaction.guildId,"market-bid:"+interaction.id,JSON.stringify({listingId})]);
+    if(current.rowCount){
+      const old=current.rows[0],refund=Number(old.amount),refunded=balances.get(old.bidder_id)+refund;
+      await db.query("UPDATE economy_global_wallets SET balance=$2,updated_at=NOW() WHERE user_id=$1",[old.bidder_id,refunded]);
+      await db.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'market_bid_refund',$4,$5,$6::jsonb)",[old.bidder_id,refund,refunded,interaction.guildId,"market-outbid:"+interaction.id,JSON.stringify({listingId})]);
+      await db.query("UPDATE economy_market_bids SET status='outbid' WHERE bid_id=$1",[old.bid_id]);
+    }
+    await db.query("INSERT INTO economy_market_bids(listing_id,bidder_id,amount,status) VALUES($1,$2,$3,'active')",[listingId,interaction.user.id,amount]);
+    await db.query("COMMIT");
+    await interaction.reply({content:"Tu puja de "+amount.toLocaleString("es-ES")+" monedas está reservada. Si te superan, recibirás el reembolso automáticamente.",ephemeral:true});
+  }catch(e){await db.query("ROLLBACK").catch(()=>{});console.error("[MERCADO · PUJAS]",e);await interaction.reply({content:"No se pudo registrar la puja.",ephemeral:true}).catch(()=>{});}
+  finally{db.release();}
+}
+
+async function settleExpiredAuction(listingId) {
+  const db=await pool.connect();
+  let missionUsers=[];
+  try{
+    await db.query("BEGIN");
+    const q=await db.query("SELECT * FROM economy_market_listings WHERE listing_id=$1 FOR UPDATE",[listingId]);
+    if(!q.rowCount){await db.query("ROLLBACK");return;}
+    const listing=q.rows[0];
+    if(listing.status!=="active"||new Date(listing.expires_at)>new Date()||listing.metadata?.listing_type!=="auction"){await db.query("ROLLBACK");return;}
+    const bid=await db.query("SELECT bid_id,bidder_id,amount FROM economy_market_bids WHERE listing_id=$1 AND status='active' FOR UPDATE",[listingId]);
+    if(!bid.rowCount){
+      if(listing.instance_id)await db.query("UPDATE economy_item_instances SET market_listing_id=NULL WHERE instance_id=$1 AND market_listing_id=$2 AND user_id=$3",[listing.instance_id,listingId,listing.seller_id]);
+      else if(listing.metadata?.auction_item_type==="stackable")await addInventory(db,listing.seller_id,listing.item_key,Number(listing.quantity));
+      await db.query("UPDATE economy_market_listings SET status='expired' WHERE listing_id=$1",[listingId]);
+      await db.query("INSERT INTO economy_market_history(listing_id,actor_id,item_key,event_type,quantity,total_price,metadata) VALUES($1,$2,$3,'expired',$4,$5,$6::jsonb)",[listingId,listing.seller_id,listing.item_key,Number(listing.quantity),Number(listing.unit_price),JSON.stringify({auction:true,no_bids:true})]);
+    }else{
+      const winner=bid.rows[0];
+      let moved=false;
+      if(listing.instance_id){
+        const result=await db.query("UPDATE economy_item_instances SET user_id=$2,market_listing_id=NULL,equipped_slot=NULL WHERE instance_id=$1 AND market_listing_id=$3 AND user_id=$4 RETURNING instance_id",[listing.instance_id,winner.bidder_id,listingId,listing.seller_id]);
+        moved=result.rowCount>0;
+      }else if(listing.metadata?.auction_item_type==="stackable"){
+        await addInventory(db,winner.bidder_id,listing.item_key,Number(listing.quantity));moved=true;
+      }
+      if(!moved){
+        await ensureWallet(db,winner.bidder_id);
+        const w=await db.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[winner.bidder_id]);
+        const refund=Number(winner.amount),next=Number(w.rows[0].balance)+refund;
+        if(!Number.isSafeInteger(next))throw new Error("Reembolso fuera de rango.");
+        await db.query("UPDATE economy_global_wallets SET balance=$2 WHERE user_id=$1",[winner.bidder_id,next]);
+        await db.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'market_bid_refund',$4,$5,$6::jsonb)",[winner.bidder_id,refund,next,listing.metadata.guild_id||null,"market-auction-refund:"+listingId,JSON.stringify({listingId,reason:"item_unavailable"})]);
+        await db.query("UPDATE economy_market_bids SET status='refunded' WHERE bid_id=$1",[winner.bid_id]);
+        await db.query("UPDATE economy_market_listings SET status='expired' WHERE listing_id=$1",[listingId]);
+        await db.query("INSERT INTO economy_market_history(listing_id,actor_id,item_key,event_type,quantity,total_price,metadata) VALUES($1,$2,$3,'expired',$4,$5,$6::jsonb)",[listingId,listing.seller_id,listing.item_key,Number(listing.quantity),Number(listing.unit_price),JSON.stringify({auction:true,reason:"item_unavailable"})]);
+      }else{
+        const amount=Number(winner.amount),tax=Math.floor(amount*Math.max(0,Math.min(25,Number(listing.metadata.sale_tax_percent??5)))/100),net=amount-tax;
+        await ensureWallet(db,listing.seller_id);
+        const w=await db.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[listing.seller_id]);
+        const next=Number(w.rows[0].balance)+net;
+        if(!Number.isSafeInteger(next))throw new Error("Saldo del vendedor fuera de rango.");
+        await db.query("UPDATE economy_global_wallets SET balance=$2,lifetime_earned=lifetime_earned+$3 WHERE user_id=$1",[listing.seller_id,next,net]);
+        await db.query("UPDATE economy_global_wallets SET lifetime_spent=lifetime_spent+$2 WHERE user_id=$1",[winner.bidder_id,amount]);
+        await db.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'market_auction_sale',$4,$5,$6::jsonb)",[listing.seller_id,net,next,listing.metadata.guild_id||null,"market-auction-sale:"+listingId,JSON.stringify({listingId,bidderId:winner.bidder_id,amount,tax})]);
+        await db.query("UPDATE economy_market_bids SET status='accepted' WHERE bid_id=$1",[winner.bid_id]);
+        await db.query("UPDATE economy_market_listings SET quantity=0,status='sold' WHERE listing_id=$1",[listingId]);
+        await db.query("INSERT INTO economy_market_history(listing_id,actor_id,counterparty_id,item_key,event_type,quantity,total_price,metadata) VALUES($1,$2,$3,$4,'purchased',$5,$6,$7::jsonb)",[listingId,winner.bidder_id,listing.seller_id,listing.item_key,Number(listing.quantity),amount,JSON.stringify({auction:true,tax})]);
+        missionUsers=[winner.bidder_id,listing.seller_id];
+      }
+    }
+    await db.query("COMMIT");
+  }catch(e){await db.query("ROLLBACK").catch(()=>{});console.error("[MERCADO · CIERRE SUBASTA]",listingId,e);}
+  finally{db.release();}
+  for(const userId of missionUsers)await recordRpgMissionProgress({userId,type:"trading"}).catch(e=>console.error("[MISIONES RPG]",e));
+}
+
+export async function processExpiredMarketAuctions() {
+  const rows=await pool.query("SELECT listing_id FROM economy_market_listings WHERE status='active' AND expires_at<=NOW() AND metadata->>'listing_type'='auction' ORDER BY expires_at ASC LIMIT 50");
+  for(const row of rows.rows)await settleExpiredAuction(row.listing_id);
+}
+
 async function marketHistory(interaction) {
   const result = await pool.query("SELECT h.event_type,h.quantity,h.total_price,h.created_at,h.counterparty_id,i.name FROM economy_market_history h JOIN economy_items i ON i.item_key=h.item_key WHERE h.actor_id=$1 OR h.counterparty_id=$1 ORDER BY h.created_at DESC LIMIT 15", [interaction.user.id]);
   if (!result.rowCount) { await interaction.reply({ content: "Todavía no tienes operaciones en el historial del mercado.", ephemeral: true }); return; }
