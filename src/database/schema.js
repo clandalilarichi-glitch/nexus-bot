@@ -543,6 +543,15 @@ export async function initializeDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_votes_events_user_time ON votes_events(user_id, voted_at DESC);
     CREATE INDEX IF NOT EXISTS idx_votes_events_time ON votes_events(voted_at DESC);
+    CREATE TABLE IF NOT EXISTS votes_settings (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      vote_channel_id VARCHAR(20),
+      image_url TEXT NOT NULL DEFAULT '',
+      show_public_notice BOOLEAN NOT NULL DEFAULT TRUE,
+      control_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
     CREATE TABLE IF NOT EXISTS vanity_change_logs (
       id BIGSERIAL PRIMARY KEY,
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
