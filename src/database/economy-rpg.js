@@ -530,6 +530,14 @@ const ECONOMY_RPG_SCHEMA = `
     ('tool_wooden_axe','Hacha de madera reforzada','Un hacha artesanal para trabajos de tala.','tool','common',55,FALSE,1,TRUE,'{"max_durability":35,"tool_category":"woodcutting"}'::jsonb)
   ON CONFLICT (item_key) DO NOTHING;
 
+  INSERT INTO economy_bosses
+    (boss_key,name,description,required_level,max_hp,attack_min,attack_max,energy_cost,cooldown_seconds,reward_coins,reward_xp,reward_items,active)
+  VALUES
+    ('alpha_wolf','Lobo alfa','Un depredador que protege la pradera de caza.',3,140,8,16,20,21600,180,65,'[{"item_key":"hunt_wolf_pelt","quantity":2}]'::jsonb,TRUE),
+    ('iron_boar','Jabalí acorazado','Una bestia resistente que habita en los claros profundos.',8,320,15,28,30,43200,420,140,'[{"item_key":"hunt_boar_tusk","quantity":2}]'::jsonb,TRUE),
+    ('shadow_stalker','Acechador sombrío','Una criatura legendaria que aparece en las zonas más peligrosas.',15,650,25,42,45,86400,900,320,'[{"item_key":"hunt_shadow_fang","quantity":1}]'::jsonb,TRUE)
+  ON CONFLICT (boss_key) DO NOTHING;
+
   INSERT INTO economy_locations (location_key,name,description,activity_type,required_level,energy_cost,cooldown_seconds,active,metadata)
   VALUES
     ('riverbank','Ribera tranquila','Una zona segura para aprender a pescar.','fishing',1,0,300,TRUE,'{}'::jsonb),
