@@ -12,7 +12,7 @@ import { economyExtraCommandDefinitions, handleEconomyExtraInteraction } from ".
 import { economyCasinoCommandDefinitions, handleEconomyCasinoInteraction } from "./services/economy-casino.js";
 import { economyRpgActivityCommandDefinitions, handleEconomyRpgActivityInteraction } from "./services/economy-rpg-activities.js";
 import { economyRpgProfessionCommandDefinitions, handleEconomyRpgProfessionInteraction } from "./services/economy-rpg-professions.js";
-import { economyRpgMarketCommandDefinitions, handleEconomyRpgMarketInteraction } from "./services/economy-rpg-market.js";
+import { economyRpgMarketCommandDefinitions, handleEconomyRpgMarketInteraction, processExpiredMarketAuctions } from "./services/economy-rpg-market.js";
 import { economyPetCommandDefinitions, handleEconomyPetInteraction } from "./services/economy-pets.js";
 import { economyRpgCommunityCommandDefinitions, handleEconomyRpgCommunityInteraction } from "./services/economy-rpg-community.js";
 import { economyRpgItemsCommandDefinitions, handleEconomyRpgItemsInteraction } from "./services/economy-rpg-items.js";
@@ -60,6 +60,7 @@ let invitesSyncTimer = null;
 let economySyncTimer = null;
 let voiceActivityTimer = null;
 let roleSalaryTimer = null;
+let marketAuctionTimer = null;
 let vanityRefreshTimer = null;
 let isShuttingDown = false;
 
@@ -192,6 +193,12 @@ client.once("ready", async (readyClient) => {
   roleSalaryTimer.unref?.();
   voiceActivityTimer = setInterval(() => { void processVoiceActivityRewards(client); }, 60 * 1000);
   voiceActivityTimer.unref?.();
+  if (marketAuctionTimer) clearInterval(marketAuctionTimer);
+  void processExpiredMarketAuctions().catch(error => console.error("[MERCADO RPG · SUBASTAS] Error al procesar cierres:", error));
+  marketAuctionTimer = setInterval(() => {
+    void processExpiredMarketAuctions().catch(error => console.error("[MERCADO RPG · SUBASTAS] Error al procesar cierres:", error));
+  }, 60 * 1000);
+  marketAuctionTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
   levelsSyncTimer = setInterval(() => {
