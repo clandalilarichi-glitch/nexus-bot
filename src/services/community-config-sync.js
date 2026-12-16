@@ -48,14 +48,21 @@ export async function syncCommunityConfigurations(client) {
 
     let applied = 0;
     let skipped = 0;
+    let panelsReceived = 0;
+    let panelsProcessed = 0;
+    let panelsPublished = 0;
+    let panelsDeactivated = 0;
+    let panelsFailed = 0;
+
+    console.log(`[COMUNIDAD] Configuraciones recibidas de NEXUS CONTROL: ${payload.configs.length}.`);
+
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !entry?.config || !entry?.updatedAt) {
         skipped += 1;
+        console.warn("[COMUNIDAD] Entrada de configuración ignorada: faltan guildId, config o updatedAt válidos.");
         continue;
       }
 
-      // NEXUS CONTROL can retain settings for servers where the bot is absent.
-      // Skip them to avoid violating the guilds foreign-key constraint.
       if (client && !client.guilds.cache.has(entry.guildId)) {
         skipped += 1;
         console.log(`[COMUNIDAD] Configuración omitida: el bot no está en el servidor ${entry.guildId}.`);
@@ -66,24 +73,48 @@ export async function syncCommunityConfigurations(client) {
       if (result) applied += 1;
       else skipped += 1;
 
-      if (client && (Array.isArray(entry.config.role_panels) || entry.config.role_panel)) {
-        const configuredPanels = Array.isArray(entry.config.role_panels)
-          ? entry.config.role_panels
-          : [{ id: "default", ...entry.config.role_panel }];
-        for (const panel of configuredPanels) {
-          if (!panel || typeof panel.id !== "string") continue;
+      const hasModernPanels = Array.isArray(entry.config.role_panels);
+      const hasLegacyPanel = Boolean(entry.config.role_panel);
+      const configuredPanels = hasModernPanels
+        ? entry.config.role_panels
+        : hasLegacyPanel
+          ? [{ id: "default", ...entry.config.role_panel }]
+          : [];
+
+      if (configuredPanels.length > 0) {
+        console.log(`[COMUNIDAD] Servidor ${entry.guildId}: ${configuredPanels.length} panel(es) recibidos de CONTROL.`);
+      }
+
+      if (client) {
+        panelsReceived += configuredPanels.length;
+        for (const [index, panel] of configuredPanels.entries()) {
+          const panelId = typeof panel?.id === "string" ? panel.id : `sin-id-${index + 1}`;
+          if (!panel || typeof panel.id !== "string") {
+            panelsFailed += 1;
+            console.warn(`[COMUNIDAD] Panel ignorado en ${entry.guildId}: identificador ausente o no válido (posición ${index + 1}).`);
+            continue;
+          }
+
           try {
-            // Always retry publication, even when the configuration timestamp
-            // was already applied. A previous Discord API/permission failure
-            // must not permanently prevent the panel from being published.
-            await applyCommunityRolePanelConfig(entry.guildId, panel, entry.updatedAt);
+            const saved = await applyCommunityRolePanelConfig(entry.guildId, panel, entry.updatedAt);
+            panelsProcessed += 1;
+            console.log(`[COMUNIDAD] Panel ${panelId} sincronizado en ${entry.guildId}; enabled=${panel.enabled === true}; configuración=${saved ? "actualizada" : "sin cambios"}.`);
+
             if (panel.enabled === true) {
-              await publishCommunityRolePanel(client, entry.guildId, panel.id);
+              const publication = await publishCommunityRolePanel(client, entry.guildId, panelId);
+              if (publication?.success) panelsPublished += 1;
+              console.log(`[COMUNIDAD] Resultado de publicación del panel ${panelId} en ${entry.guildId}: ${publication?.success ? "publicado/actualizado" : publication?.reason || "sin cambios"}.`);
             } else if (panel.enabled === false) {
-              await deactivateCommunityRolePanel(client, entry.guildId, panel.id, entry.updatedAt);
+              const deactivation = await deactivateCommunityRolePanel(client, entry.guildId, panelId, entry.updatedAt);
+              if (deactivation?.success) panelsDeactivated += 1;
+              console.log(`[COMUNIDAD] Resultado de desactivación del panel ${panelId} en ${entry.guildId}: ${deactivation?.success ? "desactivado" : deactivation?.reason || "sin cambios"}.`);
+            } else {
+              panelsFailed += 1;
+              console.warn(`[COMUNIDAD] Panel ${panelId} en ${entry.guildId} no publicado: el campo enabled no es true ni false.`);
             }
           } catch (error) {
-            console.error("[COMUNIDAD] No se pudo actualizar el panel " + panel.id + " en " + entry.guildId + ":", error);
+            panelsFailed += 1;
+            console.error(`[COMUNIDAD] No se pudo actualizar el panel ${panelId} en ${entry.guildId}:`, error);
           }
         }
       }
@@ -99,7 +130,10 @@ export async function syncCommunityConfigurations(client) {
     if (applied > 0) {
       console.log(`[COMUNIDAD] Configuraciones sincronizadas desde NEXUS CONTROL: ${applied} servidor(es).`);
     }
-    return { success: true, applied, skipped };
+    if (client) {
+      console.log(`[COMUNIDAD] Resumen de paneles: ${panelsReceived} recibidos, ${panelsProcessed} procesados, ${panelsPublished} publicados/actualizados, ${panelsDeactivated} desactivados, ${panelsFailed} con errores.`);
+    }
+    return { success: true, applied, skipped, panelsReceived, panelsProcessed, panelsPublished, panelsDeactivated, panelsFailed };
   } catch (error) {
     console.error("[COMUNIDAD] No se pudieron sincronizar los ajustes desde NEXUS CONTROL:", error);
     return { success: false, error };
