@@ -94,7 +94,6 @@ async function autocompleteMarketTools(interaction) {
 }
 
 async function browseMarket(interaction,filter) {
-  await expireListings();
   const result=await pool.query(
     `SELECT l.listing_id,l.seller_id,l.item_key,l.quantity,l.unit_price,l.expires_at,l.instance_id,i.name,i.rarity,
             ii.durability,ii.max_durability,ii.upgrade_level
@@ -107,7 +106,7 @@ async function browseMarket(interaction,filter) {
   );
   if(!result.rowCount){await interaction.reply({content:"No hay anuncios activos que coincidan con tu búsqueda.",ephemeral:true});return;}
   const lines=result.rows.map(row=>"**"+row.name+"**"+(row.instance_id?" · Herramienta Nv."+row.upgrade_level+" · "+(row.durability===null?"sin desgaste":row.durability+"/"+row.max_durability):" · "+Number(row.quantity).toLocaleString("es-ES")+" uds.")+" · **"+Number(row.unit_price).toLocaleString("es-ES")+" 🪙"+(row.instance_id?" total":"/ud.")+"**\nID: `"+row.listing_id+"` · Vendedor: <@"+row.seller_id+">");
-  const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("🛒 Mercado RPG").setDescription(lines.join("\n\n").slice(0,4000)).setFooter({text:"Compra con /market buy anuncio cantidad. Los anuncios expiran automáticamente."});
+  const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("🛒 Mercado RPG").setDescription(lines.join("\n\n").slice(0,4000)).setFooter({text:"Los anuncios caducados se liberan al usar cualquier comando del mercado."});
   await interaction.reply({embeds:[embed],ephemeral:true});
 }
 
@@ -288,6 +287,7 @@ export async function handleEconomyRpgMarketInteraction(interaction) {
   try{
     const settings=await getMarketSettings(interaction.guildId);
     if(!settings.enabled){await interaction.reply({content:"El mercado RPG está desactivado en este servidor.",ephemeral:true});return;}
+    await expireListings();
     const sub=interaction.options.getSubcommand();
     if(sub==="browse") await browseMarket(interaction,interaction.options.getString("buscar")||"");
     else if(sub==="sell") await sellListing(interaction,settings);
