@@ -2,12 +2,23 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle
 } from "discord.js";
-import { getVerificationSettings, setVerificationPanelMessage, clearVerificationPanelMessage } from "../database/verification.js";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  getVerificationSettings, setVerificationPanelMessage, clearVerificationPanelMessage,
+  getVerificationChallenge, saveVerificationChallenge,
+  incrementVerificationChallengeAttempts, deleteVerificationChallenge
+} from "../database/verification.js";
 import { getGuildSettings } from "../database/guilds.js";
 
-const pendingChallenges = new Map();
+function hashAnswer(answer, salt) {
+  return createHash("sha256").update(salt + ":" + answer).digest("hex");
+}
 
-function sessionKey(guildId, userId) { return guildId + ":" + userId; }
+function answerMatches(answer, challenge) {
+  const expected = Buffer.from(challenge.answer_hash, "hex");
+  const actual = Buffer.from(hashAnswer(answer, challenge.answer_salt), "hex");
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
 
 async function sendVerificationLog(guild, settings, member, success, reason) {
   if (!settings.log_channel_id) return;
@@ -106,7 +117,6 @@ export async function publishVerificationPanel(client, guildId) {
 }
 
 async function startChallenge(interaction, settings) {
-  const key = sessionKey(interaction.guildId, interaction.user.id);
   let question = settings.question_prompt || "Resuelve la operación";
   let answer = "";
   if (settings.method === "captcha") {
@@ -121,31 +131,43 @@ async function startChallenge(interaction, settings) {
     await interaction.reply({ content: "La verificación no está configurada correctamente. Avisa al equipo del servidor.", ephemeral: true });
     return;
   }
-  let challenge = pendingChallenges.get(key);
-  if (challenge?.lockedUntil && challenge.lockedUntil > Date.now()) {
-    const minutes = Math.ceil((challenge.lockedUntil - Date.now()) / 60000);
+
+  let challenge = await getVerificationChallenge(interaction.guildId, interaction.user.id);
+  const now = Date.now();
+  if (challenge?.locked_until && new Date(challenge.locked_until).getTime() > now) {
+    const minutes = Math.ceil((new Date(challenge.locked_until).getTime() - now) / 60000);
     await interaction.reply({ content: `Has agotado los intentos. Podrás volver a intentarlo en ${minutes} minuto(s).`, ephemeral: true });
     return;
   }
-  if (!challenge || challenge.expiresAt < Date.now() || (challenge.lockedUntil && challenge.lockedUntil <= Date.now())) {
-    challenge = {
-      answer,
+  if (challenge?.expires_at && new Date(challenge.expires_at).getTime() <= now) {
+    await deleteVerificationChallenge(interaction.guildId, interaction.user.id);
+    challenge = null;
+  }
+  if (challenge?.locked_until && new Date(challenge.locked_until).getTime() <= now) {
+    await deleteVerificationChallenge(interaction.guildId, interaction.user.id);
+    challenge = null;
+  }
+  if (!challenge) {
+    const salt = randomBytes(16).toString("hex");
+    const expiresAt = new Date(now + settings.timeout_minutes * 60000);
+    await saveVerificationChallenge(interaction.guildId, interaction.user.id, {
+      answerHash: hashAnswer(answer, salt),
+      answerSalt: salt,
       prompt: question,
-      expiresAt: Date.now() + settings.timeout_minutes * 60000,
-      attempts: 0,
+      expiresAt,
       maxAttempts: settings.max_attempts,
       autoKick: settings.auto_kick
-    };
-    pendingChallenges.set(key, challenge);
+    });
+    challenge = await getVerificationChallenge(interaction.guildId, interaction.user.id);
   }
-  question = challenge.prompt;
+  if (!challenge) throw new Error("No se pudo guardar el reto de verificación.");
   const modal = new ModalBuilder()
     .setCustomId("nexus:verification:answer")
     .setTitle("Verificación NEXUS");
   const field = new TextInputBuilder()
     .setCustomId("answer")
     .setLabel("Tu respuesta")
-    .setPlaceholder(question.slice(0, 100))
+    .setPlaceholder(challenge.prompt.slice(0, 100))
     .setStyle(TextInputStyle.Short)
     .setRequired(true)
     .setMaxLength(100);
@@ -201,36 +223,40 @@ export async function handleVerificationInteraction(interaction) {
       await interaction.reply({ content: "Esta opción requiere NEXUS BOT PREMIUM.", ephemeral: true });
       return true;
     }
-    const key = sessionKey(interaction.guildId, interaction.user.id);
-    const challenge = pendingChallenges.get(key);
-    if (challenge?.lockedUntil && challenge.lockedUntil > Date.now()) {
-      const minutes = Math.ceil((challenge.lockedUntil - Date.now()) / 60000);
+    const challenge = await getVerificationChallenge(interaction.guildId, interaction.user.id);
+    const now = Date.now();
+    if (challenge?.locked_until && new Date(challenge.locked_until).getTime() > now) {
+      const minutes = Math.ceil((new Date(challenge.locked_until).getTime() - now) / 60000);
       await interaction.reply({ content: `Has agotado los intentos. Podrás volver a intentarlo en ${minutes} minuto(s).`, ephemeral: true });
       return true;
     }
-    if (!challenge || challenge.expiresAt < Date.now()) {
-      pendingChallenges.delete(key);
+    if (!challenge || new Date(challenge.expires_at).getTime() <= now) {
+      await deleteVerificationChallenge(interaction.guildId, interaction.user.id);
       await interaction.reply({ content: "La verificación ha caducado. Pulsa de nuevo el botón del panel.", ephemeral: true });
       return true;
     }
     const answer = interaction.fields.getTextInputValue("answer").trim().toLowerCase();
-    if (answer !== challenge.answer) {
-      challenge.attempts++;
-      if (challenge.attempts >= challenge.maxAttempts) {
-        challenge.lockedUntil = Date.now() + settings.timeout_minutes * 60000;
+    if (!answerMatches(answer, challenge)) {
+      const lockUntil = new Date(now + settings.timeout_minutes * 60000);
+      const updated = await incrementVerificationChallengeAttempts(interaction.guildId, interaction.user.id, lockUntil);
+      if (!updated) {
+        await interaction.reply({ content: "La verificación ha caducado. Pulsa de nuevo el botón del panel.", ephemeral: true });
+        return true;
+      }
+      if (updated.locked_until) {
         await interaction.reply({ content: "Has agotado los intentos de verificación. Tendrás que esperar antes de volver a intentarlo.", ephemeral: true });
-        if (challenge.autoKick) {
+        if (updated.auto_kick) {
           const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
           if (member?.kickable) await member.kick("No superó la verificación de NEXUS BOT").catch(() => null);
         }
         const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
         if (member) await sendVerificationLog(interaction.guild, settings, member, false, "Intentos agotados");
       } else {
-        await interaction.reply({ content: `Respuesta incorrecta. Te quedan ${challenge.maxAttempts - challenge.attempts} intento(s). Vuelve a pulsar el botón para intentarlo de nuevo.`, ephemeral: true });
+        await interaction.reply({ content: `Respuesta incorrecta. Te quedan ${updated.max_attempts - updated.attempts} intento(s). Vuelve a pulsar el botón para intentarlo de nuevo.`, ephemeral: true });
       }
       return true;
     }
-    pendingChallenges.delete(key);
+    await deleteVerificationChallenge(interaction.guildId, interaction.user.id);
     await completeVerification(interaction, settings);
     return true;
   } catch (error) {
