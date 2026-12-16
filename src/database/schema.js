@@ -30,6 +30,16 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_guilds_active
       ON guilds(is_active);
 
+    CREATE TABLE IF NOT EXISTS verification_settings (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      config JSONB NOT NULL DEFAULT '{}'::JSONB,
+      panel_channel_id VARCHAR(20),
+      panel_message_id VARCHAR(20),
+      control_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
     CREATE TABLE IF NOT EXISTS guild_settings (
       guild_id VARCHAR(20) PRIMARY KEY
         REFERENCES guilds(id) ON DELETE CASCADE,
