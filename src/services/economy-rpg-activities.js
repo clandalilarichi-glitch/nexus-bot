@@ -366,9 +366,11 @@ async function craftRpgItem(interaction) {
       return;
     }
     const recipe = recipeResult.rows[0];
-    if (Number(recipe.output_quantity) > (recipe.item_type === "tool" ? 10 : 1000)) {
+    const requestedOutputQuantity = Number(recipe.output_quantity) * batches;
+    if (!Number.isSafeInteger(requestedOutputQuantity) ||
+        requestedOutputQuantity > (recipe.item_type === "tool" ? 10 : 1000)) {
       await client.query("ROLLBACK");
-      await interaction.reply({content:"La cantidad configurada para esta receta supera el límite seguro de fabricación. Contacta con un administrador.",ephemeral:true});
+      await interaction.reply({content:"La cantidad total solicitada supera el límite seguro de fabricación. Reduce las tandas o contacta con un administrador.",ephemeral:true});
       return;
     }
     if (["egg","pet"].includes(recipe.item_type)) {
