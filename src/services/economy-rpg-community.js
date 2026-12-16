@@ -327,13 +327,19 @@ async function handleGolem(interaction,sub,config){
       if(g.club_id){
         const member=await client.query("SELECT 1 FROM economy_club_members WHERE club_id=$1 AND user_id=$2",[g.club_id,userId]);
         if(member.rowCount){
+          await client.query("SELECT club_id FROM economy_clubs WHERE club_id=$1 FOR UPDATE",[g.club_id]);
           const stored=await client.query("SELECT COALESCE(SUM(quantity),0)::bigint AS total FROM economy_club_storage WHERE club_id=$1",[g.club_id]);
           const storageUpgrade=await client.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='storage'",[g.club_id]);
           let remaining=Math.max(0,1000+Number(storageUpgrade.rows[0]?.level||0)*5000-Number(stored.rows[0].total));
+          let acceptedTotal=0;
           for(const [key,qty] of Object.entries(items)){
-            const accepted=Math.min(remaining,qty);if(accepted>0)await client.query("INSERT INTO economy_club_storage(club_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(club_id,item_key) DO UPDATE SET quantity=economy_club_storage.quantity+EXCLUDED.quantity,updated_at=NOW()",[g.club_id,key,accepted]);
-            remaining-=accepted;
+            const accepted=Math.min(remaining,qty);
+            if(accepted>0)await client.query("INSERT INTO economy_club_storage(club_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(club_id,item_key) DO UPDATE SET quantity=economy_club_storage.quantity+EXCLUDED.quantity,updated_at=NOW()",[g.club_id,key,accepted]);
+            if(accepted>0)items[key]=accepted;else delete items[key];
+            acceptedTotal+=accepted;remaining-=accepted;
           }
+          collected=acceptedTotal;
+          if(!collected)throw new Error("El almacén compartido del club está lleno. Mejora su capacidad o retira recursos.");
         }else{
           for(const [key,qty] of Object.entries(items))await client.query("INSERT INTO economy_global_inventory(user_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",[userId,key,qty]);
         }
