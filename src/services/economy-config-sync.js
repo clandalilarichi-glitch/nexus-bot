@@ -36,7 +36,7 @@ export async function syncEconomyConfigurations() {
         if (!zone || !/^[a-z0-9_]{2,80}$/.test(zone.location_key || "") || zoneKeys.has(zone.location_key) ||
             typeof zone.name !== "string" || !zone.name.trim() || zone.name.length > 120 ||
             typeof zone.description !== "string" || zone.description.length > 500 ||
-            !["fishing","mining","exploration","woodcutting"].includes(zone.activity_type) ||
+            !["fishing","mining","exploration","woodcutting","hunting"].includes(zone.activity_type) ||
             !Number.isSafeInteger(zone.required_level) || zone.required_level < 1 || zone.required_level > 10000 ||
             !Number.isSafeInteger(zone.energy_cost) || zone.energy_cost < 0 || zone.energy_cost > 1000 ||
             !Number.isSafeInteger(zone.cooldown_seconds) || zone.cooldown_seconds < 0 || zone.cooldown_seconds > 86400 ||
