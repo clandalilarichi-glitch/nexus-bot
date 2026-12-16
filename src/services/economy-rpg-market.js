@@ -1,5 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
+import { recordRpgMissionProgress } from "./economy.js";
 
 export const economyRpgMarketCommandDefinitions = [
   new SlashCommandBuilder().setName("market").setDescription("Compra y vende objetos RPG entre jugadores.")
@@ -237,6 +238,7 @@ async function buyListing(interaction) {
     await client.query("UPDATE economy_market_listings SET quantity=$2,status=$3 WHERE listing_id=$1",[listingId,remaining,remaining===0?"sold":"active"]);
     await client.query("INSERT INTO economy_market_history(listing_id,actor_id,counterparty_id,item_key,event_type,quantity,total_price,metadata) VALUES($1,$2,$3,$4,'purchased',$5,$6,$7::jsonb)",[listingId,interaction.user.id,row.seller_id,row.item_key,quantity,total,JSON.stringify({unit_price:unitPrice,tax})]);
     await client.query("COMMIT");
+    await Promise.all([interaction.user.id,row.seller_id].map(userId=>recordRpgMissionProgress({userId,type:"trading"}).catch(error=>console.error("[MISIONES RPG] No se pudo registrar el comercio:",error))));
     await interaction.reply({content:"✅ Has comprado **"+row.name+"** ×"+quantity+" por "+total.toLocaleString("es-ES")+" 🪙. Impuesto de mercado: "+tax.toLocaleString("es-ES")+" 🪙.",ephemeral:true});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});console.error("[MERCADO RPG] Error comprando:",error);await interaction.reply({content:"No se pudo completar la compra. Inténtalo de nuevo.",ephemeral:true}).catch(()=>{});}
   finally{client.release();}
