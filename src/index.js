@@ -45,6 +45,7 @@ import { handleInviteMemberAdd, handleInviteMemberRemove, handleInvitesInteracti
 import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCleanup, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import { bumpCommandDefinitions, handleBumpInteraction, handleBumpMessage } from "./services/bump.js";
+import { syncBumpConfigurations } from "./services/bump-config-sync.js";
 import {
   handleCommunityMemberAdd,
   handleCommunityMemberRemove,
@@ -68,6 +69,7 @@ let ticketsCleanupTimer = null;
 let invitesSyncTimer = null;
 let economySyncTimer = null;
 let verificationSyncTimer = null;
+let bumpSyncTimer = null;
 let voiceActivityTimer = null;
 let roleSalaryTimer = null;
 let marketAuctionTimer = null;
@@ -154,6 +156,7 @@ client.once("ready", async (readyClient) => {
   await syncInvitesConfigurations(readyClient, false, true);
   await syncEconomyConfigurations(readyClient);
   await syncVerificationConfigurations(readyClient);
+  await syncBumpConfigurations();
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
   await processInactiveTickets(readyClient);
@@ -198,6 +201,9 @@ client.once("ready", async (readyClient) => {
   if (verificationSyncTimer) clearInterval(verificationSyncTimer);
   verificationSyncTimer = setInterval(() => { void syncVerificationConfigurations(client); }, 60 * 1000);
   verificationSyncTimer.unref?.();
+  if (bumpSyncTimer) clearInterval(bumpSyncTimer);
+  bumpSyncTimer = setInterval(() => { void syncBumpConfigurations(); }, 60 * 1000);
+  bumpSyncTimer.unref?.();
   economySyncTimer.unref?.();
   invitesSyncTimer.unref?.();
   if (voiceActivityTimer) clearInterval(voiceActivityTimer);
