@@ -24,7 +24,7 @@ function validateConfig(config) {
   if (!Number.isInteger(config.cooldown_seconds) || config.cooldown_seconds < 60 || config.cooldown_seconds > 604800) return false;
   if (typeof config.disboard_enabled !== "boolean") return false;
   if (config.premium_rewards_enabled !== undefined && typeof config.premium_rewards_enabled !== "boolean") return false;
-  if (config.reward_role_id != null && !/^\\d{17,20}$/.test(config.reward_role_id)) return false;
+  if (config.reward_role_id != null && !/^[0-9]{17,20}$/.test(config.reward_role_id)) return false;
   if (config.reward_every !== undefined && (!Number.isInteger(config.reward_every) || config.reward_every < 2 || config.reward_every > 100)) return false;
   return true;
 }
