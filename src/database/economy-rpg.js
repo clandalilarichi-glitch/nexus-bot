@@ -59,12 +59,13 @@ const ECONOMY_RPG_SCHEMA = `
 
   CREATE TABLE IF NOT EXISTS economy_global_cooldowns (
     user_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
-    activity_key VARCHAR(64) NOT NULL,
+    activity_key VARCHAR(128) NOT NULL,
     last_used_at TIMESTAMPTZ NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL,
     metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
     PRIMARY KEY (user_id, activity_key)
   );
+  ALTER TABLE economy_global_cooldowns ALTER COLUMN activity_key TYPE VARCHAR(128);
   CREATE INDEX IF NOT EXISTS idx_economy_global_cooldowns_expiry
     ON economy_global_cooldowns(expires_at);
 
