@@ -366,6 +366,11 @@ async function craftRpgItem(interaction) {
       return;
     }
     const recipe = recipeResult.rows[0];
+    if (["egg","pet"].includes(recipe.item_type)) {
+      await client.query("ROLLBACK");
+      await interaction.reply({content:"Esta receta produce un huevo o una mascota, y ese resultado todavía no está habilitado en el taller. Se gestiona desde el sistema de mascotas.",ephemeral:true});
+      return;
+    }
     if (Number(profile.rows[0].level) < Number(recipe.required_level)) {
       await client.query("ROLLBACK");
       await interaction.reply({ content: "Necesitas nivel " + recipe.required_level + " para fabricar **" + recipe.name + "**.", ephemeral: true });
