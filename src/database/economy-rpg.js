@@ -313,6 +313,8 @@ const ECONOMY_RPG_SCHEMA = `
     status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active','accepted','outbid','refunded','cancelled')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_economy_market_one_active_bid
+    ON economy_market_bids(listing_id) WHERE status='active';
 
   CREATE TABLE IF NOT EXISTS economy_market_history (
     history_id BIGSERIAL PRIMARY KEY,
