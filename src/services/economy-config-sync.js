@@ -297,7 +297,7 @@ export async function syncEconomyConfigurations() {
     if (payload.rpg_missions !== undefined && payload.rpg_missions !== null) {
       if (!Array.isArray(payload.rpg_missions) || payload.rpg_missions.length > 500) throw new Error("Catálogo global de misiones RPG no válido.");
       const keys = new Set();
-      const objectives = ["fishing","mining","exploration","woodcutting","crafting","pet_adventure","profession_work"];
+      const objectives = ["fishing","mining","exploration","woodcutting","crafting","pet_adventure","profession_work","trading"];
       for (const mission of payload.rpg_missions) {
         if (!mission || !/^[a-z0-9_]{2,100}$/.test(mission.mission_key || "") || keys.has(mission.mission_key) ||
             typeof mission.title !== "string" || !mission.title.trim() || mission.title.length > 160 ||
