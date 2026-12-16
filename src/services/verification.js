@@ -86,10 +86,19 @@ async function startChallenge(interaction, settings) {
     await interaction.reply({ content: "La verificación no está configurada correctamente. Avisa al equipo del servidor.", ephemeral: true });
     return;
   }
-  pendingChallenges.set(key, {
-    answer, expiresAt: Date.now() + settings.timeout_minutes * 60000,
-    attempts: 0, maxAttempts: settings.max_attempts, autoKick: settings.auto_kick
-  });
+  let challenge = pendingChallenges.get(key);
+  if (!challenge || challenge.expiresAt < Date.now()) {
+    challenge = {
+      answer,
+      prompt: question,
+      expiresAt: Date.now() + settings.timeout_minutes * 60000,
+      attempts: 0,
+      maxAttempts: settings.max_attempts,
+      autoKick: settings.auto_kick
+    };
+    pendingChallenges.set(key, challenge);
+  }
+  question = challenge.prompt;
   const modal = new ModalBuilder()
     .setCustomId("nexus:verification:answer")
     .setTitle("Verificación NEXUS");
