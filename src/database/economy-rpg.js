@@ -326,6 +326,8 @@ const ECONOMY_RPG_SCHEMA = `
     PRIMARY KEY (club_id, user_id)
   );
   CREATE INDEX IF NOT EXISTS idx_economy_club_members_user ON economy_club_members(user_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_economy_club_members_one_club ON economy_club_members(user_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_economy_clubs_name_ci ON economy_clubs(LOWER(name));
 
   CREATE TABLE IF NOT EXISTS economy_club_storage (
     club_id UUID NOT NULL REFERENCES economy_clubs(club_id) ON DELETE CASCADE,
