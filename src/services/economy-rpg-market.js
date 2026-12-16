@@ -108,28 +108,18 @@ async function autocompleteMarketTools(interaction) {
 
 async function browseMarket(interaction,filter) {
   const result=await pool.query(
-    `SELECT l.listing_id,l.seller_id,l.item_key,l.quantity,l.unit_price,l.expires_at,l.instance_id,i.name,i.rarity,
-            ii.durability,ii.max_durability,ii.upgrade_level,l.metadata->>'listing_type' AS listing_type,
-            (SELECT MAX(b.amount) FROM economy_market_bids b WHERE b.listing_id=l.listing_id AND b.status='active') AS current_bid
-     FROM economy_market_listings l JOIN economy_items i USING(item_key)
-     LEFT JOIN economy_item_instances ii ON ii.instance_id=l.instance_id
-     WHERE l.status='active' AND l.expires_at>NOW() AND i.active=TRUE
-       AND (l.instance_id IS NOT NULL OR i.stackable=TRUE)
-       AND ($1='' OR i.name ILIKE $2 OR i.item_key ILIKE $2)
-     ORDER BY l.created_at DESC LIMIT 12`,
-    [filter,"%"+filter+"%"]
-  );
+    "SELECT l.listing_id,l.seller_id,l.item_key,l.quantity,l.unit_price,l.expires_at,l.instance_id,i.name,i.rarity,ii.durability,ii.max_durability,ii.upgrade_level,l.metadata->>'listing_type' AS listing_type,(SELECT MAX(b.amount) FROM economy_market_bids b WHERE b.listing_id=l.listing_id AND b.status='active') AS current_bid FROM economy_market_listings l JOIN economy_items i USING(item_key) LEFT JOIN economy_item_instances ii ON ii.instance_id=l.instance_id WHERE l.status='active' AND l.expires_at>NOW() AND i.active=TRUE AND (l.instance_id IS NOT NULL OR i.stackable=TRUE) AND ($1='' OR i.name ILIKE $2 OR i.item_key ILIKE $2) ORDER BY l.created_at DESC LIMIT 12",
+    [filter,"%"+filter+"%"]);
   if(!result.rowCount){await interaction.reply({content:"No hay anuncios activos que coincidan con tu búsqueda.",ephemeral:true});return;}
   const lines=result.rows.map(row=>{
     const auction=row.listing_type==="auction";
     const itemText=row.instance_id?" · Herramienta Nv."+row.upgrade_level+" · "+(row.durability===null?"sin desgaste":row.durability+"/"+row.max_durability):" · "+Number(row.quantity).toLocaleString("es-ES")+" uds.";
-    const priceText=auction?" · Subasta · Inicial "+Number(row.unit_price).toLocaleString("es-ES")+" 🪙"+(row.current_bid?" · Puja actual "+Number(row.current_bid).toLocaleString("es-ES")+" 🪙":""):" · Precio "+Number(row.unit_price).toLocaleString("es-ES")+" 🪙"+(row.instance_id?" total":"/ud.");
-    return "**"+row.name+"**"+itemText+priceText+"\nID: `"+row.listing_id+"` · Vendedor: <@"+row.seller_id+">";
+    const priceText=auction?" · SUBASTA · Inicial "+Number(row.unit_price).toLocaleString("es-ES")+" 🪙"+(row.current_bid?" · Puja actual "+Number(row.current_bid).toLocaleString("es-ES")+" 🪙":""):" · Precio "+Number(row.unit_price).toLocaleString("es-ES")+" 🪙"+(row.instance_id?" total":"/ud.");
+    return "**"+row.name+"**"+itemText+priceText+"\nID: "+row.listing_id+" · Vendedor: <@"+row.seller_id+">";
   });
-  const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("🛒 Mercado RPG").setDescription(lines.join("\n\n").slice(0,4000)).setFooter({text:"Los anuncios caducados se liberan en lotes de hasta 50 al usar comandos del mercado."});
+  const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("🛒 Mercado RPG").setDescription(lines.join("\n\n").slice(0,4000)).setFooter({text:"Las subastas se liquidan automáticamente al finalizar. Los anuncios normales caducados se liberan al procesar el mercado."});
   await interaction.reply({embeds:[embed],ephemeral:true});
 }
-
 async function sellListing(interaction,settings) {
   const itemKey=interaction.options.getString("objeto",true);
   const quantity=interaction.options.getInteger("cantidad",true);
@@ -446,14 +436,14 @@ async function marketHistory(interaction) {
   await interaction.reply({ content: ("Historial reciente del Mercado RPG\n" + lines.join("\n")).slice(0,1850), ephemeral: true });
 }
 async function myListings(interaction) {
-  const result=await pool.query("SELECT l.listing_id,l.quantity,l.unit_price,l.instance_id,i.name,l.expires_at,ii.durability,ii.max_durability,ii.upgrade_level FROM economy_market_listings l JOIN economy_items i USING(item_key) LEFT JOIN economy_item_instances ii ON ii.instance_id=l.instance_id WHERE l.seller_id=$1 AND l.status='active' AND l.expires_at>NOW() ORDER BY l.created_at DESC LIMIT 20",[interaction.user.id]);
+  const result=await pool.query("SELECT l.listing_id,l.quantity,l.unit_price,l.instance_id,i.name,l.expires_at,ii.durability,ii.max_durability,ii.upgrade_level,l.metadata->>'listing_type' AS listing_type,(SELECT MAX(b.amount) FROM economy_market_bids b WHERE b.listing_id=l.listing_id AND b.status='active') AS current_bid FROM economy_market_listings l JOIN economy_items i USING(item_key) LEFT JOIN economy_item_instances ii ON ii.instance_id=l.instance_id WHERE l.seller_id=$1 AND l.status='active' AND l.expires_at>NOW() ORDER BY l.created_at DESC LIMIT 20",[interaction.user.id]);
   if(!result.rowCount){await interaction.reply({content:"No tienes anuncios activos.",ephemeral:true});return;}
-  await interaction.reply({content:("**Tus anuncios activos**\n"+result.rows.map(r=>"**"+r.name+"**"+(r.instance_id?" · Herramienta Nv."+r.upgrade_level+" · "+(r.durability===null?"sin desgaste":r.durability+"/"+r.max_durability):" ×"+r.quantity)+" · "+Number(r.unit_price).toLocaleString("es-ES")+" 🪙"+(r.instance_id?" total":" /ud.")+" · ID: `"+r.listing_id+"`").join("\n")).slice(0,1850),ephemeral:true});
+  const lines=result.rows.map(r=>"**"+r.name+"**"+(r.instance_id?" · Herramienta Nv."+r.upgrade_level+" · "+(r.durability===null?"sin desgaste":r.durability+"/"+r.max_durability):" ×"+r.quantity)+(r.listing_type==="auction"?" · SUBASTA · Puja actual "+Number(r.current_bid||r.unit_price).toLocaleString("es-ES")+" 🪙":" · "+Number(r.unit_price).toLocaleString("es-ES")+" 🪙")+(r.instance_id?" total":" /ud.")+" · ID: "+r.listing_id);
+  await interaction.reply({content:("**Tus anuncios activos**\n"+lines.join("\n")).slice(0,1850),ephemeral:true});
 }
-
 export async function handleEconomyRpgMarketInteraction(interaction) {
   if(interaction.isAutocomplete()){
-    if(interaction.commandName==="market"&&interaction.options.getSubcommand(false)==="sell") await autocompleteMarketItems(interaction);
+    if(interaction.commandName==="market"&&["sell","auction"].includes(interaction.options.getSubcommand(false))) await autocompleteMarketItems(interaction);
     if(interaction.commandName==="market"&&["selltool","auctiontool"].includes(interaction.options.getSubcommand(false))) await autocompleteMarketTools(interaction);
     return;
   }
