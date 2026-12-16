@@ -103,6 +103,7 @@ async function browseMarket(interaction,filter) {
      FROM economy_market_listings l JOIN economy_items i USING(item_key)
      LEFT JOIN economy_item_instances ii ON ii.instance_id=l.instance_id
      WHERE l.status='active' AND l.expires_at>NOW() AND i.active=TRUE
+       AND (l.instance_id IS NOT NULL OR i.stackable=TRUE)
        AND ($1='' OR i.name ILIKE $2 OR i.item_key ILIKE $2)
      ORDER BY l.created_at DESC LIMIT 12`,
     [filter,"%"+filter+"%"]
