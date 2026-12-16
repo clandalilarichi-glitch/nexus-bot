@@ -1,0 +1,204 @@
+import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
+import { pool } from "../database/database.js";
+
+export const economyRpgMarketCommandDefinitions = [
+  new SlashCommandBuilder().setName("market").setDescription("Compra y vende objetos RPG entre jugadores.")
+    .addSubcommand(s=>s.setName("browse").setDescription("Consulta los anuncios activos del mercado.")
+      .addStringOption(o=>o.setName("buscar").setDescription("Filtra por nombre de objeto.").setRequired(false)))
+    .addSubcommand(s=>s.setName("sell").setDescription("Publica objetos de tu inventario en el mercado.")
+      .addStringOption(o=>o.setName("objeto").setDescription("Objeto que quieres vender.").setRequired(true).setAutocomplete(true))
+      .addIntegerOption(o=>o.setName("cantidad").setDescription("Cantidad que vas a publicar.").setRequired(true).setMinValue(1).setMaxValue(1000000))
+      .addIntegerOption(o=>o.setName("precio").setDescription("Precio por unidad en monedas.").setRequired(true).setMinValue(1).setMaxValue(1000000000)))
+    .addSubcommand(s=>s.setName("buy").setDescription("Compra unidades de un anuncio.")
+      .addStringOption(o=>o.setName("anuncio").setDescription("ID del anuncio.").setRequired(true))
+      .addIntegerOption(o=>o.setName("cantidad").setDescription("Unidades que quieres comprar.").setRequired(true).setMinValue(1).setMaxValue(1000000)))
+    .addSubcommand(s=>s.setName("cancel").setDescription("Retira uno de tus anuncios y recupera lo no vendido.")
+      .addStringOption(o=>o.setName("anuncio").setDescription("ID del anuncio.").setRequired(true)))
+    .addSubcommand(s=>s.setName("mine").setDescription("Consulta tus anuncios activos."))
+    .toJSON()
+];
+
+async function getMarketSettings(guildId) {
+  const result=await pool.query("SELECT settings FROM economy_settings WHERE guild_id=$1",[guildId]);
+  const settings=result.rows[0]?.settings||{};
+  const rpg=settings.rpg||{};
+  const activity=rpg.activities?.market||{enabled:true};
+  const market={enabled:true,listing_fee_percent:2,sale_tax_percent:5,max_active_listings:10,listing_duration_hours:168,min_unit_price:1,max_unit_price:100000000,allow_auctions:true,auction_min_increment:10,auction_duration_hours:48,max_quantity:10000,...(rpg.market_settings||{})};
+  return {enabled:rpg.enabled!==false&&activity.enabled!==false&&market.enabled,market};
+}
+
+async function ensureWallet(client,userId) {
+  await client.query("INSERT INTO economy_profiles(user_id) VALUES($1) ON CONFLICT DO NOTHING",[userId]);
+  await client.query("INSERT INTO economy_global_wallets(user_id) VALUES($1) ON CONFLICT DO NOTHING",[userId]);
+}
+
+async function addInventory(client,userId,itemKey,quantity) {
+  await client.query(`INSERT INTO economy_global_inventory(user_id,item_key,quantity)
+    VALUES($1,$2,$3) ON CONFLICT(user_id,item_key) DO UPDATE
+    SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()`,[userId,itemKey,quantity]);
+}
+
+async function expireListings() {
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const rows=await client.query("SELECT listing_id,seller_id,item_key,quantity FROM economy_market_listings WHERE status='active' AND expires_at<=NOW() FOR UPDATE SKIP LOCKED LIMIT 50");
+    for(const row of rows.rows){
+      await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
+      await client.query("UPDATE economy_market_listings SET status='expired' WHERE listing_id=$1",[row.listing_id]);
+    }
+    await client.query("COMMIT");
+  } catch(error) { await client.query("ROLLBACK").catch(()=>{}); throw error; }
+  finally { client.release(); }
+}
+
+async function autocompleteMarketItems(interaction) {
+  const focused=String(interaction.options.getFocused()||"").trim();
+  try {
+    const result=await pool.query(
+      `SELECT i.item_key,i.name,COALESCE(inv.quantity,0) AS quantity
+       FROM economy_items i JOIN economy_global_inventory inv ON inv.item_key=i.item_key AND inv.user_id=$1
+       WHERE i.active=TRUE AND i.tradable=TRUE AND i.stackable=TRUE AND inv.quantity>0
+         AND ($2='' OR i.name ILIKE $3 OR i.item_key ILIKE $3)
+       ORDER BY i.name LIMIT 25`,
+      [interaction.user.id,focused,"%"+focused+"%"]
+    );
+    await interaction.respond(result.rows.map(row=>({name:(row.name+" · "+row.quantity+" disponibles").slice(0,100),value:row.item_key})));
+  } catch(error) { console.error("[MERCADO RPG] Autocomplete:",error); await interaction.respond([]); }
+}
+
+async function browseMarket(interaction,filter) {
+  await expireListings();
+  const result=await pool.query(
+    `SELECT l.listing_id,l.seller_id,l.item_key,l.quantity,l.unit_price,l.expires_at,i.name,i.rarity
+     FROM economy_market_listings l JOIN economy_items i USING(item_key)
+     WHERE l.status='active' AND l.expires_at>NOW() AND i.active=TRUE
+       AND ($1='' OR i.name ILIKE $2 OR i.item_key ILIKE $2)
+     ORDER BY l.created_at DESC LIMIT 12`,
+    [filter,"%"+filter+"%"]
+  );
+  if(!result.rowCount){await interaction.reply({content:"No hay anuncios activos que coincidan con tu búsqueda.",ephemeral:true});return;}
+  const lines=result.rows.map(row=>"**"+row.name+"** · "+Number(row.quantity).toLocaleString("es-ES")+" uds. · **"+Number(row.unit_price).toLocaleString("es-ES")+" 🪙/ud.**\nID: `"+row.listing_id+"` · Vendedor: <@"+row.seller_id+">");
+  const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("🛒 Mercado RPG").setDescription(lines.join("\n\n").slice(0,4000)).setFooter({text:"Compra con /market buy anuncio cantidad. Los anuncios expiran automáticamente."});
+  await interaction.reply({embeds:[embed],ephemeral:true});
+}
+
+async function sellListing(interaction,settings) {
+  const itemKey=interaction.options.getString("objeto",true);
+  const quantity=interaction.options.getInteger("cantidad",true);
+  const unitPrice=interaction.options.getInteger("precio",true);
+  const cfg=settings.market;
+  if(quantity>cfg.max_quantity||unitPrice<cfg.min_unit_price||unitPrice>cfg.max_unit_price){await interaction.reply({content:"La cantidad o el precio están fuera de los límites configurados para este servidor.",ephemeral:true});return;}
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const count=await client.query("SELECT COUNT(*)::int AS total FROM economy_market_listings WHERE seller_id=$1 AND status='active' AND expires_at>NOW()",[interaction.user.id]);
+    if(Number(count.rows[0].total)>=cfg.max_active_listings){await client.query("ROLLBACK");await interaction.reply({content:"Has alcanzado el máximo de anuncios activos permitido.",ephemeral:true});return;}
+    const item=await client.query("SELECT item_key,name FROM economy_items WHERE item_key=$1 AND active=TRUE AND tradable=TRUE AND stackable=TRUE FOR SHARE",[itemKey]);
+    if(!item.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"Este objeto no existe, no está activo o no se puede intercambiar.",ephemeral:true});return;}
+    const inv=await client.query("SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key=$2 FOR UPDATE",[interaction.user.id,itemKey]);
+    if(!inv.rowCount||Number(inv.rows[0].quantity)<quantity){await client.query("ROLLBACK");await interaction.reply({content:"No tienes suficientes unidades en tu inventario global.",ephemeral:true});return;}
+    await ensureWallet(client,interaction.user.id);
+    const fee=Math.ceil(quantity*unitPrice*cfg.listing_fee_percent/100);
+    if(fee>0){
+      const wallet=await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
+      if(Number(wallet.rows[0].balance)<fee){await client.query("ROLLBACK");await interaction.reply({content:"No tienes monedas suficientes para pagar la comisión de publicación ("+fee+" 🪙).",ephemeral:true});return;}
+      const next=Number(wallet.rows[0].balance)-fee;
+      await client.query("UPDATE economy_global_wallets SET balance=$2,lifetime_spent=lifetime_spent+$3,updated_at=NOW() WHERE user_id=$1",[interaction.user.id,next,fee]);
+      await client.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'market_listing_fee',$4,$5,$6::jsonb)",[interaction.user.id,-fee,next,interaction.guildId,"market-fee:"+interaction.id,JSON.stringify({itemKey,quantity,unitPrice})]);
+    }
+    await client.query("UPDATE economy_global_inventory SET quantity=quantity-$3,updated_at=NOW() WHERE user_id=$1 AND item_key=$2",[interaction.user.id,itemKey,quantity]);
+    await client.query("DELETE FROM economy_global_inventory WHERE user_id=$1 AND item_key=$2 AND quantity=0",[interaction.user.id,itemKey]);
+    const listing=await client.query(
+      `INSERT INTO economy_market_listings(seller_id,item_key,quantity,unit_price,expires_at,metadata)
+       VALUES($1,$2,$3,$4,NOW()+($5::int*INTERVAL '1 hour'),$6::jsonb) RETURNING listing_id,expires_at`,
+      [interaction.user.id,itemKey,quantity,unitPrice,cfg.listing_duration_hours,JSON.stringify({guild_id:interaction.guildId,sale_tax_percent:cfg.sale_tax_percent,original_quantity:quantity})]
+    );
+    await client.query("COMMIT");
+    await interaction.reply({content:"✅ Anuncio publicado: **"+item.rows[0].name+"** ×"+quantity+" a "+unitPrice.toLocaleString("es-ES")+" 🪙 por unidad. ID: `"+listing.rows[0].listing_id+"`"+(fee?" · Comisión: "+fee+" 🪙.":"."),ephemeral:true});
+  } catch(error){await client.query("ROLLBACK").catch(()=>{});console.error("[MERCADO RPG] Error publicando:",error);await interaction.reply({content:"No se pudo publicar el anuncio. Inténtalo de nuevo.",ephemeral:true}).catch(()=>{});}
+  finally{client.release();}
+}
+
+async function buyListing(interaction) {
+  const listingId=interaction.options.getString("anuncio",true);
+  const quantity=interaction.options.getInteger("cantidad",true);
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const listing=await client.query(
+      `SELECT l.*,i.name,i.active AS item_active,i.tradable,i.stackable
+       FROM economy_market_listings l JOIN economy_items i USING(item_key)
+       WHERE l.listing_id=$1 FOR UPDATE OF l`,[listingId]
+    );
+    if(!listing.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"No encuentro ese anuncio.",ephemeral:true});return;}
+    const row=listing.rows[0];
+    if(row.status!=="active"||new Date(row.expires_at)<=new Date()||!row.item_active||!row.tradable||!row.stackable){await client.query("ROLLBACK");await interaction.reply({content:"Este anuncio ya no está disponible.",ephemeral:true});return;}
+    if(row.seller_id===interaction.user.id){await client.query("ROLLBACK");await interaction.reply({content:"No puedes comprar tu propio anuncio.",ephemeral:true});return;}
+    const available=Number(row.quantity);
+    if(quantity>available){await client.query("ROLLBACK");await interaction.reply({content:"Solo quedan "+available+" unidades en ese anuncio.",ephemeral:true});return;}
+    const unitPrice=Number(row.unit_price),total=unitPrice*quantity;
+    if(!Number.isSafeInteger(total)||total<=0){await client.query("ROLLBACK");await interaction.reply({content:"El importe del anuncio no es válido.",ephemeral:true});return;}
+    const taxPercent=Math.max(0,Math.min(25,Number(row.metadata?.sale_tax_percent??5)));
+    const tax=Math.floor(total*taxPercent/100),sellerNet=total-tax;
+    const ids=[interaction.user.id,row.seller_id].sort();
+    for(const id of ids) await ensureWallet(client,id);
+    const wallets=await client.query("SELECT user_id,balance FROM economy_global_wallets WHERE user_id=ANY($1::varchar[]) ORDER BY user_id FOR UPDATE",[ids]);
+    const balances=new Map(wallets.rows.map(w=>[w.user_id,Number(w.balance)]));
+    if(balances.get(interaction.user.id)<total){await client.query("ROLLBACK");await interaction.reply({content:"No tienes suficientes monedas en tu monedero global.",ephemeral:true});return;}
+    const buyerNext=balances.get(interaction.user.id)-total,sellerNext=balances.get(row.seller_id)+sellerNet;
+    if(!Number.isSafeInteger(sellerNext)){await client.query("ROLLBACK");await interaction.reply({content:"La operación supera el límite de saldo permitido.",ephemeral:true});return;}
+    await client.query("UPDATE economy_global_wallets SET balance=CASE WHEN user_id=$1 THEN $2 ELSE $3 END,lifetime_spent=lifetime_spent+CASE WHEN user_id=$1 THEN $4 ELSE 0 END,lifetime_earned=lifetime_earned+CASE WHEN user_id=$5 THEN $6 ELSE 0 END,updated_at=NOW() WHERE user_id=ANY($7::varchar[])",[interaction.user.id,buyerNext,sellerNext,total,row.seller_id,sellerNet,ids]);
+    await client.query(
+      `INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata)
+       VALUES($1,$2,$3,'market_purchase',$5,$6,$7::jsonb),($4,$8,$9,'market_sale',$5,$10,$7::jsonb)`,
+      [interaction.user.id,-total,buyerNext,row.seller_id,interaction.guildId,"market-buy:"+interaction.id,JSON.stringify({listingId,itemKey:row.item_key,quantity,tax}),sellerNet,sellerNext,"market-sale:"+interaction.id]
+    );
+    await addInventory(client,interaction.user.id,row.item_key,quantity);
+    const remaining=available-quantity;
+    await client.query("UPDATE economy_market_listings SET quantity=$2,status=$3 WHERE listing_id=$1",[listingId,remaining,remaining===0?"sold":"active"]);
+    await client.query("COMMIT");
+    await interaction.reply({content:"✅ Has comprado **"+row.name+"** ×"+quantity+" por "+total.toLocaleString("es-ES")+" 🪙. Impuesto de mercado: "+tax.toLocaleString("es-ES")+" 🪙.",ephemeral:true});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});console.error("[MERCADO RPG] Error comprando:",error);await interaction.reply({content:"No se pudo completar la compra. Inténtalo de nuevo.",ephemeral:true}).catch(()=>{});}
+  finally{client.release();}
+}
+
+async function cancelListing(interaction) {
+  const id=interaction.options.getString("anuncio",true),client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const result=await client.query("SELECT * FROM economy_market_listings WHERE listing_id=$1 FOR UPDATE",[id]);
+    if(!result.rowCount||result.rows[0].seller_id!==interaction.user.id||result.rows[0].status!=="active"){await client.query("ROLLBACK");await interaction.reply({content:"No existe un anuncio activo tuyo con ese ID.",ephemeral:true});return;}
+    const row=result.rows[0];
+    await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
+    await client.query("UPDATE economy_market_listings SET status='cancelled' WHERE listing_id=$1",[id]);
+    await client.query("COMMIT");
+    await interaction.reply({content:"Anuncio retirado. Has recuperado "+Number(row.quantity)+" unidades en tu inventario global.",ephemeral:true});
+  }catch(error){await client.query("ROLLBACK").catch(()=>{});console.error("[MERCADO RPG] Error cancelando:",error);await interaction.reply({content:"No se pudo retirar el anuncio.",ephemeral:true}).catch(()=>{});}
+  finally{client.release();}
+}
+
+async function myListings(interaction) {
+  const result=await pool.query("SELECT l.listing_id,l.quantity,l.unit_price,i.name,l.expires_at FROM economy_market_listings l JOIN economy_items i USING(item_key) WHERE l.seller_id=$1 AND l.status='active' AND l.expires_at>NOW() ORDER BY l.created_at DESC LIMIT 20",[interaction.user.id]);
+  if(!result.rowCount){await interaction.reply({content:"No tienes anuncios activos.",ephemeral:true});return;}
+  await interaction.reply({content:"**Tus anuncios activos**\n"+result.rows.map(r=>"**"+r.name+"** ×"+r.quantity+" · "+Number(r.unit_price).toLocaleString("es-ES")+" 🪙/ud. · ID: `"+r.listing_id+"`").join("\n"),ephemeral:true});
+}
+
+export async function handleEconomyRpgMarketInteraction(interaction) {
+  if(interaction.isAutocomplete()){
+    if(interaction.commandName==="market"&&interaction.options.getSubcommand(false)==="sell") await autocompleteMarketItems(interaction);
+    return;
+  }
+  if(!interaction.isChatInputCommand()||interaction.commandName!=="market") return;
+  if(!interaction.guildId){await interaction.reply({content:"El mercado RPG solo está disponible dentro de un servidor.",ephemeral:true});return;}
+  try{
+    const settings=await getMarketSettings(interaction.guildId);
+    if(!settings.enabled){await interaction.reply({content:"El mercado RPG está desactivado en este servidor.",ephemeral:true});return;}
+    const sub=interaction.options.getSubcommand();
+    if(sub==="browse") await browseMarket(interaction,interaction.options.getString("buscar")||"");
+    else if(sub==="sell") await sellListing(interaction,settings);
+    else if(sub==="buy") await buyListing(interaction);
+    else if(sub==="cancel") await cancelListing(interaction);
+    else if(sub==="mine") await myListings(interaction);
+  }catch(error){console.error("[MERCADO RPG] Error:",error);if(!interaction.replied&&!interaction.deferred) await interaction.reply({content:"Ha ocurrido un error al consultar el mercado.",ephemeral:true}).catch(()=>{});}
+}
