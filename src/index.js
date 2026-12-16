@@ -207,7 +207,6 @@ client.once("ready", async (readyClient) => {
   roleSalaryTimer.unref?.();
   voiceActivityTimer = setInterval(() => { void processVoiceActivityRewards(client); }, 60 * 1000);
   voiceActivityTimer.unref?.();
-  if (verificationSyncTimer) clearInterval(verificationSyncTimer);
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
   if (lotteryTimer) clearInterval(lotteryTimer);
   void processExpiredMarketAuctions().catch(error => console.error("[MERCADO RPG · SUBASTAS] Error al procesar cierres:", error));
@@ -359,6 +358,7 @@ async function shutdown(signal) {
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
+  if (verificationSyncTimer) clearInterval(verificationSyncTimer);
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
 
