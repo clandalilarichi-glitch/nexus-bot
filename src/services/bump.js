@@ -1,4 +1,5 @@
-import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
+import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
+import { getGuildSettings } from "../database/guilds.js";
 import { pool } from "../database/database.js";
 
 const DISBOARD_BOT_ID = "302050872383242240";
@@ -61,6 +62,40 @@ export async function handleBumpMessage(message) {
   } catch (error) {
     console.error("[BUMP] Error registrando bump de Disboard:", error);
   }
+}
+
+
+async function grantPremiumBumpReward(interaction, settings) {
+  if (!settings.premium_rewards_enabled || !settings.reward_role_id) return null;
+  const guildSettings = await getGuildSettings(interaction.guildId);
+  if (guildSettings?.premium_status !== "premium_permanent") return null;
+
+  const rewardEvery = Math.min(100, Math.max(2, Number(settings.reward_every) || 5));
+  const result = await pool.query(
+    `SELECT COUNT(*)::INTEGER AS total
+       FROM bump_events
+      WHERE guild_id = $1 AND user_id = $2 AND source = 'nexus'`,
+    [interaction.guildId, interaction.user.id]
+  );
+  const total = Number(result.rows[0]?.total || 0);
+  if (total === 0 || total % rewardEvery !== 0) return null;
+
+  const role = await interaction.guild.roles.fetch(settings.reward_role_id).catch(() => null);
+  if (!role || role.managed || role.id === interaction.guild.id) {
+    console.warn("[BUMP] El rol de recompensa configurado no existe o no se puede asignar en " + interaction.guildId + ".");
+    return null;
+  }
+
+  const botMember = await interaction.guild.members.fetchMe().catch(() => null);
+  if (!botMember?.permissions.has(PermissionFlagsBits.ManageRoles) || !botMember.roles.highest || botMember.roles.highest.comparePositionTo(role) <= 0) {
+    console.warn("[BUMP] El bot no puede gestionar el rol de recompensa en " + interaction.guildId + ".");
+    return null;
+  }
+
+  const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+  if (!member || member.roles.cache.has(role.id)) return null;
+  await member.roles.add(role, "Recompensa Premium por alcanzar " + total + " bumps NEXUS");
+  return " Además, has recibido el rol " + role.toString() + " por alcanzar " + total + " bumps.";
 }
 
 async function publishBump(interaction, settings) {
@@ -139,9 +174,16 @@ async function publishBump(interaction, settings) {
     }
   }
 
+  let rewardMessage = "";
+  try {
+    rewardMessage = await grantPremiumBumpReward(interaction, settings) || "";
+  } catch (error) {
+    console.warn("[BUMP] No se pudo asignar la recompensa Premium:", error?.message || error);
+  }
+
   await interaction.editReply(
     "¡Bump publicado! Se ha enviado a " + (networkPublished + 1) +
-    " canal(es) de la red NEXUS. El enfriamiento de este servidor ya está activo."
+    " canal(es) de la red NEXUS. El enfriamiento de este servidor ya está activo." + rewardMessage
   );
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
