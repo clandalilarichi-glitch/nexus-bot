@@ -105,11 +105,14 @@ const ECONOMY_RPG_SCHEMA = `
     upgrade_level INTEGER NOT NULL DEFAULT 0 CHECK (upgrade_level >= 0),
     equipped_slot VARCHAR(32),
     custom_data JSONB NOT NULL DEFAULT '{}'::JSONB,
+    market_listing_id UUID,
     acquired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (durability IS NULL OR durability >= 0),
     CHECK (max_durability IS NULL OR max_durability >= 0)
   );
   CREATE INDEX IF NOT EXISTS idx_economy_item_instances_owner ON economy_item_instances(user_id, item_key);
+  ALTER TABLE economy_item_instances ADD COLUMN IF NOT EXISTS market_listing_id UUID;
+  CREATE INDEX IF NOT EXISTS idx_economy_item_instances_market_listing ON economy_item_instances(market_listing_id) WHERE market_listing_id IS NOT NULL;
 
   -- Zonas y actividades de recolección / exploración.
   CREATE TABLE IF NOT EXISTS economy_locations (
@@ -268,8 +271,11 @@ const ECONOMY_RPG_SCHEMA = `
     status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active','sold','cancelled','expired')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at TIMESTAMPTZ,
-    metadata JSONB NOT NULL DEFAULT '{}'::JSONB
+    metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
+    instance_id UUID REFERENCES economy_item_instances(instance_id) ON DELETE SET NULL
   );
+  ALTER TABLE economy_market_listings ADD COLUMN IF NOT EXISTS instance_id UUID REFERENCES economy_item_instances(instance_id) ON DELETE SET NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_economy_market_instance_listing ON economy_market_listings(instance_id) WHERE instance_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_economy_market_active
     ON economy_market_listings(status, created_at DESC);
 
