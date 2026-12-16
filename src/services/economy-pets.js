@@ -65,6 +65,7 @@ async function hatchEgg(interaction) {
   const c=await pool.connect();
   try {
     await c.query("BEGIN"); await ensurePetProfile(c,interaction.user.id);
+    await c.query("SELECT user_id FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
     const egg=await c.query("SELECT egg_id,metadata FROM economy_eggs WHERE owner_id=$1 AND hatched_at IS NULL AND hatches_at<=NOW() ORDER BY hatches_at LIMIT 1 FOR UPDATE",[interaction.user.id]);
     if(!egg.rowCount){const pending=await c.query("SELECT MIN(hatches_at) AS next FROM economy_eggs WHERE owner_id=$1 AND hatched_at IS NULL",[interaction.user.id]);await c.query("ROLLBACK");
       const next=pending.rows[0]?.next;return interaction.reply({content:next?"Tu huevo sigue incubándose. Podrás abrirlo <t:"+Math.floor(new Date(next).getTime()/1000)+":R>.":"No tienes huevos listos para abrir. Compra uno con `/pet egg`.",ephemeral:true});}
@@ -88,6 +89,7 @@ async function selectActive(interaction) {
   const shortId=interaction.options.getString("mascota");
   const c=await pool.connect();
   try{await c.query("BEGIN");
+    await c.query("SELECT user_id FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
     const pet=await c.query("SELECT pet_id FROM economy_pets WHERE owner_id=$1 AND pet_id::text LIKE $2 LIMIT 1 FOR UPDATE",[interaction.user.id,shortId+"%"]);
     if(!pet.rowCount){await c.query("ROLLBACK");return interaction.reply({content:"No encuentro esa mascota en tu colección. Consulta `/pet list`.",ephemeral:true});}
     await c.query("UPDATE economy_pets SET active=FALSE WHERE owner_id=$1",[interaction.user.id]);
