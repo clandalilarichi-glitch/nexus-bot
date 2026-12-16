@@ -7,6 +7,8 @@ import { publishPendingCommunityRules } from "./community-rules.js";
 import { publishPendingCommunityGuide } from "./community-guide.js";
 import { publishScheduledCommunityQuestion } from "./community-daily-questions.js";
 
+console.log("[COMUNIDAD] community-config-sync build=role-panels-fix-2026-12-16");
+
 let syncInProgress = false;
 
 function getCommunityConfigUrl() {
