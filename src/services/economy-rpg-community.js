@@ -319,6 +319,9 @@ async function handleClub(interaction,sub,config){
     return interaction.reply({content:"Mejora **"+info.name+"** comprada con el banco del club.",ephemeral:false});
   }
 }
+function isRpgActivityEnabled(config,activityType){
+  return config.activities?.[activityType]?.enabled !== false;
+}
 function chooseLoot(rows){
   const total=rows.reduce((sum,row)=>sum+Number(row.drop_weight),0);
   if(!total)return null;
@@ -336,6 +339,7 @@ async function handleGolem(interaction,sub,config){
       const location=await client.query("SELECT location_key,name,activity_type,required_level,metadata FROM economy_locations WHERE location_key=$1 AND active=TRUE",[locationKey]);
       if(!location.rowCount)throw new Error("La zona no existe o está inactiva.");
       if(!config.golems.allowed_activities.includes(location.rows[0].activity_type))throw new Error("Esta actividad no está permitida para los gólems en este servidor.");
+      if(!isRpgActivityEnabled(config,location.rows[0].activity_type))throw new Error("La actividad de esta zona está desactivada en este servidor.");
       await ensureWallet(client,userId);
       await client.query("SELECT user_id FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[userId]);
       const profile=await client.query("SELECT level FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[userId]);
@@ -366,6 +370,7 @@ async function handleGolem(interaction,sub,config){
       if(!found.rowCount)throw new Error("No se encontró ese gólem.");
       const g=found.rows[0];
       if(g.active===false)throw new Error("Este gólem está desactivado.");
+      if(!config.golems.allowed_activities.includes(g.activity_type)||!isRpgActivityEnabled(config,g.activity_type))throw new Error("La actividad de la zona de este gólem no está permitida en este servidor.");
       if(g.maintenance_due_at&&new Date(g.maintenance_due_at)<=new Date())throw new Error("Necesita mantenimiento antes de volver a recolectar.");
       const now=Date.now(),last=g.last_collected_at?new Date(g.last_collected_at).getTime():new Date(g.created_at).getTime();
       const elapsed=Math.floor((now-last)/(config.golems.collection_interval_minutes*60000));
@@ -437,7 +442,7 @@ async function handleGolem(interaction,sub,config){
   if(sub==="assign"){
     const locationKey=interaction.options.getString("zona",true);
     const row=await pool.query("SELECT activity_type,name,required_level,metadata FROM economy_locations WHERE location_key=$1 AND active=TRUE",[locationKey]);
-    if(!row.rowCount||!config.golems.allowed_activities.includes(row.rows[0].activity_type))return interaction.reply({content:"La zona no existe, está inactiva o su actividad no está permitida.",ephemeral:true});
+    if(!row.rowCount||!config.golems.allowed_activities.includes(row.rows[0].activity_type)||!isRpgActivityEnabled(config,row.rows[0].activity_type))return interaction.reply({content:"La zona no existe, está inactiva o su actividad no está permitida en este servidor.",ephemeral:true});
     const profile=await pool.query("SELECT level FROM economy_profiles WHERE user_id=$1",[userId]);
     if(Number(profile.rows[0]?.level||1)<Number(row.rows[0].required_level))return interaction.reply({content:"Necesitas nivel "+row.rows[0].required_level+" para esa zona.",ephemeral:true});
     const unlocked=await pool.query("SELECT 1 FROM economy_user_locations WHERE user_id=$1 AND location_key=$2",[userId,locationKey]);
