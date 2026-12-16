@@ -143,6 +143,48 @@ async function sellListing(interaction,settings) {
   finally{client.release();}
 }
 
+async function sellToolListing(interaction,settings) {
+  const instanceId=interaction.options.getString("herramienta",true);
+  const price=interaction.options.getInteger("precio",true);
+  const cfg=settings.market;
+  if(price<cfg.min_unit_price||price>cfg.max_unit_price){await interaction.reply({content:"El precio está fuera de los límites configurados para este servidor.",ephemeral:true});return;}
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const count=await client.query("SELECT COUNT(*)::int AS total FROM economy_market_listings WHERE seller_id=$1 AND status='active' AND expires_at>NOW()",[interaction.user.id]);
+    if(Number(count.rows[0].total)>=cfg.max_active_listings){await client.query("ROLLBACK");await interaction.reply({content:"Has alcanzado el máximo de anuncios activos permitido.",ephemeral:true});return;}
+    const tool=await client.query(
+      `SELECT ii.instance_id,ii.item_key,ii.durability,ii.max_durability,ii.upgrade_level,i.name
+       FROM economy_item_instances ii JOIN economy_items i ON i.item_key=ii.item_key
+       WHERE ii.instance_id=$1 AND ii.user_id=$2 AND ii.market_listing_id IS NULL
+         AND ii.equipped_slot IS NULL AND (ii.durability IS NULL OR ii.durability>0)
+         AND i.active=TRUE AND i.tradable=TRUE AND i.stackable=FALSE AND i.item_type='tool'
+       FOR UPDATE OF ii`
+      ,[instanceId,interaction.user.id]
+    );
+    if(!tool.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"La herramienta no está disponible para vender: puede estar equipada, rota, reservada o no ser intercambiable.",ephemeral:true});return;}
+    await ensureWallet(client,interaction.user.id);
+    const fee=Math.ceil(price*cfg.listing_fee_percent/100);
+    if(fee>0){
+      const wallet=await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
+      if(Number(wallet.rows[0].balance)<fee){await client.query("ROLLBACK");await interaction.reply({content:"No tienes monedas suficientes para pagar la comisión de publicación ("+fee+" 🪙).",ephemeral:true});return;}
+      const next=Number(wallet.rows[0].balance)-fee;
+      await client.query("UPDATE economy_global_wallets SET balance=$2,lifetime_spent=lifetime_spent+$3,updated_at=NOW() WHERE user_id=$1",[interaction.user.id,next,fee]);
+      await client.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'market_listing_fee',$4,$5,$6::jsonb)",[interaction.user.id,-fee,next,interaction.guildId,"market-tool-fee:"+interaction.id,JSON.stringify({instanceId,price})]);
+    }
+    const listing=await client.query(
+      `INSERT INTO economy_market_listings(seller_id,item_key,quantity,unit_price,expires_at,metadata,instance_id)
+       VALUES($1,$2,1,$3,NOW()+($4::int*INTERVAL '1 hour'),$5::jsonb,$6) RETURNING listing_id,expires_at`,
+      [interaction.user.id,tool.rows[0].item_key,price,cfg.listing_duration_hours,JSON.stringify({guild_id:interaction.guildId,sale_tax_percent:cfg.sale_tax_percent,listing_type:"tool_instance",durability:tool.rows[0].durability,max_durability:tool.rows[0].max_durability,upgrade_level:tool.rows[0].upgrade_level}),instanceId]
+    );
+    await client.query("UPDATE economy_item_instances SET market_listing_id=$2 WHERE instance_id=$1",[instanceId,listing.rows[0].listing_id]);
+    await client.query("INSERT INTO economy_market_history(listing_id,actor_id,item_key,event_type,quantity,total_price,metadata) VALUES($1,$2,$3,'listed',1,$4,$5::jsonb)",[listing.rows[0].listing_id,interaction.user.id,tool.rows[0].item_key,price,JSON.stringify({guild_id:interaction.guildId,listing_type:"tool_instance",instanceId})]);
+    await client.query("COMMIT");
+    await interaction.reply({content:"✅ Herramienta publicada: **"+tool.rows[0].name+"** · Nv. "+tool.rows[0].upgrade_level+" · "+(tool.rows[0].durability===null?"sin desgaste":tool.rows[0].durability+"/"+tool.rows[0].max_durability)+" · Precio total: "+price.toLocaleString("es-ES")+" 🪙 · ID: `"+listing.rows[0].listing_id+"`",ephemeral:true});
+  } catch(error){await client.query("ROLLBACK").catch(()=>{});console.error("[MERCADO RPG] Error publicando herramienta:",error);await interaction.reply({content:"No se pudo publicar la herramienta. Inténtalo de nuevo.",ephemeral:true}).catch(()=>{});}
+  finally{client.release();}
+}
+
 async function buyListing(interaction) {
   const listingId=interaction.options.getString("anuncio",true);
   const quantity=interaction.options.getInteger("cantidad",true);
