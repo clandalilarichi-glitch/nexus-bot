@@ -102,7 +102,16 @@ export async function publishCommunityRolePanel(client, guildId, panelId) {
 
   const hash = panelHash(panel);
   if (panel.message_id && panel.published_hash === hash) {
-    return { skipped: true, reason: "already_published" };
+    try {
+      const publishedChannel = await guild.channels.fetch(panel.published_channel_id || channel.id);
+      if (publishedChannel?.messages?.fetch) {
+        await publishedChannel.messages.fetch(panel.message_id);
+        return { skipped: true, reason: "already_published" };
+      }
+    } catch (error) {
+      if (![10008, 10003].includes(error?.code)) throw error;
+      console.warn("[COMUNIDAD] El mensaje del panel " + panelId + " ya no existe; se publicará uno nuevo en " + guildId + ".");
+    }
   }
 
   const payload = {
