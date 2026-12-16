@@ -180,10 +180,13 @@ async function handleClub(interaction,sub,config){
   if(sub==="storage"){
     const member=await getMembership(pool,userId);
     if(!member)return interaction.reply({content:"No perteneces a ningún club.",ephemeral:true});
-    const result=await pool.query("SELECT s.item_key,s.quantity,i.name FROM economy_club_storage s JOIN economy_items i USING(item_key) WHERE s.club_id=$1 AND s.quantity>0 ORDER BY i.name LIMIT 15",[member.club_id]);
-    const upgrade=await pool.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='storage'",[member.club_id]);
+    const [result,upgrade,totalResult]=await Promise.all([
+      pool.query("SELECT s.item_key,s.quantity,i.name FROM economy_club_storage s JOIN economy_items i USING(item_key) WHERE s.club_id=$1 AND s.quantity>0 ORDER BY i.name LIMIT 15",[member.club_id]),
+      pool.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='storage'",[member.club_id]),
+      pool.query("SELECT COALESCE(SUM(quantity),0)::bigint AS total FROM economy_club_storage WHERE club_id=$1",[member.club_id])
+    ]);
     const capacity=1000+Number(upgrade.rows[0]?.level||0)*5000;
-    const total=result.rows.reduce((sum,row)=>sum+Number(row.quantity),0);
+    const total=Number(totalResult.rows[0].total);
     const lines=result.rows.map(row=>"• **"+row.name+"** × "+Number(row.quantity).toLocaleString("es-ES"));
     return interaction.reply({content:("📦 **Almacén de "+member.name+"** · "+total.toLocaleString("es-ES")+"/"+capacity.toLocaleString("es-ES")+" unidades\n"+(lines.join("\n")||"Está vacío.")+(result.rowCount===15?"\nMostrando los primeros 15 objetos.":"")).slice(0,1850),ephemeral:true});
   }
