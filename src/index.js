@@ -49,6 +49,7 @@ import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import { bumpCommandDefinitions, handleBumpInteraction, handleBumpMessage } from "./services/bump.js";
 import { syncBumpConfigurations } from "./services/bump-config-sync.js";
 import { processVoteEvents } from "./services/votes-sync.js";
+import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
   handleCommunityMemberAdd,
   handleCommunityMemberRemove,
@@ -165,6 +166,7 @@ client.once("ready", async (readyClient) => {
   await syncEconomyConfigurations(readyClient);
   await syncVerificationConfigurations(readyClient);
   await syncBumpConfigurations();
+  await syncVotesConfigurations();
   await processVoteEvents();
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
@@ -216,6 +218,8 @@ client.once("ready", async (readyClient) => {
   if (votesSyncTimer) clearInterval(votesSyncTimer);
   votesSyncTimer = setInterval(() => { void processVoteEvents(); }, 30000);
   votesSyncTimer.unref?.();
+  let votesConfigSyncTimer = setInterval(() => { void syncVotesConfigurations(); }, 60000);
+  votesConfigSyncTimer.unref?.();
   economySyncTimer.unref?.();
   invitesSyncTimer.unref?.();
   if (voiceActivityTimer) clearInterval(voiceActivityTimer);
