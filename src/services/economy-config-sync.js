@@ -294,6 +294,66 @@ export async function syncEconomyConfigurations() {
         throw error;
       } finally { client.release(); }
     }
+    if (payload.rpg_missions !== undefined && payload.rpg_missions !== null) {
+      if (!Array.isArray(payload.rpg_missions) || payload.rpg_missions.length < 1 || payload.rpg_missions.length > 500) throw new Error("Catálogo global de misiones RPG no válido.");
+      const keys = new Set();
+      const objectives = ["fishing","mining","exploration","woodcutting","crafting","pet_adventure","profession_work","trading","golem_collect","chat_messages"];
+      for (const mission of payload.rpg_missions) {
+        if (!mission || !/^[a-z0-9_]{2,100}$/.test(mission.mission_key || "") || keys.has(mission.mission_key) ||
+            typeof mission.title !== "string" || !mission.title.trim() || mission.title.length > 160 ||
+            typeof mission.description !== "string" || !mission.description.trim() || mission.description.length > 500 ||
+            !["daily","weekly","event","story"].includes(mission.mission_type) || !objectives.includes(mission.objective_type) ||
+            !Number.isSafeInteger(mission.target) || mission.target < 1 || mission.target > 1000000000 ||
+            !Number.isSafeInteger(mission.reward_coins) || mission.reward_coins < 0 || mission.reward_coins > 1000000000 ||
+            !Number.isSafeInteger(mission.reward_xp) || mission.reward_xp < 0 || mission.reward_xp > 1000000000 ||
+            typeof mission.active !== "boolean" || !Array.isArray(mission.reward_items) || mission.reward_items.length > 20) {
+          throw new Error("Definición de misión RPG inválida.");
+        }
+        keys.add(mission.mission_key);
+        const rewardKeys = new Set();
+        for (const reward of mission.reward_items) {
+          if (!reward || !/^[a-z0-9_]{2,80}$/.test(reward.item_key || "") || rewardKeys.has(reward.item_key) ||
+              !Number.isSafeInteger(reward.quantity) || reward.quantity < 1 || reward.quantity > 1000000) {
+            throw new Error("Recompensa de objeto de misión RPG inválida.");
+          }
+          rewardKeys.add(reward.item_key);
+        }
+        if (mission.mission_type === "event") {
+          const start = Date.parse(mission.starts_at || ""), end = Date.parse(mission.ends_at || "");
+          if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error("Fechas de evento RPG inválidas.");
+        }
+      }
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const itemKeys = [...new Set(payload.rpg_missions.flatMap(m => m.reward_items.map(r => r.item_key)))];
+        if (itemKeys.length) {
+          const available = await client.query("SELECT item_key FROM economy_items WHERE active=TRUE AND item_key=ANY($1::varchar[])", [itemKeys]);
+          const availableKeys = new Set(available.rows.map(row => row.item_key));
+          if (itemKeys.some(key => !availableKeys.has(key))) throw new Error("Una misión RPG recompensa un objeto inexistente o inactivo.");
+        }
+        for (const mission of payload.rpg_missions) {
+          await client.query(
+            `INSERT INTO economy_missions
+             (mission_key,title,description,mission_type,objective_type,target,reward_coins,reward_xp,reward_items,starts_at,ends_at,active,metadata)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13::jsonb)
+             ON CONFLICT (mission_key) DO UPDATE SET
+               title=EXCLUDED.title,description=EXCLUDED.description,mission_type=EXCLUDED.mission_type,
+               objective_type=EXCLUDED.objective_type,target=EXCLUDED.target,reward_coins=EXCLUDED.reward_coins,
+               reward_xp=EXCLUDED.reward_xp,reward_items=EXCLUDED.reward_items,starts_at=EXCLUDED.starts_at,
+               ends_at=EXCLUDED.ends_at,active=EXCLUDED.active,metadata=EXCLUDED.metadata`,
+            [mission.mission_key,mission.title.trim(),mission.description,mission.mission_type,mission.objective_type,
+             mission.target,mission.reward_coins,mission.reward_xp,JSON.stringify(mission.reward_items),
+             mission.starts_at || null,mission.ends_at || null,mission.active,JSON.stringify({source:"nexus_control"})]
+          );
+        }
+        await client.query("UPDATE economy_missions SET active=FALSE WHERE NOT (mission_key = ANY($1::varchar[]))", [payload.rpg_missions.map(m => m.mission_key)]);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally { client.release(); }
+    }
     let applied = 0, skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !Array.isArray(entry?.items)) { skipped++; continue; }
