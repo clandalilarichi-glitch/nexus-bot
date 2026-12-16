@@ -302,6 +302,23 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_levels_members_activity
       ON levels_members(guild_id, last_active_date DESC);
 
+    CREATE TABLE IF NOT EXISTS levels_xp_audit (
+      id BIGSERIAL PRIMARY KEY,
+      action_id VARCHAR(64) NOT NULL UNIQUE,
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      target_user_id VARCHAR(20) NOT NULL,
+      actor_user_id VARCHAR(20) NOT NULL,
+      operation VARCHAR(10) NOT NULL CHECK (operation IN ('add', 'remove', 'reset')),
+      amount BIGINT NOT NULL DEFAULT 0 CHECK (amount >= 0),
+      xp_before BIGINT NOT NULL CHECK (xp_before >= 0),
+      xp_after BIGINT NOT NULL CHECK (xp_after >= 0),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_levels_xp_audit_guild_created
+      ON levels_xp_audit(guild_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_levels_xp_audit_target
+      ON levels_xp_audit(guild_id, target_user_id, created_at DESC);
+
     CREATE TABLE IF NOT EXISTS tickets_settings (
       guild_id VARCHAR(20) PRIMARY KEY
         REFERENCES guilds(id) ON DELETE CASCADE,
