@@ -47,6 +47,7 @@ async function expireListings() {
     for(const row of rows.rows){
       await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
       await client.query("UPDATE economy_market_listings SET status='expired' WHERE listing_id=$1",[row.listing_id]);
+      await client.query("INSERT INTO economy_market_history(listing_id,actor_id,item_key,event_type,quantity,metadata) VALUES($1,$2,$3,'expired',$4,$5::jsonb)",[row.listing_id,row.seller_id,row.item_key,Number(row.quantity),JSON.stringify({source:"automatic_expiry"})]);
     }
     await client.query("COMMIT");
   } catch(error) { await client.query("ROLLBACK").catch(()=>{}); throw error; }
@@ -158,6 +159,7 @@ async function buyListing(interaction) {
     await addInventory(client,interaction.user.id,row.item_key,quantity);
     const remaining=available-quantity;
     await client.query("UPDATE economy_market_listings SET quantity=$2,status=$3 WHERE listing_id=$1",[listingId,remaining,remaining===0?"sold":"active"]);
+    await client.query("INSERT INTO economy_market_history(listing_id,actor_id,counterparty_id,item_key,event_type,quantity,total_price,metadata) VALUES($1,$2,$3,$4,'purchased',$5,$6,$7::jsonb)",[listingId,interaction.user.id,row.seller_id,row.item_key,quantity,total,JSON.stringify({unit_price:unitPrice,tax})]);
     await client.query("COMMIT");
     await interaction.reply({content:"✅ Has comprado **"+row.name+"** ×"+quantity+" por "+total.toLocaleString("es-ES")+" 🪙. Impuesto de mercado: "+tax.toLocaleString("es-ES")+" 🪙.",ephemeral:true});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});console.error("[MERCADO RPG] Error comprando:",error);await interaction.reply({content:"No se pudo completar la compra. Inténtalo de nuevo.",ephemeral:true}).catch(()=>{});}
@@ -173,6 +175,7 @@ async function cancelListing(interaction) {
     const row=result.rows[0];
     await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
     await client.query("UPDATE economy_market_listings SET status='cancelled' WHERE listing_id=$1",[id]);
+    await client.query("INSERT INTO economy_market_history(listing_id,actor_id,item_key,event_type,quantity,metadata) VALUES($1,$2,$3,'cancelled',$4,$5::jsonb)",[id,interaction.user.id,row.item_key,Number(row.quantity),JSON.stringify({returned_to_inventory:true})]);
     await client.query("COMMIT");
     await interaction.reply({content:"Anuncio retirado. Has recuperado "+Number(row.quantity)+" unidades en tu inventario global.",ephemeral:true});
   }catch(error){await client.query("ROLLBACK").catch(()=>{});console.error("[MERCADO RPG] Error cancelando:",error);await interaction.reply({content:"No se pudo retirar el anuncio.",ephemeral:true}).catch(()=>{});}
