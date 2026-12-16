@@ -21,6 +21,7 @@ import { economyRpgRaceCommandDefinitions, handleEconomyRpgRaceInteraction } fro
 import { economyLotteryCommandDefinitions, handleEconomyLotteryInteraction, processEconomyLottery } from "./services/economy-lottery.js";
 import { economyRpgPetGameCommandDefinitions, handleEconomyRpgPetGameInteraction } from "./services/economy-rpg-pet-games.js";
 import { economyRpgRankingCommandDefinitions, handleEconomyRpgRankingInteraction } from "./services/economy-rpg-rankings.js";
+import { economyRpgStallCommandDefinitions, handleEconomyRpgStallInteraction } from "./services/economy-rpg-stalls.js";
 import { processVoiceActivityRewards, rewardChatActivity, seedVoiceActivity } from "./services/economy-activity.js";
 import { processRoleSalaryPayments } from "./services/economy-salaries.js";
 import {
@@ -117,7 +118,7 @@ async function syncGlobalStats() {
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -248,6 +249,7 @@ client.on("interactionCreate", (interaction) => {
   void handleEconomyLotteryInteraction(interaction);
   void handleEconomyRpgPetGameInteraction(interaction);
   void handleEconomyRpgRankingInteraction(interaction);
+  void handleEconomyRpgStallInteraction(interaction);
   void handleEconomyRpgCommunityInteraction(interaction).catch((error) => {
     console.error("[ECONOMÍA RPG · CLUBS/GÓLEMS] Error procesando comando:", error);
   });
