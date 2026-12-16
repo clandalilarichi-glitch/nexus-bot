@@ -75,18 +75,24 @@ async function publishBump(interaction, settings) {
     return;
   }
 
-  const last = await pool.query(
-    "SELECT bumped_at FROM bump_events WHERE guild_id = $1 ORDER BY bumped_at DESC LIMIT 1",
-    [interaction.guildId]
-  );
+  const db = await pool.connect();
+  let published;
   const cooldownSeconds = Math.max(60, Number(settings.cooldown_seconds) || 7200);
-  const lastAt = last.rows[0]?.bumped_at ? new Date(last.rows[0].bumped_at).getTime() : 0;
-  const remaining = Math.ceil((lastAt + cooldownSeconds * 1000 - Date.now()) / 1000);
-  if (remaining > 0) {
-    const minutes = Math.ceil(remaining / 60);
-    await interaction.editReply("Este servidor todavía está en enfriamiento. Podrás hacer bump de nuevo en aproximadamente " + minutes + " min.");
-    return;
-  }
+  try {
+    await db.query("BEGIN");
+    await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [interaction.guildId]);
+    const last = await db.query(
+      "SELECT bumped_at FROM bump_events WHERE guild_id = $1 ORDER BY bumped_at DESC LIMIT 1",
+      [interaction.guildId]
+    );
+    const lastAt = last.rows[0]?.bumped_at ? new Date(last.rows[0].bumped_at).getTime() : 0;
+    const remaining = Math.ceil((lastAt + cooldownSeconds * 1000 - Date.now()) / 1000);
+    if (remaining > 0) {
+      await db.query("ROLLBACK");
+      const minutes = Math.ceil(remaining / 60);
+      await interaction.editReply("Este servidor todavía está en enfriamiento. Podrás hacer bump de nuevo en aproximadamente " + minutes + " min.");
+      return;
+    }
 
   const inviteUrl = /^https:\/\//i.test(settings.invite_url || "")
     ? settings.invite_url
@@ -105,12 +111,13 @@ async function publishBump(interaction, settings) {
     return embed;
   };
 
-  const published = await channel.send({ embeds: [buildEmbed()] });
-  await pool.query(
+  published = await channel.send({ embeds: [buildEmbed()] });
+  await db.query(
     `INSERT INTO bump_events (guild_id, user_id, source, channel_id, message_id)
      VALUES ($1, $2, 'nexus', $3, $4)`,
     [interaction.guildId, interaction.user.id, channel.id, published.id]
   );
+  await db.query("COMMIT");
 
   const destinations = await pool.query(
     `SELECT guild_id, bump_channel_id
@@ -136,6 +143,15 @@ async function publishBump(interaction, settings) {
     "¡Bump publicado! Se ha enviado a " + (networkPublished + 1) +
     " canal(es) de la red NEXUS. El enfriamiento de este servidor ya está activo."
   );
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    if (published) {
+      await published.delete().catch(() => {});
+    }
+    throw error;
+  } finally {
+    db.release();
+  }
 }
 
 async function showStats(interaction) {
