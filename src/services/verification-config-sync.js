@@ -1,5 +1,5 @@
 import { env } from "../config/env.js";
-import { applyVerificationControlConfig, getVerificationSettings } from "../database/verification.js";
+import { applyVerificationControlConfig } from "../database/verification.js";
 import { publishVerificationPanel } from "./verification.js";
 
 let syncInProgress = false;
@@ -40,7 +40,6 @@ export async function syncVerificationConfigurations(client) {
       try {
         await applyVerificationControlConfig(entry.guildId, entry.config, entry.updatedAt);
         applied++;
-        const settings = await getVerificationSettings(entry.guildId);
         const result = await publishVerificationPanel(client, entry.guildId);
         if (result?.success) published++;
         else if (result?.reason !== "module_disabled") {
