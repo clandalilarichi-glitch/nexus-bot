@@ -362,6 +362,7 @@ const ECONOMY_RPG_SCHEMA = `
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   ALTER TABLE economy_golems ADD COLUMN IF NOT EXISTS club_id UUID REFERENCES economy_clubs(club_id) ON DELETE SET NULL;
+  ALTER TABLE economy_golems ADD COLUMN IF NOT EXISTS settings_snapshot JSONB NOT NULL DEFAULT '{}'::JSONB;
   CREATE INDEX IF NOT EXISTS idx_economy_golems_owner ON economy_golems(owner_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_economy_golems_club ON economy_golems(club_id) WHERE club_id IS NOT NULL;
 
