@@ -42,7 +42,7 @@ async function expireListings() {
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
-    const rows=await client.query("SELECT listing_id,seller_id,item_key,quantity FROM economy_market_listings WHERE status='active' AND expires_at<=NOW() FOR UPDATE SKIP LOCKED LIMIT 50");
+    const rows=await client.query("SELECT listing_id,seller_id,item_key,quantity FROM economy_market_listings WHERE status='active' AND expires_at<=NOW() LIMIT 50 FOR UPDATE SKIP LOCKED");
     for(const row of rows.rows){
       await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
       await client.query("UPDATE economy_market_listings SET status='expired' WHERE listing_id=$1",[row.listing_id]);
