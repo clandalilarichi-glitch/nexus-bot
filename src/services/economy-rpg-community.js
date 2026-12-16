@@ -167,6 +167,8 @@ async function handleClub(interaction,sub,config){
     const result=await withTransaction(async client=>{
       const club=await getMembership(client,userId,true);
       if(!club||club.role_key!=="owner")throw new Error("Solo el propietario puede disolver el club.");
+      const assigned=await client.query("SELECT COUNT(*)::int AS count FROM economy_golems WHERE club_id=$1",[club.club_id]);
+      if(Number(assigned.rows[0].count)>0)throw new Error("Antes de disolver el club, desvincula sus gólems con /golem club y la opción ninguno.");
       const bank=Number(club.bank_balance);
       if(bank>0)await walletChange(client,userId,bank,"club_disband_refund",guildId,{club_id:club.club_id});
       await client.query("DELETE FROM economy_clubs WHERE club_id=$1",[club.club_id]);
