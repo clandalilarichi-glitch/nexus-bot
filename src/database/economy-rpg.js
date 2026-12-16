@@ -311,6 +311,19 @@ const ECONOMY_RPG_SCHEMA = `
     active BOOLEAN NOT NULL DEFAULT TRUE
   );
 
+  CREATE TABLE IF NOT EXISTS economy_pet_game_runs (
+    interaction_id VARCHAR(32) PRIMARY KEY,
+    user_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
+    pet_id UUID NOT NULL REFERENCES economy_pets(pet_id) ON DELETE CASCADE,
+    game_key VARCHAR(24) NOT NULL CHECK (game_key IN ('fetch','treasure')),
+    required_item_key VARCHAR(80) NOT NULL REFERENCES economy_items(item_key),
+    reward_item_key VARCHAR(80) NOT NULL REFERENCES economy_items(item_key),
+    pet_xp INTEGER NOT NULL CHECK (pet_xp > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_economy_pet_game_runs_user
+    ON economy_pet_game_runs(user_id,created_at DESC);
+
   CREATE TABLE IF NOT EXISTS economy_pets (
     pet_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     owner_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
