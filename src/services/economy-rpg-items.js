@@ -31,17 +31,18 @@ async function lockProfiles(c,ids) {
   for(const id of [...new Set(ids)].sort()) await ensureProfile(c,id);
   await c.query("SELECT user_id FROM economy_profiles WHERE user_id=ANY($1::varchar[]) ORDER BY user_id FOR UPDATE",[...new Set(ids)].sort());
 }
-async function autocompleteInventory(interaction,fromChest=false) {
+async function autocompleteInventory(interaction,mode="inventory") {
   const focused=String(interaction.options.getFocused()||"").trim();
-  const sql=fromChest
+  const sql=mode==="chest"
     ? `SELECT i.item_key,i.name,c.quantity FROM economy_personal_chest_items c JOIN economy_items i USING(item_key)
        WHERE c.user_id=$1 AND c.quantity>0 AND i.active=TRUE AND ($2='' OR i.name ILIKE $3 OR i.item_key ILIKE $3)
        ORDER BY i.name LIMIT 25`
     : `SELECT i.item_key,i.name,v.quantity FROM economy_global_inventory v JOIN economy_items i USING(item_key)
        WHERE v.user_id=$1 AND v.quantity>0 AND i.active=TRUE AND i.stackable=TRUE
          AND i.item_type NOT IN ('egg','pet','tool') AND ($2='' OR i.name ILIKE $3 OR i.item_key ILIKE $3)
+         AND ($4='all' OR i.item_type='consumable')
        ORDER BY i.name LIMIT 25`;
-  const r=await pool.query(sql,[interaction.user.id,focused,"%"+focused+"%"]);
+  const r=await pool.query(sql,[interaction.user.id,focused,"%"+focused+"%",mode==="use"?"consumables":"all"]);
   await interaction.respond(r.rows.map(x=>({name:(x.name+" · "+x.quantity+" uds.").slice(0,100),value:x.item_key})));
 }
 async function autocompleteTools(interaction) {
@@ -168,11 +169,11 @@ export async function handleEconomyRpgItemsInteraction(interaction) {
   if(interaction.isAutocomplete()){
     if(interaction.commandName==="item"){
       if(interaction.options.getSubcommand()==="gifttool")await autocompleteTools(interaction);
-      else await autocompleteInventory(interaction,false);
+      else await autocompleteInventory(interaction,interaction.options.getSubcommand()==="use"?"use":"inventory");
     } else if(interaction.commandName==="chest") {
       const sub=interaction.options.getSubcommand();
-      if(sub==="deposit")await autocompleteInventory(interaction,false);
-      else if(sub==="withdraw")await autocompleteInventory(interaction,true);
+      if(sub==="deposit")await autocompleteInventory(interaction,"inventory");
+      else if(sub==="withdraw")await autocompleteInventory(interaction,"chest");
       else await interaction.respond([]);
     }
     return;
