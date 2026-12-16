@@ -333,6 +333,7 @@ async function shutdown(signal) {
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
+  if (marketAuctionTimer) clearInterval(marketAuctionTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   client.destroy();
