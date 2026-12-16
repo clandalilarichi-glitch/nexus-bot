@@ -40,7 +40,7 @@ import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
 import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
 import { syncEconomyConfigurations } from "./services/economy-config-sync.js";
 import { syncVerificationConfigurations } from "./services/verification-config-sync.js";
-import { handleVerificationInteraction } from "./services/verification.js";
+import { handleVerificationInteraction, handleVerificationMemberAdd } from "./services/verification.js";
 import { handleInviteMemberAdd, handleInviteMemberRemove, handleInvitesInteraction, initializeInviteTracking, refreshVanityProgress, invitesCommandDefinitions } from "./services/invites.js";
 import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCleanup, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
@@ -285,6 +285,7 @@ client.on("voiceStateUpdate", (oldState, newState) => {
 client.on("guildMemberAdd", (member) => {
   void handleInviteMemberAdd(member);
   void handleCommunityMemberAdd(member);
+  void handleVerificationMemberAdd(member);
   void (async () => {
     try {
       await updateGuildMemberCount(member.guild);
