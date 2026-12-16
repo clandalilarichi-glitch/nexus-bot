@@ -69,8 +69,8 @@ async function fightBoss(interaction) {
     }
     const cooldownKey="boss:"+bossKey;
     await db.query("INSERT INTO economy_global_cooldowns(user_id,activity_key,last_used_at,expires_at) VALUES($1,$2,NOW(),NOW()) ON CONFLICT DO NOTHING",[userId,cooldownKey]);
-    const cooldown=await db.query("SELECT expires_at FROM economy_global_cooldowns WHERE user_id=$1 AND activity_key=$2 FOR UPDATE",[userId,cooldownKey]);
-    if(new Date(cooldown.rows[0].expires_at).getTime()>Date.now()){
+    const cooldown=await db.query("SELECT expires_at,expires_at>NOW() AS active FROM economy_global_cooldowns WHERE user_id=$1 AND activity_key=$2 FOR UPDATE",[userId,cooldownKey]);
+    if(cooldown.rows[0].active){
       const timestamp=Math.floor(new Date(cooldown.rows[0].expires_at).getTime()/1000);
       await db.query("ROLLBACK");
       await interaction.reply({content:"Ya has combatido contra este jefe recientemente. Podrás volver a intentarlo <t:"+timestamp+":R>.",ephemeral:true});
@@ -101,6 +101,7 @@ async function fightBoss(interaction) {
     const xpGain=victory?Number(boss.reward_xp):Math.max(1,Math.floor(Number(boss.reward_xp)*0.2));
     const coins=victory?Number(boss.reward_coins):0;
     const newXp=Number(player.xp)+xpGain;
+    if(!Number.isSafeInteger(newXp))throw new Error("La experiencia supera el límite numérico seguro.");
     const newLevel=Math.max(1,Math.floor(Math.sqrt(newXp/100))+1);
     const energyAfter=recovered-Number(boss.energy_cost);
     const fightInsert=await db.query("INSERT INTO economy_boss_fights(interaction_id,user_id,boss_key,victory,rounds,reward_coins,reward_xp) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(interaction_id) DO NOTHING RETURNING interaction_id",[interaction.id,userId,bossKey,victory,rounds,coins,xpGain]);
