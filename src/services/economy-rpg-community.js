@@ -89,10 +89,13 @@ async function getMembership(client,userId,lock=false){
 }
 function clubLevelXp(level,base){return Math.max(1,level)*base;}
 async function addClubXp(client,club,amount,base){
-  let xp=Number(club.xp)+Math.max(0,amount),level=Number(club.level);
-  while(xp>=clubLevelXp(level,base)){xp-=clubLevelXp(level,base);level++;}
-  await client.query("UPDATE economy_clubs SET xp=$2,level=$3 WHERE club_id=$1",[club.club_id,xp,level]);
-  return {xp,level};
+  const currentXp=Number(club.xp)+Math.max(0,amount),level=Number(club.level);
+  const discriminant=Math.pow(2*level-1,2)+(8*currentXp/base);
+  const gainedLevels=Math.max(0,Math.floor((Math.sqrt(discriminant)-(2*level-1))/2));
+  const xp=currentXp-Math.floor(base*gainedLevels*(2*level+gainedLevels-1)/2);
+  const nextLevel=level+gainedLevels;
+  await client.query("UPDATE economy_clubs SET xp=$2,level=$3 WHERE club_id=$1",[club.club_id,xp,nextLevel]);
+  return {xp,level:nextLevel};
 }
 async function replyError(interaction,error,tag){
   console.error("[ECONOMÍA RPG "+tag+"]",error);
@@ -117,7 +120,7 @@ async function handleClub(interaction,sub,config){
       await client.query("SELECT user_id FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[userId]);
       const existing=await getMembership(client,userId);
       if(existing) throw new Error("Ya perteneces a un club. Sal de él antes de crear otro.");
-      const paid=await walletChange(client,userId,-config.clubs.creation_cost,"club_creation",guildId,{club_name:name});
+      const paid=config.clubs.creation_cost>0?await walletChange(client,userId,-config.clubs.creation_cost,"club_creation",guildId,{club_name:name}):Number((await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1",[userId])).rows[0].balance);
       const created=await client.query("INSERT INTO economy_clubs(name,owner_id,description) VALUES($1,$2,$3) RETURNING club_id",[name,userId,description]);
       const clubId=created.rows[0].club_id;
       await client.query("INSERT INTO economy_club_members(club_id,user_id,role_key) VALUES($1,$2,'owner')",[clubId,userId]);
@@ -273,7 +276,7 @@ async function handleGolem(interaction,sub,config){
       if(!location.rowCount)throw new Error("La zona no existe o está inactiva.");
       if(!config.golems.allowed_activities.includes(location.rows[0].activity_type))throw new Error("Esta actividad no está permitida para los gólems en este servidor.");
       await ensureWallet(client,userId);
-      await client.query("SELECT user_id FROM economy_profiles WHERE user_id=$1 FOR UPDATE");
+      await client.query("SELECT user_id FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[userId]);
       const profile=await client.query("SELECT level FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[userId]);
       if(Number(profile.rows[0].level)<Number(location.rows[0].required_level))throw new Error("Necesitas nivel "+location.rows[0].required_level+" para asignar un gólem a esta zona.");
       const unlocked=await client.query("SELECT 1 FROM economy_user_locations WHERE user_id=$1 AND location_key=$2",[userId,locationKey]);
@@ -339,7 +342,7 @@ async function handleGolem(interaction,sub,config){
       if(!row.rowCount)throw new Error("No se encontró ese gólem.");
       const g=row.rows[0];
       if(g.maintenance_due_at&&new Date(g.maintenance_due_at)>new Date())throw new Error("Todavía no necesita mantenimiento.");
-      await walletChange(client,userId,-config.golems.maintenance_cost,"golem_maintenance",guildId,{golem_id:golemId});
+      if(config.golems.maintenance_cost>0)await walletChange(client,userId,-config.golems.maintenance_cost,"golem_maintenance",guildId,{golem_id:golemId});
       await client.query("UPDATE economy_golems SET maintenance_due_at=NOW()+($2::int * INTERVAL '1 hour'),active=TRUE WHERE golem_id=$1",[golemId,config.golems.maintenance_interval_hours]);
     });
     return interaction.reply({content:"Mantenimiento completado. El gólem vuelve a trabajar durante "+config.golems.maintenance_interval_hours+" horas.",ephemeral:false});
@@ -359,8 +362,14 @@ async function handleGolem(interaction,sub,config){
   }
   if(sub==="assign"){
     const locationKey=interaction.options.getString("zona",true);
-    const row=await pool.query("SELECT activity_type,name FROM economy_locations WHERE location_key=$1 AND active=TRUE",[locationKey]);
+    const row=await pool.query("SELECT activity_type,name,required_level,metadata FROM economy_locations WHERE location_key=$1 AND active=TRUE",[locationKey]);
     if(!row.rowCount||!config.golems.allowed_activities.includes(row.rows[0].activity_type))return interaction.reply({content:"La zona no existe, está inactiva o su actividad no está permitida.",ephemeral:true});
+    const profile=await pool.query("SELECT level FROM economy_profiles WHERE user_id=$1",[userId]);
+    if(Number(profile.rows[0]?.level||1)<Number(row.rows[0].required_level))return interaction.reply({content:"Necesitas nivel "+row.rows[0].required_level+" para esa zona.",ephemeral:true});
+    const unlocked=await pool.query("SELECT 1 FROM economy_user_locations WHERE user_id=$1 AND location_key=$2",[userId,locationKey]);
+    if(!unlocked.rowCount)return interaction.reply({content:"Primero debes desbloquear esta zona realizando su actividad.",ephemeral:true});
+    const prerequisite=row.rows[0].metadata?.requires_location_key;
+    if(prerequisite){const pre=await pool.query("SELECT 1 FROM economy_user_locations WHERE user_id=$1 AND location_key=$2",[userId,prerequisite]);if(!pre.rowCount)return interaction.reply({content:"Primero debes desbloquear la zona requerida: "+prerequisite+".",ephemeral:true});}
     await pool.query("UPDATE economy_golems SET location_key=$3,last_collected_at=NOW() WHERE golem_id=$1 AND owner_id=$2",[golemId,userId,locationKey]).then(r=>{if(!r.rowCount)throw new Error("No se encontró ese gólem.");});
     return interaction.reply({content:"Gólem asignado a **"+row.rows[0].name+"**. Su siguiente ciclo empieza ahora.",ephemeral:false});
   }
