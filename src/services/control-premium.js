@@ -39,7 +39,7 @@ export async function syncPremiumEntitlements() {
       .filter((item) =>
         item &&
         typeof item.guildId === "string" &&
-        /^\\d{17,20}$/.test(item.guildId) &&
+        /^\d{17,20}$/.test(item.guildId) &&
         item.status === "premium_permanent"
       )
       .map((item) => item.guildId))];
