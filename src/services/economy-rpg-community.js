@@ -174,10 +174,18 @@ async function handleClub(interaction,sub,config){
       if(Number(assigned.rows[0].count)>0)throw new Error("Antes de disolver el club, desvincula sus gólems con /golem club y la opción ninguno.");
       const bank=Number(club.bank_balance);
       if(bank>0)await walletChange(client,userId,bank,"club_disband_refund",guildId,{club_id:club.club_id});
+      const storage=await client.query(
+        "SELECT COALESCE(SUM(quantity),0)::bigint AS total,COUNT(*)::int AS item_types FROM economy_club_storage WHERE club_id=$1 AND quantity>0",
+        [club.club_id]
+      );
+      await client.query(
+        "INSERT INTO economy_global_inventory(user_id,item_key,quantity) SELECT $1,item_key,quantity FROM economy_club_storage WHERE club_id=$2 AND quantity>0 ON CONFLICT(user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",
+        [userId,club.club_id]
+      );
       await client.query("DELETE FROM economy_clubs WHERE club_id=$1",[club.club_id]);
-      return {name:club.name,refund:bank};
+      return {name:club.name,refund:bank,items:Number(storage.rows[0].total),itemTypes:Number(storage.rows[0].item_types)};
     });
-    return interaction.reply({content:"El club **"+result.name+"** ha sido disuelto. Reembolso al monedero global: "+result.refund.toLocaleString("es-ES")+" monedas.",ephemeral:false});
+    return interaction.reply({content:"El club **"+result.name+"** ha sido disuelto.\n• Reembolso al monedero global: "+result.refund.toLocaleString("es-ES")+" monedas.\n• Objetos transferidos al inventario global: "+result.items.toLocaleString("es-ES")+" unidades de "+result.itemTypes.toLocaleString("es-ES")+" tipos.",ephemeral:false});
   }
   if(sub==="storage"){
     const member=await getMembership(pool,userId);
