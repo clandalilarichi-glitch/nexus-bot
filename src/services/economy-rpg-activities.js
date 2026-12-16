@@ -176,7 +176,7 @@ async function runActivity(interaction, commandName, activity) {
            OR EXISTS (SELECT 1 FROM economy_global_inventory gi
                       WHERE gi.user_id=$2 AND gi.item_key=l.required_tool_key AND gi.quantity>0)
            OR EXISTS (SELECT 1 FROM economy_item_instances ii
-                      WHERE ii.user_id=$2 AND ii.item_key=l.required_tool_key
+                      WHERE ii.user_id=$2 AND ii.item_key=l.required_tool_key AND ii.market_listing_id IS NULL
                         AND (ii.durability IS NULL OR ii.durability>0))
          )`,
       [locationKey,userId]
@@ -203,7 +203,7 @@ async function runActivity(interaction, commandName, activity) {
     }
     if (toolInstance?.instance_id && toolInstance.durability !== null) {
       await client.query(
-        "UPDATE economy_item_instances SET durability=GREATEST(0,durability-1) WHERE instance_id=$1",
+        "UPDATE economy_item_instances SET durability=GREATEST(0,durability-1) WHERE instance_id=$1 AND market_listing_id IS NULL",
         [toolInstance.instance_id]
       );
     }
@@ -429,7 +429,7 @@ async function autocompleteUpgradeTools(interaction) {
     const result=await pool.query(
       `SELECT i.item_key,i.name,MIN(ii.upgrade_level)::integer AS level,COUNT(ii.instance_id)::integer AS owned
        FROM economy_item_instances ii JOIN economy_items i ON i.item_key=ii.item_key
-       WHERE ii.user_id=$1 AND i.item_type='tool' AND ii.upgrade_level<5
+       WHERE ii.user_id=$1 AND ii.market_listing_id IS NULL AND i.item_type='tool' AND ii.upgrade_level<5
          AND ($2='' OR i.name ILIKE $3 OR i.item_key ILIKE $3)
        GROUP BY i.item_key,i.name ORDER BY MIN(ii.upgrade_level),i.name LIMIT 25`,
       [interaction.user.id,focused,"%" + focused + "%"]
@@ -505,7 +505,7 @@ async function upgradeRpgTool(interaction) {
        SET upgrade_level=$2,
            max_durability=COALESCE(max_durability,30)+5,
            durability=LEAST(COALESCE(max_durability,30)+5,COALESCE(durability,max_durability,30)+5)
-       WHERE instance_id=$1
+       WHERE instance_id=$1 AND market_listing_id IS NULL
        RETURNING durability,max_durability`,
       [tool.rows[0].instance_id,nextLevel]
     );
@@ -531,7 +531,7 @@ async function autocompleteRepairTools(interaction) {
               MIN(ii.durability) AS lowest_durability
        FROM economy_item_instances ii
        JOIN economy_items i ON i.item_key=ii.item_key
-       WHERE ii.user_id=$1 AND i.item_type='tool'
+       WHERE ii.user_id=$1 AND ii.market_listing_id IS NULL AND i.item_type='tool'
          AND ii.max_durability IS NOT NULL AND ii.durability IS NOT NULL
          AND ii.durability<ii.max_durability
          AND ($2='' OR i.name ILIKE $3 OR i.item_key ILIKE $3)
