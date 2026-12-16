@@ -29,7 +29,7 @@ export async function publishGlobalStats(client) {
       guildCount < 0 ||
       !Number.isSafeInteger(estimatedUserCount) ||
       estimatedUserCount < 0 ||
-      guildIds.some((id) => !/^\\d{17,20}$/.test(id)) ||
+      guildIds.some((id) => !/^\d{17,20}$/.test(id)) ||
       new Set(guildIds).size !== guildIds.length
     ) {
       throw new Error("Las estadísticas globales contienen valores no válidos.");
@@ -38,7 +38,7 @@ export async function publishGlobalStats(client) {
     const response = await fetch(env.controlStatsUrl, {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${env.botStatsSecret}`,
+        "Authorization": \`Bearer \${env.botStatsSecret}\`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({ guildCount, estimatedUserCount, guildIds }),
@@ -48,12 +48,12 @@ export async function publishGlobalStats(client) {
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
       throw new Error(
-        `NEXUS CONTROL respondió HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`
+        \`NEXUS CONTROL respondió HTTP \${response.status}\${detail ? \`: \${detail.slice(0, 200)}\` : ""}\`
       );
     }
 
     console.log(
-      `[NEXUS CONTROL] Estadísticas globales publicadas: ${guildCount} servidores | ${estimatedUserCount} usuarios estimados.`
+      \`[NEXUS CONTROL] Estadísticas globales publicadas: \${guildCount} servidores | \${estimatedUserCount} usuarios estimados.\`
     );
 
     return { success: true, guildCount, estimatedUserCount };
