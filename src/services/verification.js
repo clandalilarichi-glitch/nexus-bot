@@ -6,7 +6,8 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   getVerificationSettings, setVerificationPanelMessage, clearVerificationPanelMessage,
   getVerificationChallenge, saveVerificationChallenge,
-  incrementVerificationChallengeAttempts, deleteVerificationChallenge
+  incrementVerificationChallengeAttempts, deleteVerificationChallenge,
+  deleteExpiredVerificationChallenges
 } from "../database/verification.js";
 import { getGuildSettings } from "../database/guilds.js";
 
@@ -117,6 +118,7 @@ export async function publishVerificationPanel(client, guildId) {
 }
 
 async function startChallenge(interaction, settings) {
+  await deleteExpiredVerificationChallenges();
   let question = settings.question_prompt || "Resuelve la operación";
   let answer = "";
   if (settings.method === "captcha") {
