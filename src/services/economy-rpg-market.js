@@ -270,7 +270,7 @@ async function cancelListing(interaction) {
     if(row.instance_id){
       const released=await client.query("UPDATE economy_item_instances SET market_listing_id=NULL WHERE instance_id=$1 AND market_listing_id=$2 AND user_id=$3 RETURNING instance_id",[row.instance_id,id,row.seller_id]);
       if(!released.rowCount) throw new Error("No se pudo liberar la herramienta reservada.");
-    } else if(row.metadata?.listing_type!=="tool_instance") {
+    } else if(row.metadata?.listing_type!=="tool_instance" && row.metadata?.auction_item_type!=="tool_instance") {
       await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
     } else {
       console.warn("[MERCADO RPG] Herramienta eliminada mientras estaba anunciada; se cancela sin crear un objeto duplicado:",id);
