@@ -179,12 +179,12 @@ async function handleClub(interaction,sub,config){
   if(sub==="storage"){
     const member=await getMembership(pool,userId);
     if(!member)return interaction.reply({content:"No perteneces a ningún club.",ephemeral:true});
-    const result=await pool.query("SELECT s.item_key,s.quantity,i.name FROM economy_club_storage s JOIN economy_items i USING(item_key) WHERE s.club_id=$1 AND s.quantity>0 ORDER BY i.name",[member.club_id]);
+    const result=await pool.query("SELECT s.item_key,s.quantity,i.name FROM economy_club_storage s JOIN economy_items i USING(item_key) WHERE s.club_id=$1 AND s.quantity>0 ORDER BY i.name LIMIT 15",[member.club_id]);
     const upgrade=await pool.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='storage'",[member.club_id]);
     const capacity=1000+Number(upgrade.rows[0]?.level||0)*5000;
     const total=result.rows.reduce((sum,row)=>sum+Number(row.quantity),0);
     const lines=result.rows.map(row=>"• **"+row.name+"** × "+Number(row.quantity).toLocaleString("es-ES"));
-    return interaction.reply({content:"📦 **Almacén de "+member.name+"** · "+total.toLocaleString("es-ES")+"/"+capacity.toLocaleString("es-ES")+" unidades\n"+(lines.join("\n")||"Está vacío."),ephemeral:true});
+    return interaction.reply({content:("📦 **Almacén de "+member.name+"** · "+total.toLocaleString("es-ES")+"/"+capacity.toLocaleString("es-ES")+" unidades\n"+(lines.join("\n")||"Está vacío.")+(result.rowCount===15?"\nMostrando los primeros 15 objetos.":"")).slice(0,1850),ephemeral:true});
   }
   if(sub==="info"){
     const name=interaction.options.getString("club");
@@ -351,8 +351,8 @@ async function handleGolem(interaction,sub,config){
     return interaction.reply({content:"🤖 Has comprado **"+name+"**. ID: `"+result+"`. Su primer mantenimiento será necesario en "+config.golems.maintenance_interval_hours+" h.",ephemeral:false});
   }
   if(sub==="list"){
-    const result=await pool.query("SELECT g.golem_id,g.name,g.level,g.location_key,l.name AS location_name,l.activity_type,g.active,g.last_collected_at,g.maintenance_due_at,g.club_id,c.name AS club_name FROM economy_golems g JOIN economy_locations l USING(location_key) LEFT JOIN economy_clubs c USING(club_id) WHERE g.owner_id=$1 ORDER BY g.created_at",[userId]);
-    const embed=new EmbedBuilder().setColor(0x2b2d31).setTitle("🤖 Tus gólems").setDescription(result.rows.map(g=>"**"+g.name+"** · Nv. "+g.level+"\nZona: "+g.location_name+" · "+g.activity_type+"\nID: `"+g.golem_id+"`\nMantenimiento: "+(g.maintenance_due_at?"<t:"+Math.floor(new Date(g.maintenance_due_at).getTime()/1000)+":R>":"pendiente")+(g.club_name?"\nClub: "+g.club_name:"")).join("\n\n")||"Todavía no tienes gólems.");
+    const result=await pool.query("SELECT g.golem_id,g.name,g.level,g.location_key,l.name AS location_name,l.activity_type,g.active,g.last_collected_at,g.maintenance_due_at,g.club_id,c.name AS club_name FROM economy_golems g JOIN economy_locations l USING(location_key) LEFT JOIN economy_clubs c USING(club_id) WHERE g.owner_id=$1 ORDER BY g.created_at LIMIT 20",[userId]);
+    const embed=new EmbedBuilder().setColor(0x2b2d31).setTitle("🤖 Tus gólems").setDescription(result.rows.map(g=>"**"+g.name+"** · Nv. "+g.level+"\nZona: "+g.location_name+" · "+g.activity_type+"\nID: `"+g.golem_id+"`\nMantenimiento: "+(g.maintenance_due_at?"<t:"+Math.floor(new Date(g.maintenance_due_at).getTime()/1000)+":R>":"pendiente")+(g.club_name?"\nClub: "+g.club_name:"")).join("\n\n").slice(0,3900)||"Todavía no tienes gólems.");
     return interaction.reply({embeds:[embed],ephemeral:true});
   }
   const golemId=interaction.options.getString("golem",true);
