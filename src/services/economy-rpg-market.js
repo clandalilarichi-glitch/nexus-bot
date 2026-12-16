@@ -24,7 +24,7 @@ async function getMarketSettings(guildId) {
   const settings=result.rows[0]?.settings||{};
   const rpg=settings.rpg||{};
   const activity=rpg.activities?.market||{enabled:true};
-  const market={enabled:true,listing_fee_percent:2,sale_tax_percent:5,max_active_listings:10,listing_duration_hours:168,min_unit_price:1,max_unit_price:100000000,allow_auctions:true,auction_min_increment:10,auction_duration_hours:48,max_quantity:10000,...(rpg.market_settings||{})};
+  const market={enabled:true,listing_fee_percent:2,sale_tax_percent:5,max_active_listings:10,listing_duration_hours:168,min_unit_price:1,max_unit_price:100000000,allow_auctions:false,auction_min_increment:10,auction_duration_hours:48,max_quantity:10000,...(rpg.market_settings||{})};
   return {enabled:rpg.enabled!==false&&activity.enabled!==false&&market.enabled,market};
 }
 
