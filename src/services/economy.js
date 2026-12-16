@@ -185,7 +185,7 @@ async function handleMissionClaim(interaction) {
       [interaction.user.id,missionKey,cycleKey]
     );
     mission=result.rows[0];
-    if(!mission||!mission.starts_at&&mission.mission_type==="event"||Number(mission?.progress||0)<Number(mission?.target||0)){
+    if(!mission||(!mission.starts_at&&mission.mission_type==="event")||Number(mission?.progress||0)<Number(mission?.target||0)){
       await client.query("ROLLBACK");
       await interaction.reply({content:"Todavía no has completado esa misión o no está disponible.",ephemeral:true});return;
     }
@@ -197,13 +197,29 @@ async function handleMissionClaim(interaction) {
     const coins=Number(mission.reward_coins||0),xp=Number(mission.reward_xp||0);
     let balance=null;
     if(coins>0){
-      const wallet=await applyGlobalEconomyTransaction({
-        userId:interaction.user.id,amount:coins,transactionType:"rpg_mission_reward",
-        idempotencyKey:"rpgmission:"+interaction.user.id+":"+missionKey+":"+cycleKey,
-        sourceGuildId:interaction.guildId,metadata:{missionKey,cycleKey}
-      });
-      if(!wallet.success) throw new Error("No se pudo abonar la recompensa de misión.");
-      balance=wallet.balance;
+      const idempotencyKey="rpgmission:"+interaction.user.id+":"+missionKey+":"+cycleKey;
+      const wallet=await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
+      if(!wallet.rowCount) throw new Error("No existe el monedero global del usuario.");
+      const duplicate=await client.query(
+        "SELECT balance_after FROM economy_global_transactions WHERE user_id=$1 AND idempotency_key=$2",
+        [interaction.user.id,idempotencyKey]
+      );
+      if(duplicate.rowCount){
+        balance=Number(duplicate.rows[0].balance_after);
+      } else {
+        const current=Number(wallet.rows[0].balance);
+        const next=current+coins;
+        if(!Number.isSafeInteger(next)) throw new Error("La recompensa supera el límite de saldo permitido.");
+        await client.query(
+          "INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'rpg_mission_reward',$4,$5,$6::jsonb)",
+          [interaction.user.id,coins,next,interaction.guildId,idempotencyKey,JSON.stringify({missionKey,cycleKey})]
+        );
+        await client.query(
+          "UPDATE economy_global_wallets SET balance=$2,lifetime_earned=lifetime_earned+$3,updated_at=NOW() WHERE user_id=$1",
+          [interaction.user.id,next,coins]
+        );
+        balance=next;
+      }
     }
     if(xp>0) await client.query(
       "UPDATE economy_profiles SET xp=xp+$2,level=GREATEST(1,FLOOR(SQRT((xp+$2)::numeric/100)::numeric)::integer+1),updated_at=NOW() WHERE user_id=$1",
@@ -220,7 +236,7 @@ async function handleMissionClaim(interaction) {
     const wallet=await getGlobalEconomyWallet(interaction.user.id);
     const rewardItems=(Array.isArray(mission.reward_items)?mission.reward_items:[]).map(x=>x.quantity+" × "+x.item_key).join(", ");
     await interaction.reply({
-      content:"🏆 Has reclamado **"+mission.title+"**.\nRecompensa: **"+coins.toLocaleString("es-ES")+" 🪙** · **"+xp+" XP**"+(rewardItems?" · "+rewardItems:"")+"\nSaldo global: **"+Number(balance??wallet.balance).toLocaleString("es-ES")+" 🪙**.",
+      content:"🏆 Has reclamado **"+mission.title+"**.\\nRecompensa: **"+coins.toLocaleString("es-ES")+" 🪙** · **"+xp+" XP**"+(rewardItems?" · "+rewardItems:"")+"\\nSaldo global: **"+Number(balance??wallet.balance).toLocaleString("es-ES")+" 🪙**.",
       ephemeral:true
     });
   } catch(error) {
@@ -228,7 +244,6 @@ async function handleMissionClaim(interaction) {
     throw error;
   } finally { client.release(); }
 }
-
 async function handleShop(interaction) {
   const result = await pool.query(
     `SELECT item_key, name, description, category, price, stock
