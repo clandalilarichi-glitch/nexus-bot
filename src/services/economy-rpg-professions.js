@@ -138,6 +138,12 @@ async function runProfessionMinigame(interaction, type, difficulty, task) {
   }
 }
 
+async function isProfessionsEnabled(guildId) {
+  const result=await pool.query("SELECT settings FROM economy_settings WHERE guild_id=$1",[guildId]);
+  const rpg=result.rows[0]?.settings?.rpg;
+  return rpg?.enabled!==false&&rpg?.activities?.professions?.enabled!==false;
+}
+
 async function workShift(interaction) {
   const action=interaction.options.getSubcommand();
   const key=interaction.options.getString("profesion",true);
@@ -307,10 +313,15 @@ export async function handleEconomyRpgProfessionInteraction(interaction) {
   if(!["profession","shift","professions"].includes(interaction.commandName))return;
   if(interaction.isAutocomplete()){
     if(interaction.commandName==="profession"&&interaction.options.getSubcommand(false)!=="join"){await interaction.respond([]);return;}
+    if(!(await isProfessionsEnabled(interaction.guildId))){await interaction.respond([]);return;}
     await autocompleteProfessions(interaction);return;
   }
   if(!interaction.isChatInputCommand()||!interaction.inGuild())return;
   try {
+    if(!(await isProfessionsEnabled(interaction.guildId))){
+      await interaction.reply({content:"Las profesiones RPG están desactivadas en este servidor.",ephemeral:true});
+      return;
+    }
     if(interaction.commandName==="professions") await listProfessions(interaction);
     else if(interaction.commandName==="profession"&&interaction.options.getSubcommand()==="join") await joinProfession(interaction);
     else if(interaction.commandName==="profession"&&interaction.options.getSubcommand()==="status") await professionStatus(interaction);
