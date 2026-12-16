@@ -52,8 +52,8 @@ function panelHash(panel) {
   })).digest("hex");
 }
 
-export async function deactivateCommunityRolePanel(client, guildId, updatedAt) {
-  const panel = await disableCommunityRolePanelConfig(guildId, updatedAt);
+export async function deactivateCommunityRolePanel(client, guildId, panelId, updatedAt) {
+  const panel = await disableCommunityRolePanelConfig(guildId, panelId, updatedAt);
   if (!panel) return { skipped: true, reason: "already_disabled_or_unchanged" };
   if (panel.message_id && panel.published_channel_id) {
     try {
@@ -73,8 +73,8 @@ export async function deactivateCommunityRolePanel(client, guildId, updatedAt) {
   return { success: true };
 }
 
-export async function publishCommunityRolePanel(client, guildId) {
-  const panel = await getCommunityRolePanelConfig(guildId);
+export async function publishCommunityRolePanel(client, guildId, panelId) {
+  const panel = await getCommunityRolePanelConfig(guildId, panelId);
   if (!panel) return { skipped: true, reason: "no_panel" };
 
   const guild = client.guilds.cache.get(guildId);
@@ -157,7 +157,7 @@ export async function publishCommunityRolePanel(client, guildId) {
     roleOptions: options,
     maxValues: panel.selection_mode === "multiple" ? options.length : 1
   });
-  await setCommunityRolePanelMessage(guildId, channel.id, message.id, hash);
+  await setCommunityRolePanelMessage(guildId, panelId, channel.id, message.id, hash);
 
   console.log("[COMUNIDAD] Panel de roles publicado/actualizado en " + guildId + ".");
   return { success: true, messageId: message.id };

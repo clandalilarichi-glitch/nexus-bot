@@ -108,6 +108,36 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS published_hash VARCHAR(64),
       ADD COLUMN IF NOT EXISTS image_url TEXT;
 
+    CREATE TABLE IF NOT EXISTS community_role_panel_configs_v2 (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      panel_id VARCHAR(40) NOT NULL,
+      channel_id VARCHAR(20),
+      title VARCHAR(80) NOT NULL DEFAULT 'Elige tus roles',
+      panel_type VARCHAR(10) NOT NULL DEFAULT 'buttons' CHECK (panel_type IN ('buttons','menu')),
+      selection_mode VARCHAR(10) NOT NULL DEFAULT 'single' CHECK (selection_mode IN ('single','multiple')),
+      role_options JSONB NOT NULL DEFAULT '[]'::JSONB,
+      image_url TEXT,
+      control_updated_at TIMESTAMPTZ NOT NULL,
+      message_id VARCHAR(20),
+      published_channel_id VARCHAR(20),
+      published_hash VARCHAR(64),
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id,panel_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_community_role_panel_configs_v2_guild
+      ON community_role_panel_configs_v2(guild_id, enabled);
+
+    INSERT INTO community_role_panel_configs_v2
+      (guild_id,panel_id,channel_id,title,panel_type,selection_mode,role_options,image_url,
+       control_updated_at,message_id,published_channel_id,published_hash,enabled,updated_at)
+    SELECT guild_id,'default',channel_id,title,panel_type,selection_mode,role_options,image_url,
+           control_updated_at,message_id,published_channel_id,published_hash,enabled,updated_at
+      FROM community_role_panel_configs
+    ON CONFLICT (guild_id,panel_id) DO NOTHING;
+
     CREATE TABLE IF NOT EXISTS community_settings (
       guild_id VARCHAR(20) PRIMARY KEY
         REFERENCES guilds(id) ON DELETE CASCADE,

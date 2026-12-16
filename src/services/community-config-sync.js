@@ -66,19 +66,24 @@ export async function syncCommunityConfigurations(client) {
       if (result) applied += 1;
       else skipped += 1;
 
-      if (client && entry.config.role_panel) {
-        try {
-          const panel = entry.config.role_panel;
-          if (panel.enabled === true) {
+      if (client && (Array.isArray(entry.config.role_panels) || entry.config.role_panel)) {
+        const configuredPanels = Array.isArray(entry.config.role_panels)
+          ? entry.config.role_panels
+          : [{ id: "default", ...entry.config.role_panel }];
+        for (const panel of configuredPanels) {
+          if (!panel || typeof panel.id !== "string") continue;
+          try {
             if (result) {
               await applyCommunityRolePanelConfig(entry.guildId, panel, entry.updatedAt);
-              await publishCommunityRolePanel(client, entry.guildId);
+              if (panel.enabled === true) {
+                await publishCommunityRolePanel(client, entry.guildId, panel.id);
+              } else if (panel.enabled === false) {
+                await deactivateCommunityRolePanel(client, entry.guildId, panel.id, entry.updatedAt);
+              }
             }
-          } else if (panel.enabled === false && result) {
-            await deactivateCommunityRolePanel(client, entry.guildId, entry.updatedAt);
+          } catch (error) {
+            console.error("[COMUNIDAD] No se pudo actualizar el panel " + panel.id + " en " + entry.guildId + ":", error);
           }
-        } catch (error) {
-          console.error("[COMUNIDAD] No se pudo actualizar el panel de roles en " + entry.guildId + ":", error);
         }
       }
     }
