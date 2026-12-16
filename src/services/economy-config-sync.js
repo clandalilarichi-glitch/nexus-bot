@@ -357,6 +357,55 @@ export async function syncEconomyConfigurations() {
         throw error;
       } finally { client.release(); }
     }
+    if (payload.rpg_bosses !== undefined && payload.rpg_bosses !== null) {
+      if (!Array.isArray(payload.rpg_bosses) || payload.rpg_bosses.length > 200) throw new Error("Catálogo global de jefes RPG no válido.");
+      const bossKeys = new Set();
+      for (const boss of payload.rpg_bosses) {
+        if (!boss || !/^[a-z0-9_]{2,80}$/.test(boss.boss_key || "") || bossKeys.has(boss.boss_key) ||
+            typeof boss.name !== "string" || !boss.name.trim() || boss.name.length > 120 ||
+            typeof boss.description !== "string" || boss.description.length > 500 ||
+            !Number.isSafeInteger(boss.required_level) || boss.required_level < 1 || boss.required_level > 10000 ||
+            !Number.isSafeInteger(boss.max_hp) || boss.max_hp < 1 || boss.max_hp > 10000000 ||
+            !Number.isSafeInteger(boss.attack_min) || boss.attack_min < 0 || boss.attack_min > 1000000 ||
+            !Number.isSafeInteger(boss.attack_max) || boss.attack_max < boss.attack_min || boss.attack_max > 1000000 ||
+            !Number.isSafeInteger(boss.energy_cost) || boss.energy_cost < 0 || boss.energy_cost > 1000 ||
+            !Number.isSafeInteger(boss.cooldown_seconds) || boss.cooldown_seconds < 0 || boss.cooldown_seconds > 604800 ||
+            !Number.isSafeInteger(boss.reward_coins) || boss.reward_coins < 0 || boss.reward_coins > 1000000000 ||
+            !Number.isSafeInteger(boss.reward_xp) || boss.reward_xp < 0 || boss.reward_xp > 1000000000 ||
+            typeof boss.active !== "boolean" || !Array.isArray(boss.reward_items) || boss.reward_items.length > 20) {
+          throw new Error("Definición de jefe RPG inválida.");
+        }
+        bossKeys.add(boss.boss_key);
+        const rewards = new Set();
+        for (const reward of boss.reward_items) {
+          if (!reward || !/^[a-z0-9_]{2,80}$/.test(reward.item_key || "") || rewards.has(reward.item_key) ||
+              !Number.isSafeInteger(reward.quantity) || reward.quantity < 1 || reward.quantity > 1000000) {
+            throw new Error("Botín de jefe RPG inválido.");
+          }
+          rewards.add(reward.item_key);
+        }
+      }
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const rewardKeys = [...new Set(payload.rpg_bosses.flatMap(b => b.reward_items.map(r => r.item_key)))];
+        if (rewardKeys.length) {
+          const available = await client.query("SELECT item_key FROM economy_items WHERE active=TRUE AND item_key=ANY($1::varchar[])",[rewardKeys]);
+          const availableKeys = new Set(available.rows.map(row=>row.item_key));
+          if (rewardKeys.some(key=>!availableKeys.has(key))) throw new Error("Un jefe RPG recompensa un objeto inexistente o inactivo.");
+        }
+        for (const boss of payload.rpg_bosses) {
+          await client.query("INSERT INTO economy_bosses (boss_key,name,description,required_level,max_hp,attack_min,attack_max,energy_cost,cooldown_seconds,reward_coins,reward_xp,reward_items,active,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,NOW()) ON CONFLICT (boss_key) DO UPDATE SET name=EXCLUDED.name,description=EXCLUDED.description,required_level=EXCLUDED.required_level,max_hp=EXCLUDED.max_hp,attack_min=EXCLUDED.attack_min,attack_max=EXCLUDED.attack_max,energy_cost=EXCLUDED.energy_cost,cooldown_seconds=EXCLUDED.cooldown_seconds,reward_coins=EXCLUDED.reward_coins,reward_xp=EXCLUDED.reward_xp,reward_items=EXCLUDED.reward_items,active=EXCLUDED.active,updated_at=NOW()",
+            [boss.boss_key,boss.name.trim(),boss.description,boss.required_level,boss.max_hp,boss.attack_min,boss.attack_max,boss.energy_cost,boss.cooldown_seconds,boss.reward_coins,boss.reward_xp,JSON.stringify(boss.reward_items),boss.active]
+          );
+        }
+        await client.query("UPDATE economy_bosses SET active=FALSE,updated_at=NOW() WHERE NOT (boss_key = ANY($1::varchar[]))",[payload.rpg_bosses.map(b=>b.boss_key)]);
+        await client.query("COMMIT");
+      } catch(error) {
+        await client.query("ROLLBACK").catch(()=>{});
+        throw error;
+      } finally { client.release(); }
+    }
     let applied = 0, skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !Array.isArray(entry?.items)) { skipped++; continue; }
@@ -378,7 +427,7 @@ export async function syncEconomyConfigurations() {
           !Number.isSafeInteger(voiceReward.interval_minutes) || voiceReward.interval_minutes < 5 || voiceReward.interval_minutes > 120 ||
           !Number.isSafeInteger(voiceReward.daily_limit) || voiceReward.daily_limit < 1 || voiceReward.daily_limit > 1000000) { skipped++; continue; }
       const rpg = entry.rpg || { enabled: true, activities: {} };
-      const rpgActivityKeys = ["fishing", "mining", "exploration", "woodcutting", "crafting", "pets", "professions", "market", "clubs", "golems"];
+      const rpgActivityKeys = ["fishing", "mining", "exploration", "woodcutting", "hunting", "crafting", "pets", "professions", "market", "clubs", "golems"];
       let validRpg = typeof rpg.enabled === "boolean" && Boolean(rpg.activities) && typeof rpg.activities === "object" && !Array.isArray(rpg.activities);
       const normalizedRpgActivities = {};
       for (const key of rpgActivityKeys) {
