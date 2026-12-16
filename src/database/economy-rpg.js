@@ -160,6 +160,35 @@ const ECONOMY_RPG_SCHEMA = `
     PRIMARY KEY (user_id, location_key)
   );
 
+  CREATE TABLE IF NOT EXISTS economy_bosses (
+    boss_key VARCHAR(80) PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    description VARCHAR(500) NOT NULL DEFAULT '',
+    required_level INTEGER NOT NULL DEFAULT 1 CHECK (required_level >= 1),
+    max_hp BIGINT NOT NULL CHECK (max_hp > 0),
+    attack_min INTEGER NOT NULL DEFAULT 0 CHECK (attack_min >= 0),
+    attack_max INTEGER NOT NULL DEFAULT 0 CHECK (attack_max >= attack_min),
+    energy_cost INTEGER NOT NULL DEFAULT 0 CHECK (energy_cost >= 0),
+    cooldown_seconds INTEGER NOT NULL DEFAULT 0 CHECK (cooldown_seconds >= 0),
+    reward_coins BIGINT NOT NULL DEFAULT 0 CHECK (reward_coins >= 0),
+    reward_xp BIGINT NOT NULL DEFAULT 0 CHECK (reward_xp >= 0),
+    reward_items JSONB NOT NULL DEFAULT '[]'::JSONB,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS economy_boss_fights (
+    interaction_id VARCHAR(32) PRIMARY KEY,
+    user_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
+    boss_key VARCHAR(80) NOT NULL REFERENCES economy_bosses(boss_key),
+    victory BOOLEAN NOT NULL,
+    rounds INTEGER NOT NULL DEFAULT 0,
+    reward_coins BIGINT NOT NULL DEFAULT 0,
+    reward_xp BIGINT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_economy_boss_fights_user ON economy_boss_fights(user_id,created_at DESC);
+
   CREATE TABLE IF NOT EXISTS economy_loot_tables (
     id BIGSERIAL PRIMARY KEY,
     location_key VARCHAR(80) NOT NULL REFERENCES economy_locations(location_key) ON DELETE CASCADE,
