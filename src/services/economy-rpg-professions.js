@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType } from "discord.js";
 import { pool } from "../database/database.js";
-import { applyGlobalEconomyTransaction, getGlobalEconomyWallet } from "../database/economy-rpg.js";
+import { getGlobalEconomyWallet } from "../database/economy-rpg.js";
 import { recordWeeklyMissionProgress } from "./economy.js";
 
 export const economyRpgProfessionCommandDefinitions = [
@@ -145,23 +145,27 @@ async function workShift(interaction) {
   const rpg=config.rows[0]?.settings?.rpg||{enabled:true,activities:{}};
   if(rpg.enabled===false||rpg.activities?.professions?.enabled===false){await interaction.reply({content:"Las profesiones RPG están desactivadas en este servidor.",ephemeral:true});return;}
   const globalWallet=await getGlobalEconomyWallet(interaction.user.id);
-  const client=await pool.connect();
-  let outcome;
-  try {
-    await client.query("BEGIN");
-    const result=await client.query(
-      `SELECT p.name,p.active,p.max_level,p.metadata,up.profession_level,up.xp,up.last_worked_at,up.shift_started_at,up.metadata AS progress
-       FROM economy_professions p JOIN economy_user_professions up USING(profession_key)
-       WHERE p.profession_key=$1 AND up.user_id=$2 FOR UPDATE OF up`,
-      [key,interaction.user.id]
-    );
-    const row=result.rows[0];
-    if(!row||!row.active){await client.query("ROLLBACK");await interaction.reply({content:"No perteneces a esa profesión. Usa /profession join para apuntarte.",ephemeral:true});return;}
-    const m=row.metadata||{};
-    const duration=Math.max(1,Number(m.shift_duration_minutes||10));
-    const cooldown=Number(m.cooldown_seconds||1800);
-    const now=new Date();
-    if(action==="start"){
+
+  if(action==="start"){
+    const client=await pool.connect();
+    let startedAt;
+    let professionName;
+    let emoji="💼";
+    let duration=10;
+    try {
+      await client.query("BEGIN");
+      const result=await client.query(
+        \`SELECT p.name,p.active,p.metadata,up.shift_started_at,up.last_worked_at
+         FROM economy_professions p JOIN economy_user_professions up USING(profession_key)
+         WHERE p.profession_key=$1 AND up.user_id=$2 FOR UPDATE OF up\`,
+        [key,interaction.user.id]
+      );
+      const row=result.rows[0];
+      if(!row||!row.active){await client.query("ROLLBACK");await interaction.reply({content:"No perteneces a esa profesión o ya no está disponible. Usa /profession join para apuntarte.",ephemeral:true});return;}
+      const m=row.metadata||{};
+      duration=Math.max(1,Number(m.shift_duration_minutes||10));
+      const cooldown=Math.max(0,Number(m.cooldown_seconds||1800));
+      const now=new Date();
       if(row.shift_started_at){
         const finish=new Date(new Date(row.shift_started_at).getTime()+duration*60000);
         await client.query("ROLLBACK");
@@ -171,54 +175,126 @@ async function workShift(interaction) {
       const last=row.last_worked_at?new Date(row.last_worked_at):null;
       const next=last?new Date(last.getTime()+cooldown*1000):null;
       if(next&&next>now){await client.query("ROLLBACK");await interaction.reply({content:"Tu próximo turno estará disponible <t:"+Math.floor(next.getTime()/1000)+":R>.",ephemeral:true});return;}
-      await client.query("UPDATE economy_user_professions SET shift_started_at=NOW() WHERE user_id=$1 AND profession_key=$2",[interaction.user.id,key]);
+      const updated=await client.query(
+        "UPDATE economy_user_professions SET shift_started_at=NOW() WHERE user_id=$1 AND profession_key=$2 AND shift_started_at IS NULL RETURNING shift_started_at",
+        [interaction.user.id,key]
+      );
+      if(!updated.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"No se pudo iniciar el turno. Inténtalo de nuevo.",ephemeral:true});return;}
+      startedAt=updated.rows[0].shift_started_at;
+      professionName=row.name;
+      emoji=m.emoji||"💼";
       await client.query("COMMIT");
-      const finish=new Date(now.getTime()+duration*60000);
-      await interaction.reply({content:(m.emoji||"💼")+" Has iniciado tu turno como **"+row.name+"**. Duración: **"+duration+" minutos**.\nVuelve a usar /shift complete después de <t:"+Math.floor(finish.getTime()/1000)+":R> para cobrar y recibir experiencia.",ephemeral:true});
-      return;
-    }
-    if(!row.shift_started_at){
+    } catch(error) {
+      await client.query("ROLLBACK").catch(()=>{});
+      throw error;
+    } finally {client.release();}
+    const finish=new Date(new Date(startedAt).getTime()+duration*60000);
+    await interaction.reply({content:emoji+" Has iniciado tu turno como **"+professionName+"**. Duración: **"+duration+" minutos**.\nVuelve a usar /shift complete después de <t:"+Math.floor(finish.getTime()/1000)+":R> para cobrar y recibir experiencia.",ephemeral:true});
+    return;
+  }
+
+  // Primera lectura sin bloqueo: el minijuego nunca mantiene una transacción SQL abierta.
+  const initial=await pool.query(
+    \`SELECT p.name,p.active,p.max_level,p.metadata,up.profession_level,up.xp,up.last_worked_at,up.shift_started_at,up.metadata AS progress
+     FROM economy_professions p JOIN economy_user_professions up USING(profession_key)
+     WHERE p.profession_key=$1 AND up.user_id=$2\`,
+    [key,interaction.user.id]
+  );
+  const initialRow=initial.rows[0];
+  if(!initialRow||!initialRow.active){await interaction.reply({content:"No perteneces a esa profesión o ya no está disponible.",ephemeral:true});return;}
+  if(!initialRow.shift_started_at){await interaction.reply({content:"No tienes un turno iniciado en esta profesión. Usa /shift start primero.",ephemeral:true});return;}
+  const startedAt=new Date(initialRow.shift_started_at);
+  const initialMeta=initialRow.metadata||{};
+  const initialDuration=Math.max(1,Number(initialMeta.shift_duration_minutes||10));
+  const initialFinish=new Date(startedAt.getTime()+initialDuration*60000);
+  if(new Date()<initialFinish){await interaction.reply({content:"Tu turno todavía está en curso. Podrás completarlo <t:"+Math.floor(initialFinish.getTime()/1000)+":R>.",ephemeral:true});return;}
+
+  const task=Array.isArray(initialMeta.tasks)&&initialMeta.tasks.length?initialMeta.tasks[Math.floor(Math.random()*initialMeta.tasks.length)]:"Completar tu jornada profesional";
+  const minigameSuccess=await runProfessionMinigame(interaction,initialMeta.minigame_type||"precision",initialMeta.difficulty||1,task);
+
+  // El bloqueo se adquiere después del minijuego. Se vuelve a validar el turno para
+  // impedir que dos interacciones cobren el mismo trabajo.
+  const client=await pool.connect();
+  let outcome;
+  try {
+    await client.query("BEGIN");
+    const result=await client.query(
+      \`SELECT p.name,p.active,p.max_level,p.metadata,up.profession_level,up.xp,up.last_worked_at,up.shift_started_at,up.metadata AS progress
+       FROM economy_professions p JOIN economy_user_professions up USING(profession_key)
+       WHERE p.profession_key=$1 AND up.user_id=$2 FOR UPDATE OF up\`,
+      [key,interaction.user.id]
+    );
+    const row=result.rows[0];
+    if(!row||!row.active||!row.shift_started_at||new Date(row.shift_started_at).getTime()!==startedAt.getTime()){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"No tienes un turno iniciado en esta profesión. Usa /shift start primero.",ephemeral:true});
+      await interaction.followUp({content:"Este turno ya fue completado o ha cambiado. No se ha realizado otro cobro.",ephemeral:true});
       return;
     }
-    const finish=new Date(new Date(row.shift_started_at).getTime()+duration*60000);
-    if(now<finish){
+    const m=row.metadata||{};
+    const duration=Math.max(1,Number(m.shift_duration_minutes||10));
+    if(new Date()<new Date(startedAt.getTime()+duration*60000)){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"Tu turno todavía está en curso. Podrás completarlo <t:"+Math.floor(finish.getTime()/1000)+":R>.",ephemeral:true});
+      await interaction.followUp({content:"La duración del turno ha cambiado y todavía no ha terminado. Vuelve a intentarlo cuando finalice.",ephemeral:true});
       return;
     }
+
     const day=madridDay();
-    const previousDay=row.progress?.last_shift_day||null;
-    const streak=previousDay===day?Number(row.progress?.streak_count||1):previousDay===madridDay(new Date(Date.now()-86400000))?Number(row.progress?.streak_count||0)+1:1;
+    const previousDate=new Date(day+"T12:00:00.000Z");
+    previousDate.setUTCDate(previousDate.getUTCDate()-1);
+    const previousDay=madridDay(previousDate);
+    const previousShiftDay=row.progress?.last_shift_day||null;
+    const streak=previousShiftDay===day?Number(row.progress?.streak_count||1):previousShiftDay===previousDay?Number(row.progress?.streak_count||0)+1:1;
     const streakBonus=Math.min(100,Math.min(10,streak)*Number(m.streak_bonus_percent||0));
     const base=Math.max(0,Number(m.base_reward||0));
-    const task=Array.isArray(m.tasks)&&m.tasks.length?m.tasks[Math.floor(Math.random()*m.tasks.length)]:"Completar tu jornada profesional";
-    const minigameSuccess=await runProfessionMinigame(interaction,m.minigame_type||"precision",m.difficulty||1,task);
-    const reward=Math.floor(base*(1+streakBonus/100)*(minigameSuccess?1+Number(m.difficulty||1)*0.1:0.25));
+    const calculatedReward=Math.floor(base*(1+streakBonus/100)*(minigameSuccess?1+Number(m.difficulty||1)*0.1:0.25));
     const xpGain=Math.max(0,Math.floor(Number(m.xp_per_shift||0)*(minigameSuccess?1:0.5)));
     const newXp=Number(row.xp)+xpGain;
     const maxLevel=Number(row.max_level||50);
     const newLevel=Math.min(maxLevel,Math.floor(Math.sqrt(newXp/100))+1);
+    const shiftKey="profession-shift:"+interaction.user.id+":"+key+":"+startedAt.getTime();
 
-    const shiftKey="profession-shift:"+interaction.user.id+":"+key+":"+new Date(row.shift_started_at).getTime();
-    const transaction=reward>0?await applyGlobalEconomyTransaction({
-      userId:interaction.user.id,amount:reward,transactionType:"profession_salary",
-      idempotencyKey:shiftKey,sourceGuildId:interaction.guildId,
-      metadata:{professionKey:key,streak,reward,xpGain}
-    }):{success:true,balance:globalWallet.balance};
-    if(!transaction.success) throw new Error("No se pudo abonar el salario profesional.");
+    await client.query("INSERT INTO economy_profiles(user_id) VALUES($1) ON CONFLICT DO NOTHING",[interaction.user.id]);
+    await client.query("INSERT INTO economy_global_wallets(user_id) VALUES($1) ON CONFLICT DO NOTHING",[interaction.user.id]);
+    const walletResult=await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
+    const duplicate=await client.query(
+      "SELECT balance_after FROM economy_global_transactions WHERE user_id=$1 AND idempotency_key=$2",
+      [interaction.user.id,shiftKey]
+    );
+    let balance=Number(walletResult.rows[0].balance);
+    let paidReward=0;
+    if(duplicate.rowCount){
+      // Recuperación segura de turnos que pudieran haberse pagado con la versión anterior.
+      balance=Number(duplicate.rows[0].balance_after);
+    } else if(calculatedReward>0){
+      const next=balance+calculatedReward;
+      if(!Number.isSafeInteger(next)) throw new Error("El salario profesional supera el límite numérico seguro.");
+      await client.query(
+        \`INSERT INTO economy_global_transactions
+         (user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata)
+         VALUES($1,$2,$3,'profession_salary',$4,$5,$6::jsonb)\`,
+        [interaction.user.id,calculatedReward,next,interaction.guildId,shiftKey,JSON.stringify({professionKey:key,streak,reward:calculatedReward,xpGain})]
+      );
+      await client.query(
+        \`UPDATE economy_global_wallets SET balance=$2,lifetime_earned=lifetime_earned+$3,updated_at=NOW()
+         WHERE user_id=$1\`,
+        [interaction.user.id,next,calculatedReward]
+      );
+      balance=next;
+      paidReward=calculatedReward;
+    }
+
     await client.query(
       "UPDATE economy_user_professions SET profession_level=$3,xp=$4,last_worked_at=NOW(),shift_started_at=NULL,metadata=metadata || $5::jsonb WHERE user_id=$1 AND profession_key=$2",
       [interaction.user.id,key,newLevel,newXp,JSON.stringify({streak_count:streak,last_shift_day:day})]
     );
     await client.query("COMMIT");
-    outcome={name:row.name,emoji:m.emoji||"💼",reward,balance:transaction.balance,xpGain,oldLevel:Number(row.profession_level),newLevel,maxLevel,task,streak,streakBonus,promotionEvery:Number(m.promotion_every_levels||5),minigameSuccess};
+    outcome={name:row.name,emoji:m.emoji||"💼",reward:paidReward,balance,xpGain,oldLevel:Number(row.profession_level),newLevel,maxLevel,task,streak,streakBonus,promotionEvery:Number(m.promotion_every_levels||5),minigameSuccess};
   } catch(error) {
     await client.query("ROLLBACK").catch(()=>{});
     throw error;
   } finally {client.release();}
-  await recordWeeklyMissionProgress({guildId:interaction.guildId,userId:interaction.user.id,type:"profession_work",amount:1});
+
+  await recordWeeklyMissionProgress({guildId:interaction.guildId,userId:interaction.user.id,type:"profession_work",amount:1}).catch(error=>console.error("[PROFESIONES RPG] No se pudo registrar la misión semanal:",error));
   const promoted=Math.floor(outcome.newLevel/outcome.promotionEvery)>Math.floor(outcome.oldLevel/outcome.promotionEvery);
   const embed=new EmbedBuilder().setColor(0x57f287).setTitle(outcome.emoji+" Turno completado · "+outcome.name)
     .setDescription("**Tarea:** "+outcome.task+"\nHas recibido **"+outcome.reward.toLocaleString("es-ES")+" 🪙** y **+"+outcome.xpGain+" XP**.")
