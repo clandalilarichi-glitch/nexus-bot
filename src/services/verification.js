@@ -39,21 +39,28 @@ async function completeVerification(interaction, settings) {
     await sendVerificationLog(guild, settings, member, false, "Cuenta por debajo de la antigüedad mínima");
     return;
   }
-  if (settings.unverified_role_id && member.roles.cache.has(settings.unverified_role_id)) {
-    const pendingRole = await guild.roles.fetch(settings.unverified_role_id).catch(() => null);
-    if (!pendingRole || !pendingRole.editable || pendingRole.managed) {
-      await interaction.reply({ content: "No puedo retirar el rol de acceso pendiente. Comprueba la jerarquía de roles y los permisos de NEXUS BOT.", ephemeral: true });
-      return;
-    }
+  const pendingRole = settings.unverified_role_id && member.roles.cache.has(settings.unverified_role_id)
+    ? await guild.roles.fetch(settings.unverified_role_id).catch(() => null)
+    : null;
+  if (settings.unverified_role_id && member.roles.cache.has(settings.unverified_role_id) &&
+      (!pendingRole || !pendingRole.editable || pendingRole.managed)) {
+    await interaction.reply({ content: "No puedo retirar el rol de acceso pendiente. Comprueba la jerarquía y los permisos de NEXUS BOT.", ephemeral: true });
+    return;
+  }
+  try {
+    await member.roles.add(role, "Verificación completada mediante NEXUS BOT");
+  } catch (error) {
+    console.error("[VERIFICACIÓN] No se pudo asignar el rol verificado:", error);
+    await interaction.reply({ content: "No he podido asignarte el rol verificado. Contacta con el equipo del servidor.", ephemeral: true });
+    return;
+  }
+  if (pendingRole) {
     try {
       await member.roles.remove(pendingRole, "Verificación completada mediante NEXUS BOT");
     } catch (error) {
-      console.error("[VERIFICACIÓN] No se pudo retirar el rol pendiente:", error);
-      await interaction.reply({ content: "No he podido retirar tu rol pendiente de verificación. Contacta con el equipo del servidor.", ephemeral: true });
-      return;
+      console.error("[VERIFICACIÓN] Se asignó el rol verificado, pero no se pudo retirar el rol pendiente:", error);
     }
   }
-  await member.roles.add(role, "Verificación completada mediante NEXUS BOT");
   await interaction.reply({ content: "¡Verificación completada! Ya tienes acceso al servidor.", ephemeral: true });
   await sendVerificationLog(guild, settings, member, true, "Rol de verificado asignado");
 }
@@ -196,6 +203,11 @@ export async function handleVerificationInteraction(interaction) {
     }
     const key = sessionKey(interaction.guildId, interaction.user.id);
     const challenge = pendingChallenges.get(key);
+    if (challenge?.lockedUntil && challenge.lockedUntil > Date.now()) {
+      const minutes = Math.ceil((challenge.lockedUntil - Date.now()) / 60000);
+      await interaction.reply({ content: `Has agotado los intentos. Podrás volver a intentarlo en ${minutes} minuto(s).`, ephemeral: true });
+      return true;
+    }
     if (!challenge || challenge.expiresAt < Date.now()) {
       pendingChallenges.delete(key);
       await interaction.reply({ content: "La verificación ha caducado. Pulsa de nuevo el botón del panel.", ephemeral: true });
