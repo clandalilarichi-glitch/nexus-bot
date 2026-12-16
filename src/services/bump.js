@@ -112,6 +112,7 @@ async function publishBump(interaction, settings) {
 
   const db = await pool.connect();
   let published;
+  let committed = false;
   const cooldownSeconds = Math.max(60, Number(settings.cooldown_seconds) || 7200);
   try {
     await db.query("BEGIN");
@@ -153,6 +154,7 @@ async function publishBump(interaction, settings) {
     [interaction.guildId, interaction.user.id, channel.id, published.id]
   );
   await db.query("COMMIT");
+  committed = true;
 
   const destinations = await pool.query(
     `SELECT guild_id, bump_channel_id
@@ -187,7 +189,7 @@ async function publishBump(interaction, settings) {
   );
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
-    if (published) {
+    if (published && !committed) {
       await published.delete().catch(() => {});
     }
     throw error;
