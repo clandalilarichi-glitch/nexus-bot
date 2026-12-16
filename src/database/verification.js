@@ -74,3 +74,53 @@ export async function clearVerificationPanelMessage(guildId) {
     [guildId]
   );
 }
+
+export async function getVerificationChallenge(guildId, userId) {
+  const result = await pool.query(
+    `SELECT guild_id, user_id, answer_hash, answer_salt, prompt,
+            expires_at, attempts, max_attempts, auto_kick, locked_until
+       FROM verification_challenges
+      WHERE guild_id=$1 AND user_id=$2`,
+    [guildId, userId]
+  );
+  return result.rows[0] || null;
+}
+
+export async function saveVerificationChallenge(guildId, userId, challenge) {
+  await pool.query(
+    `INSERT INTO verification_challenges
+       (guild_id,user_id,answer_hash,answer_salt,prompt,expires_at,attempts,max_attempts,auto_kick,locked_until,updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,NULL,NOW())
+     ON CONFLICT (guild_id,user_id) DO UPDATE SET
+       answer_hash=EXCLUDED.answer_hash,
+       answer_salt=EXCLUDED.answer_salt,
+       prompt=EXCLUDED.prompt,
+       expires_at=EXCLUDED.expires_at,
+       attempts=0,
+       max_attempts=EXCLUDED.max_attempts,
+       auto_kick=EXCLUDED.auto_kick,
+       locked_until=NULL,
+       updated_at=NOW()`,
+    [guildId,userId,challenge.answerHash,challenge.answerSalt,challenge.prompt,challenge.expiresAt,challenge.maxAttempts,challenge.autoKick]
+  );
+}
+
+export async function incrementVerificationChallengeAttempts(guildId, userId, lockUntil) {
+  const result = await pool.query(
+    `UPDATE verification_challenges
+        SET attempts=attempts+1,
+            locked_until=CASE WHEN attempts+1 >= max_attempts THEN $3 ELSE locked_until END,
+            updated_at=NOW()
+      WHERE guild_id=$1 AND user_id=$2
+      RETURNING attempts,max_attempts,auto_kick,locked_until,expires_at`,
+    [guildId,userId,lockUntil]
+  );
+  return result.rows[0] || null;
+}
+
+export async function deleteVerificationChallenge(guildId, userId) {
+  await pool.query(
+    "DELETE FROM verification_challenges WHERE guild_id=$1 AND user_id=$2",
+    [guildId,userId]
+  );
+}
