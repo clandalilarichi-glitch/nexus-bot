@@ -1,9 +1,8 @@
 import { env } from "../config/env.js";
-import { getGuildUsageStats } from "../database/guilds.js";
 
 let syncInProgress = false;
 
-export async function publishGlobalStats() {
+export async function publishGlobalStats(client) {
   if (!env.controlStatsUrl || !env.botStatsSecret) {
     return { skipped: true, reason: "integration_not_configured" };
   }
@@ -15,15 +14,23 @@ export async function publishGlobalStats() {
   syncInProgress = true;
 
   try {
-    const usage = await getGuildUsageStats();
-    const guildCount = Number(usage.total_servers);
-    const estimatedUserCount = Number(usage.estimated_users);
+    if (!client?.isReady?.()) {
+      throw new Error("El cliente de Discord todavía no está listo.");
+    }
+
+    const guildIds = client.guilds.cache.map((guild) => guild.id);
+    const guildCount = guildIds.length;
+    const estimatedUserCount = client.guilds.cache.reduce((total, guild) => {
+      return total + (Number.isSafeInteger(guild.memberCount) ? guild.memberCount : 0);
+    }, 0);
 
     if (
       !Number.isSafeInteger(guildCount) ||
       guildCount < 0 ||
       !Number.isSafeInteger(estimatedUserCount) ||
-      estimatedUserCount < 0
+      estimatedUserCount < 0 ||
+      guildIds.some((id) => !/^\\d{17,20}$/.test(id)) ||
+      new Set(guildIds).size !== guildIds.length
     ) {
       throw new Error("Las estadísticas globales contienen valores no válidos.");
     }
@@ -34,7 +41,7 @@ export async function publishGlobalStats() {
         "Authorization": `Bearer ${env.botStatsSecret}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ guildCount, estimatedUserCount }),
+      body: JSON.stringify({ guildCount, estimatedUserCount, guildIds }),
       signal: AbortSignal.timeout(10000)
     });
 
