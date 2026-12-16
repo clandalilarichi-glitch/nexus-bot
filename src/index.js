@@ -75,7 +75,7 @@ async function syncGlobalStats() {
   try {
     console.log("[NEXUS CONTROL] Iniciando sincronización de estadísticas...");
 
-    const result = await publishGlobalStats();
+    const result = await publishGlobalStats(client);
 
     if (result?.skipped) {
       if (result.reason === "integration_not_configured") {
