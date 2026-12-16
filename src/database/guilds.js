@@ -37,7 +37,7 @@ export async function registerGuild(guild) {
     );
 
     const permanentPremiumGuildIds = [
-      "1573108009683517562",
+      "1557156491130175500",
       "1580645905869054167"
     ];
 
