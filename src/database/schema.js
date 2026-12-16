@@ -40,6 +40,25 @@ export async function initializeDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS verification_challenges (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      user_id VARCHAR(20) NOT NULL,
+      answer_hash VARCHAR(64) NOT NULL,
+      answer_salt VARCHAR(64) NOT NULL,
+      prompt VARCHAR(300) NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      attempts SMALLINT NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+      max_attempts SMALLINT NOT NULL CHECK (max_attempts BETWEEN 1 AND 10),
+      auto_kick BOOLEAN NOT NULL DEFAULT FALSE,
+      locked_until TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id,user_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_verification_challenges_expiry
+      ON verification_challenges(expires_at);
+
     CREATE TABLE IF NOT EXISTS guild_settings (
       guild_id VARCHAR(20) PRIMARY KEY
         REFERENCES guilds(id) ON DELETE CASCADE,
