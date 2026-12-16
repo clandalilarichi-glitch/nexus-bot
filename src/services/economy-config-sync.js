@@ -390,7 +390,7 @@ export async function syncEconomyConfigurations() {
         await client.query("BEGIN");
         const rewardKeys = [...new Set(payload.rpg_bosses.flatMap(b => b.reward_items.map(r => r.item_key)))];
         if (rewardKeys.length) {
-          const available = await client.query("SELECT item_key FROM economy_items WHERE active=TRUE AND item_key=ANY($1::varchar[])",[rewardKeys]);
+          const available = await client.query("SELECT item_key FROM economy_items WHERE active=TRUE AND stackable=TRUE AND item_key=ANY($1::varchar[])",[rewardKeys]);
           const availableKeys = new Set(available.rows.map(row=>row.item_key));
           if (rewardKeys.some(key=>!availableKeys.has(key))) throw new Error("Un jefe RPG recompensa un objeto inexistente o inactivo.");
         }
