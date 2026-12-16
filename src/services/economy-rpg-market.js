@@ -270,12 +270,12 @@ async function marketHistory(interaction) {
   if (!result.rowCount) { await interaction.reply({ content: "Todavía no tienes operaciones en el historial del mercado.", ephemeral: true }); return; }
   const labels = { listed: "Publicaste", purchased: "Compraste", cancelled: "Retiraste", expired: "Caducó" };
   const lines = result.rows.map(row => (labels[row.event_type] || row.event_type) + " **" + row.name + "** x" + Number(row.quantity).toLocaleString("es-ES") + " - " + Number(row.total_price).toLocaleString("es-ES") + " monedas" + (row.counterparty_id ? " - <@" + row.counterparty_id + ">" : "") + " - <t:" + Math.floor(new Date(row.created_at).getTime() / 1000) + ":R>");
-  await interaction.reply({ content: "Historial reciente del Mercado RPG\n" + lines.join("\n"), ephemeral: true });
+  await interaction.reply({ content: ("Historial reciente del Mercado RPG\n" + lines.join("\n")).slice(0,1850), ephemeral: true });
 }
 async function myListings(interaction) {
   const result=await pool.query("SELECT l.listing_id,l.quantity,l.unit_price,l.instance_id,i.name,l.expires_at,ii.durability,ii.max_durability,ii.upgrade_level FROM economy_market_listings l JOIN economy_items i USING(item_key) LEFT JOIN economy_item_instances ii ON ii.instance_id=l.instance_id WHERE l.seller_id=$1 AND l.status='active' AND l.expires_at>NOW() ORDER BY l.created_at DESC LIMIT 20",[interaction.user.id]);
   if(!result.rowCount){await interaction.reply({content:"No tienes anuncios activos.",ephemeral:true});return;}
-  await interaction.reply({content:"**Tus anuncios activos**\n"+result.rows.map(r=>"**"+r.name+"**"+(r.instance_id?" · Herramienta Nv."+r.upgrade_level+" · "+(r.durability===null?"sin desgaste":r.durability+"/"+r.max_durability):" ×"+r.quantity)+" · "+Number(r.unit_price).toLocaleString("es-ES")+" 🪙"+(r.instance_id?" total":" /ud.")+" · ID: `"+r.listing_id+"`").join("\n"),ephemeral:true});
+  await interaction.reply({content:("**Tus anuncios activos**\n"+result.rows.map(r=>"**"+r.name+"**"+(r.instance_id?" · Herramienta Nv."+r.upgrade_level+" · "+(r.durability===null?"sin desgaste":r.durability+"/"+r.max_durability):" ×"+r.quantity)+" · "+Number(r.unit_price).toLocaleString("es-ES")+" 🪙"+(r.instance_id?" total":" /ud.")+" · ID: `"+r.listing_id+"`").join("\n")).slice(0,1850),ephemeral:true});
 }
 
 export async function handleEconomyRpgMarketInteraction(interaction) {
