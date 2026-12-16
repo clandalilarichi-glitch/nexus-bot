@@ -2,7 +2,8 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle
 } from "discord.js";
-import { getVerificationSettings, setVerificationPanelMessage } from "../database/verification.js";
+import { getVerificationSettings, setVerificationPanelMessage, clearVerificationPanelMessage } from "../database/verification.js";
+import { getGuildSettings } from "../database/guilds.js";
 
 const pendingChallenges = new Map();
 
@@ -45,8 +46,16 @@ async function completeVerification(interaction, settings) {
 
 export async function publishVerificationPanel(client, guildId) {
   const settings = await getVerificationSettings(guildId);
-  if (!settings?.enabled) return { success: false, reason: "module_disabled" };
   const guild = client.guilds.cache.get(guildId);
+  if (!settings?.enabled) {
+    if (guild && settings?.panel_channel_id && settings?.panel_message_id) {
+      const oldChannel = await guild.channels.fetch(settings.panel_channel_id).catch(() => null);
+      const oldMessage = oldChannel?.isTextBased() ? await oldChannel.messages.fetch(settings.panel_message_id).catch(() => null) : null;
+      if (oldMessage) await oldMessage.delete().catch(() => {});
+      await clearVerificationPanelMessage(guildId);
+    }
+    return { success: false, reason: "module_disabled" };
+  }
   if (!guild) return { success: false, reason: "guild_not_found" };
   const channel = await guild.channels.fetch(settings.verification_channel_id).catch(() => null);
   if (!channel?.isTextBased() || !channel.permissionsFor(guild.members.me)?.has(["ViewChannel", "SendMessages", "EmbedLinks"])) {
