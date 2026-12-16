@@ -438,7 +438,7 @@ async function handleGolem(interaction,sub,config){
     return interaction.reply({content:"🤖 **"+result.collected+" recursos recolectados** tras "+result.intervals+" intervalo(s).\n"+destinations,ephemeral:false});
   }
   if(sub==="maintain"){
-    await withTransaction(async client=>{
+    const result=await withTransaction(async client=>{
       const row=await client.query("SELECT * FROM economy_golems WHERE golem_id=$1 AND owner_id=$2 FOR UPDATE",[golemId,userId]);
       if(!row.rowCount)throw new Error("No se encontró ese gólem.");
       const g=row.rows[0],golemSettings=getGolemSettings(g,config.golems);
