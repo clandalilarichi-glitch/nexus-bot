@@ -130,6 +130,14 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_community_role_panel_configs_v2_guild
       ON community_role_panel_configs_v2(guild_id, enabled);
 
+    INSERT INTO community_role_panel_configs_v2
+      (guild_id,panel_id,channel_id,title,panel_type,selection_mode,role_options,image_url,
+       control_updated_at,message_id,published_channel_id,published_hash,enabled,updated_at)
+    SELECT guild_id,'default',channel_id,title,panel_type,selection_mode,role_options,image_url,
+           control_updated_at,message_id,published_channel_id,published_hash,enabled,updated_at
+      FROM community_role_panel_configs
+    ON CONFLICT (guild_id,panel_id) DO NOTHING;
+
     CREATE TABLE IF NOT EXISTS community_settings (
       guild_id VARCHAR(20) PRIMARY KEY
         REFERENCES guilds(id) ON DELETE CASCADE,
