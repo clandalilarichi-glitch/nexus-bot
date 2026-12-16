@@ -357,6 +357,58 @@ export async function syncEconomyConfigurations() {
         throw error;
       } finally { client.release(); }
     }
+    if (payload.rpg_races !== undefined && payload.rpg_races !== null) {
+      if (!Array.isArray(payload.rpg_races) || payload.rpg_races.length > 200) throw new Error("Catálogo global de carreras RPG no válido.");
+      const raceKeys = new Set();
+      for (const race of payload.rpg_races) {
+        if (!race || !/^[a-z0-9_]{2,80}$/.test(race.race_key || "") || raceKeys.has(race.race_key) ||
+            typeof race.name !== "string" || !race.name.trim() || race.name.length > 120 ||
+            typeof race.description !== "string" || race.description.length > 500 ||
+            !Number.isSafeInteger(race.required_level) || race.required_level < 1 || race.required_level > 10000 ||
+            !Number.isSafeInteger(race.energy_cost) || race.energy_cost < 0 || race.energy_cost > 1000 ||
+            !Number.isSafeInteger(race.cooldown_seconds) || race.cooldown_seconds < 0 || race.cooldown_seconds > 604800 ||
+            !Number.isSafeInteger(race.entry_fee) || race.entry_fee < 0 || race.entry_fee > 1000000000 ||
+            !Number.isSafeInteger(race.reward_coins) || race.reward_coins < 0 || race.reward_coins > 1000000000 ||
+            !Number.isSafeInteger(race.reward_xp) || race.reward_xp < 0 || race.reward_xp > 1000000000 ||
+            !Number.isSafeInteger(race.pet_bonus_percent) || race.pet_bonus_percent < 0 || race.pet_bonus_percent > 100 ||
+            typeof race.active !== "boolean" || !Array.isArray(race.reward_items) || race.reward_items.length > 20)
+          throw new Error("Definición de carrera RPG inválida.");
+        raceKeys.add(race.race_key);
+        const rewards = new Set();
+        for (const reward of race.reward_items) {
+          if (!reward || !/^[a-z0-9_]{2,80}$/.test(reward.item_key || "") || rewards.has(reward.item_key) ||
+              !Number.isSafeInteger(reward.quantity) || reward.quantity < 1 || reward.quantity > 1000000)
+            throw new Error("Premio de carrera RPG inválido.");
+          rewards.add(reward.item_key);
+        }
+      }
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const rewardKeys = [...new Set(payload.rpg_races.flatMap(r => r.reward_items.map(x => x.item_key)))];
+        if (rewardKeys.length) {
+          const found = await client.query("SELECT item_key FROM economy_items WHERE active=TRUE AND stackable=TRUE AND item_key=ANY($1::varchar[])",[rewardKeys]);
+          const available = new Set(found.rows.map(x=>x.item_key));
+          if (rewardKeys.some(key=>!available.has(key))) throw new Error("Una carrera recompensa un objeto inexistente o inactivo.");
+        }
+        for (const race of payload.rpg_races) {
+          await client.query(
+            `INSERT INTO economy_races (race_key,name,description,required_level,energy_cost,cooldown_seconds,entry_fee,reward_coins,reward_xp,reward_items,pet_bonus_percent,active)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12)
+             ON CONFLICT (race_key) DO UPDATE SET name=EXCLUDED.name,description=EXCLUDED.description,required_level=EXCLUDED.required_level,
+             energy_cost=EXCLUDED.energy_cost,cooldown_seconds=EXCLUDED.cooldown_seconds,entry_fee=EXCLUDED.entry_fee,
+             reward_coins=EXCLUDED.reward_coins,reward_xp=EXCLUDED.reward_xp,reward_items=EXCLUDED.reward_items,
+             pet_bonus_percent=EXCLUDED.pet_bonus_percent,active=EXCLUDED.active,updated_at=NOW()`,
+            [race.race_key,race.name.trim(),race.description,race.required_level,race.energy_cost,race.cooldown_seconds,race.entry_fee,race.reward_coins,race.reward_xp,JSON.stringify(race.reward_items),race.pet_bonus_percent,race.active]
+          );
+        }
+        await client.query("UPDATE economy_races SET active=FALSE,updated_at=NOW() WHERE NOT (race_key=ANY($1::varchar[]))",[payload.rpg_races.map(r=>r.race_key)]);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(()=>{});
+        throw error;
+      } finally { client.release(); }
+    }
     if (payload.rpg_bosses !== undefined && payload.rpg_bosses !== null) {
       if (!Array.isArray(payload.rpg_bosses) || payload.rpg_bosses.length > 200) throw new Error("Catálogo global de jefes RPG no válido.");
       const bossKeys = new Set();
