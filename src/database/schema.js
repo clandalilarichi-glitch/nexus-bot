@@ -370,6 +370,37 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_ticket_events_ticket_created
       ON ticket_events(ticket_id, created_at ASC);
 
+    CREATE TABLE IF NOT EXISTS bump_settings (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      bump_channel_id VARCHAR(20),
+      description TEXT NOT NULL DEFAULT '',
+      invite_url TEXT NOT NULL DEFAULT '',
+      cooldown_seconds INTEGER NOT NULL DEFAULT 7200 CHECK (cooldown_seconds BETWEEN 60 AND 604800),
+      disboard_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      disboard_channel_id VARCHAR(20),
+      premium_rewards_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      reward_role_id VARCHAR(20),
+      control_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS bump_events (
+      id BIGSERIAL PRIMARY KEY,
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      user_id VARCHAR(20),
+      source VARCHAR(12) NOT NULL CHECK (source IN ('nexus', 'disboard')),
+      channel_id VARCHAR(20),
+      message_id VARCHAR(20),
+      bumped_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (source, message_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bump_events_guild_time
+      ON bump_events(guild_id, bumped_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_bump_events_user_time
+      ON bump_events(guild_id, user_id, bumped_at DESC);
+
     CREATE TABLE IF NOT EXISTS invites_settings (
       guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
       enabled BOOLEAN NOT NULL DEFAULT FALSE,
