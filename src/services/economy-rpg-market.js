@@ -51,8 +51,10 @@ async function expireListings() {
     for(const row of rows.rows){
       if(row.instance_id){
         await client.query("UPDATE economy_item_instances SET market_listing_id=NULL WHERE instance_id=$1 AND market_listing_id=$2",[row.instance_id,row.listing_id]);
-      } else {
+      } else if(row.metadata?.listing_type!=="tool_instance") {
         await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
+      } else {
+        console.warn("[MERCADO RPG] Herramienta eliminada mientras estaba anunciada; no se crea un objeto duplicado al caducar:",row.listing_id);
       }
       await client.query("UPDATE economy_market_listings SET status='expired' WHERE listing_id=$1",[row.listing_id]);
       await client.query("INSERT INTO economy_market_history(listing_id,actor_id,item_key,event_type,quantity,total_price,metadata) VALUES($1,$2,$3,'expired',$4,$5,$6::jsonb)",[row.listing_id,row.seller_id,row.item_key,Number(row.quantity),Number(row.quantity)*Number(row.unit_price),JSON.stringify({source:"automatic_expiry"})]);
@@ -254,8 +256,10 @@ async function cancelListing(interaction) {
     if(row.instance_id){
       const released=await client.query("UPDATE economy_item_instances SET market_listing_id=NULL WHERE instance_id=$1 AND market_listing_id=$2 AND user_id=$3 RETURNING instance_id",[row.instance_id,id,row.seller_id]);
       if(!released.rowCount) throw new Error("No se pudo liberar la herramienta reservada.");
-    } else {
+    } else if(row.metadata?.listing_type!=="tool_instance") {
       await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
+    } else {
+      console.warn("[MERCADO RPG] Herramienta eliminada mientras estaba anunciada; se cancela sin crear un objeto duplicado:",id);
     }
     await client.query("UPDATE economy_market_listings SET status='cancelled' WHERE listing_id=$1",[id]);
     await client.query("INSERT INTO economy_market_history(listing_id,actor_id,item_key,event_type,quantity,total_price,metadata) VALUES($1,$2,$3,'cancelled',$4,$5,$6::jsonb)",[id,interaction.user.id,row.item_key,Number(row.quantity),Number(row.quantity)*Number(row.unit_price),JSON.stringify({returned_to_inventory:true})]);
