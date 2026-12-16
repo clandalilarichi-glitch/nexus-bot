@@ -32,6 +32,7 @@ export async function getMarketStallBenefits(client,userId,lock=false) {
 
 async function createStall(interaction) {
   const name=interaction.options.getString("nombre",true).trim();
+  if(name.length<3||name.length>60){await interaction.reply({content:"El nombre del puesto debe tener entre 3 y 60 caracteres útiles.",ephemeral:true});return;}
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
@@ -76,6 +77,8 @@ async function upgradeStall(interaction) {
 
 async function editStall(interaction,field) {
   const value=interaction.options.getString(field==="name"?"nombre":"texto",true).trim();
+  if(field==="name"&&(value.length<3||value.length>60)){await interaction.reply({content:"El nombre del puesto debe tener entre 3 y 60 caracteres útiles.",ephemeral:true});return;}
+  if(field==="description"&&value.length>240){await interaction.reply({content:"La descripción no puede superar 240 caracteres.",ephemeral:true});return;}
   const result=await pool.query(
     "UPDATE economy_market_stalls SET "+(field==="name"?"stall_name":"description")+"=$2,updated_at=NOW() WHERE owner_id=$1 RETURNING stall_name",
     [interaction.user.id,value]
