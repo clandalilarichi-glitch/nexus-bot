@@ -114,6 +114,7 @@ async function handleClub(interaction,sub,config){
     if(name.length<3) return interaction.reply({content:"El nombre del club debe tener al menos 3 caracteres.",ephemeral:true});
     const result=await withTransaction(async client=>{
       await ensureWallet(client,userId);
+      await client.query("SELECT user_id FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[userId]);
       const existing=await getMembership(client,userId);
       if(existing) throw new Error("Ya perteneces a un club. Sal de él antes de crear otro.");
       const paid=await walletChange(client,userId,-config.clubs.creation_cost,"club_creation",guildId,{club_name:name});
@@ -127,6 +128,8 @@ async function handleClub(interaction,sub,config){
   if(sub==="join"){
     const name=interaction.options.getString("club",true).trim();
     await withTransaction(async client=>{
+      await ensureWallet(client,userId);
+      await client.query("SELECT user_id FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[userId]);
       const club=await client.query("SELECT * FROM economy_clubs WHERE lower(name)=lower($1) FOR UPDATE",[name]);
       if(!club.rowCount) throw new Error("No existe ese club.");
       if(await getMembership(client,userId)) throw new Error("Ya perteneces a un club. Solo puedes estar en uno a la vez.");
@@ -177,6 +180,9 @@ async function handleClub(interaction,sub,config){
       if(sub==="deposit"){
         await walletChange(client,userId,-amount,"club_deposit",guildId,{club_id:club.club_id});
         await client.query("UPDATE economy_clubs SET bank_balance=bank_balance+$2 WHERE club_id=$1",[club.club_id,amount]);
+        const productivity=await client.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='productivity'",[club.club_id]);
+        const xp=Math.floor(amount*config.clubs.xp_per_coin_donated*(1+Number(productivity.rows[0]?.level||0)*0.1));
+        await addClubXp(client,club,xp,config.clubs.level_xp_base);
       }else{
         const locked=await client.query("SELECT bank_balance FROM economy_clubs WHERE club_id=$1 FOR UPDATE",[club.club_id]);
         if(Number(locked.rows[0].bank_balance)<amount) throw new Error("El banco del club no tiene fondos suficientes.");
@@ -198,9 +204,6 @@ async function handleClub(interaction,sub,config){
         const inv=await client.query("UPDATE economy_global_inventory SET quantity=quantity-$3,updated_at=NOW() WHERE user_id=$1 AND item_key=$2 AND quantity >= $3 RETURNING quantity",[userId,itemKey,quantity]);
         if(!inv.rowCount) throw new Error("No tienes esa cantidad disponible en tu inventario.");
         await client.query("INSERT INTO economy_club_storage(club_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(club_id,item_key) DO UPDATE SET quantity=economy_club_storage.quantity+EXCLUDED.quantity,updated_at=NOW()",[club.club_id,itemKey,quantity]);
-        const up=await client.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='productivity'",[club.club_id]);
-        const xp=Math.floor(quantity*config.clubs.xp_per_coin_donated*(1+Number(up.rows[0]?.level||0)*0.1));
-        await addClubXp(client,club,xp,config.clubs.level_xp_base);
       }else{
         if(club.role_key!=="owner"&&club.role_key!=="officer"&&!config.clubs.allow_member_withdrawals) throw new Error("Solo el propietario y los oficiales pueden retirar objetos.");
         const stored=await client.query("UPDATE economy_club_storage SET quantity=quantity-$3,updated_at=NOW() WHERE club_id=$1 AND item_key=$2 AND quantity >= $3 RETURNING quantity",[club.club_id,itemKey,quantity]);
@@ -266,10 +269,17 @@ async function handleGolem(interaction,sub,config){
     const name=interaction.options.getString("nombre",true).trim(),locationKey=interaction.options.getString("zona",true).trim();
     if(name.length<2)return interaction.reply({content:"El nombre debe tener al menos 2 caracteres.",ephemeral:true});
     const result=await withTransaction(async client=>{
-      const location=await client.query("SELECT location_key,name,activity_type,required_level FROM economy_locations WHERE location_key=$1 AND active=TRUE",[locationKey]);
+      const location=await client.query("SELECT location_key,name,activity_type,required_level,metadata FROM economy_locations WHERE location_key=$1 AND active=TRUE",[locationKey]);
       if(!location.rowCount)throw new Error("La zona no existe o está inactiva.");
       if(!config.golems.allowed_activities.includes(location.rows[0].activity_type))throw new Error("Esta actividad no está permitida para los gólems en este servidor.");
       await ensureWallet(client,userId);
+      await client.query("SELECT user_id FROM economy_profiles WHERE user_id=$1 FOR UPDATE");
+      const profile=await client.query("SELECT level FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[userId]);
+      if(Number(profile.rows[0].level)<Number(location.rows[0].required_level))throw new Error("Necesitas nivel "+location.rows[0].required_level+" para asignar un gólem a esta zona.");
+      const unlocked=await client.query("SELECT 1 FROM economy_user_locations WHERE user_id=$1 AND location_key=$2",[userId,locationKey]);
+      if(!unlocked.rowCount)throw new Error("Primero debes desbloquear esta zona realizando su actividad.");
+      const prerequisite=location.rows[0].metadata?.requires_location_key;
+      if(prerequisite){const pre=await client.query("SELECT 1 FROM economy_user_locations WHERE user_id=$1 AND location_key=$2",[userId,prerequisite]);if(!pre.rowCount)throw new Error("Primero debes desbloquear la zona requerida: "+prerequisite+".");}
       const count=await client.query("SELECT COUNT(*)::int AS count FROM economy_golems WHERE owner_id=$1",[userId]);
       if(Number(count.rows[0].count)>=config.golems.max_per_user)throw new Error("Has alcanzado el límite de gólems por jugador.");
       await walletChange(client,userId,-config.golems.purchase_cost,"golem_purchase",guildId,{location_key:locationKey});
@@ -285,6 +295,7 @@ async function handleGolem(interaction,sub,config){
     return interaction.reply({embeds:[embed],ephemeral:true});
   }
   const golemId=interaction.options.getString("golem",true);
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(golemId))throw new Error("El ID del gólem no tiene un formato válido.");
   if(sub==="collect"){
     const result=await withTransaction(async client=>{
       const found=await client.query("SELECT g.*,l.activity_type,l.name AS location_name FROM economy_golems g JOIN economy_locations l USING(location_key) WHERE g.golem_id=$1 AND g.owner_id=$2 FOR UPDATE",[golemId,userId]);
