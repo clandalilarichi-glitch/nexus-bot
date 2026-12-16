@@ -82,10 +82,13 @@ function getMadridDateKey(date = new Date()) {
   return values.year+"-"+values.month+"-"+values.day;
 }
 
-function getRpgMissionCycleKey(type,date = new Date()) {
+function getRpgMissionCycleKey(type,date = new Date(),startsAt = null) {
   if(type==="daily") return getMadridDateKey(date);
   if(type==="weekly") return getMadridWeekKey(date);
-  if(type==="event") return "event";
+  if(type==="event") {
+    const start=startsAt?new Date(startsAt):null;
+    return "event:"+((start&&!Number.isNaN(start.getTime()))?start.toISOString():"unknown");
+  }
   return "once";
 }
 
@@ -97,7 +100,7 @@ export async function recordRpgMissionProgress({userId,type,amount=1}) {
   await pool.query(
     `INSERT INTO economy_user_missions(user_id,mission_key,cycle_key,progress,completed_at)
      SELECT $1,m.mission_key,
-       CASE m.mission_type WHEN 'daily' THEN $2 WHEN 'weekly' THEN $3 WHEN 'event' THEN 'event' ELSE 'once' END,
+       CASE m.mission_type WHEN 'daily' THEN $2 WHEN 'weekly' THEN $3 WHEN 'event' THEN 'event:' || to_char(m.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE 'once' END,
        LEAST($4,m.target),
        CASE WHEN LEAST($4,m.target)>=m.target THEN NOW() ELSE NULL END
      FROM economy_missions m
@@ -127,7 +130,7 @@ async function handleMissions(interaction) {
             COALESCE(p.progress,0) AS progress,p.completed_at,p.claimed_at
      FROM economy_missions m
      LEFT JOIN economy_user_missions p ON p.user_id=$1 AND p.mission_key=m.mission_key
-       AND p.cycle_key=CASE m.mission_type WHEN 'daily' THEN $2 WHEN 'weekly' THEN $3 WHEN 'event' THEN 'event' ELSE 'once' END
+       AND p.cycle_key=CASE m.mission_type WHEN 'daily' THEN $2 WHEN 'weekly' THEN $3 WHEN 'event' THEN 'event:' || to_char(m.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE 'once' END
      WHERE m.active=TRUE AND (m.starts_at IS NULL OR m.starts_at<=NOW())
        AND (m.ends_at IS NULL OR m.ends_at>=NOW())
      ORDER BY CASE m.mission_type WHEN 'daily' THEN 1 WHEN 'weekly' THEN 2 WHEN 'event' THEN 3 ELSE 4 END,m.title
@@ -154,7 +157,7 @@ async function autocompleteMissionClaim(interaction) {
     `SELECT m.mission_key,m.title,m.mission_type
      FROM economy_missions m
      JOIN economy_user_missions p ON p.mission_key=m.mission_key AND p.user_id=$1
-       AND p.cycle_key=CASE m.mission_type WHEN 'daily' THEN $2 WHEN 'weekly' THEN $3 WHEN 'event' THEN 'event' ELSE 'once' END
+       AND p.cycle_key=CASE m.mission_type WHEN 'daily' THEN $2 WHEN 'weekly' THEN $3 WHEN 'event' THEN 'event:' || to_char(m.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE 'once' END
      WHERE m.active=TRUE AND p.progress>=m.target AND p.claimed_at IS NULL
        AND (m.starts_at IS NULL OR m.starts_at<=NOW()) AND (m.ends_at IS NULL OR m.ends_at>=NOW())
        AND ($4='' OR m.title ILIKE $5 OR m.mission_key ILIKE $5)
@@ -171,9 +174,9 @@ async function handleMissionClaim(interaction) {
   try {
     await getGlobalEconomyWallet(interaction.user.id);
     await client.query("BEGIN");
-    const definition=await client.query("SELECT mission_key,mission_type FROM economy_missions WHERE mission_key=$1 AND active=TRUE",[missionKey]);
+    const definition=await client.query("SELECT mission_key,mission_type,starts_at FROM economy_missions WHERE mission_key=$1 AND active=TRUE",[missionKey]);
     if(!definition.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"Esa misión no está disponible.",ephemeral:true});return;}
-    const cycleKey=getRpgMissionCycleKey(definition.rows[0].mission_type);
+    const cycleKey=getRpgMissionCycleKey(definition.rows[0].mission_type,new Date(),definition.rows[0].starts_at);
     await client.query(
       "INSERT INTO economy_user_missions(user_id,mission_key,cycle_key) VALUES($1,$2,$3) ON CONFLICT(user_id,mission_key,cycle_key) DO NOTHING",
       [interaction.user.id,missionKey,cycleKey]
