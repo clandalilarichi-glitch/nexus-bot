@@ -391,7 +391,16 @@ export async function syncEconomyConfigurations() {
       for (const [key,[min,max]] of Object.entries(marketRanges)) if (!Number.isSafeInteger(market[key]) || market[key] < min || market[key] > max) validMarket = false;
       if (market.min_unit_price > market.max_unit_price) validMarket = false;
       if (!validMarket) { skipped++; continue; }
-      const normalizedRpg = { enabled: rpg.enabled, activities: normalizedRpgActivities, market_settings: market };
+      const clubsSettings = { enabled:true, creation_cost:5000, max_members:25, xp_per_coin_donated:1, level_xp_base:1000, bank_deposit_limit:1000000, allow_member_deposits:true, allow_member_withdrawals:false, upgrades_enabled:true, upgrade_cost_multiplier:2, ...(rpg.clubs_settings || {}) };
+      const clubsRanges = { creation_cost:[0,1000000000], max_members:[2,1000], xp_per_coin_donated:[0,1000], level_xp_base:[100,100000000], bank_deposit_limit:[1,1000000000], upgrade_cost_multiplier:[1,100] };
+      let validClubs = typeof clubsSettings.enabled==="boolean" && typeof clubsSettings.allow_member_deposits==="boolean" && typeof clubsSettings.allow_member_withdrawals==="boolean" && typeof clubsSettings.upgrades_enabled==="boolean";
+      for (const [key,[min,max]] of Object.entries(clubsRanges)) if (!Number.isSafeInteger(clubsSettings[key]) || clubsSettings[key]<min || clubsSettings[key]>max) validClubs=false;
+      const golemsSettings = { enabled:true, purchase_cost:10000, max_per_user:3, collection_interval_minutes:60, max_storage_per_golem:100, maintenance_interval_hours:24, maintenance_cost:250, upgrade_base_cost:2500, max_level:10, allowed_activities:["fishing","mining","exploration","woodcutting"], ...(rpg.golems_settings || {}) };
+      const golemRanges = { purchase_cost:[1,1000000000], max_per_user:[1,50], collection_interval_minutes:[5,10080], max_storage_per_golem:[1,1000000], maintenance_interval_hours:[1,720], maintenance_cost:[0,100000000], upgrade_base_cost:[1,100000000], max_level:[1,100] };
+      let validGolems = typeof golemsSettings.enabled==="boolean" && Array.isArray(golemsSettings.allowed_activities) && golemsSettings.allowed_activities.length>0 && golemsSettings.allowed_activities.every(x=>["fishing","mining","exploration","woodcutting"].includes(x));
+      for (const [key,[min,max]] of Object.entries(golemRanges)) if (!Number.isSafeInteger(golemsSettings[key]) || golemsSettings[key]<min || golemsSettings[key]>max) validGolems=false;
+      if (!validClubs || !validGolems) { skipped++; continue; }
+      const normalizedRpg = { enabled: rpg.enabled, activities: normalizedRpgActivities, market_settings: market, clubs_settings: clubsSettings, golems_settings: golemsSettings };
       const activities = entry.activities || {};
       for (const command of ["work", "crime", "slut"]) {
         const messages = activities[command] || {};
