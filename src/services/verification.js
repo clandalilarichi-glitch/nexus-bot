@@ -41,8 +41,16 @@ async function completeVerification(interaction, settings) {
   }
   if (settings.unverified_role_id && member.roles.cache.has(settings.unverified_role_id)) {
     const pendingRole = await guild.roles.fetch(settings.unverified_role_id).catch(() => null);
-    if (pendingRole?.editable && !pendingRole.managed) {
+    if (!pendingRole || !pendingRole.editable || pendingRole.managed) {
+      await interaction.reply({ content: "No puedo retirar el rol de acceso pendiente. Comprueba la jerarquía de roles y los permisos de NEXUS BOT.", ephemeral: true });
+      return;
+    }
+    try {
       await member.roles.remove(pendingRole, "Verificación completada mediante NEXUS BOT");
+    } catch (error) {
+      console.error("[VERIFICACIÓN] No se pudo retirar el rol pendiente:", error);
+      await interaction.reply({ content: "No he podido retirar tu rol pendiente de verificación. Contacta con el equipo del servidor.", ephemeral: true });
+      return;
     }
   }
   await member.roles.add(role, "Verificación completada mediante NEXUS BOT");
@@ -64,7 +72,7 @@ export async function publishVerificationPanel(client, guildId) {
   }
   if (!guild) return { success: false, reason: "guild_not_found" };
   const channel = await guild.channels.fetch(settings.verification_channel_id).catch(() => null);
-  if (!channel?.isTextBased() || !channel.permissionsFor(guild.members.me)?.has(["ViewChannel", "SendMessages", "EmbedLinks"])) {
+  if (!channel?.isTextBased() || !channel.permissionsFor(guild.members.me)?.has(["ViewChannel", "ReadMessageHistory", "SendMessages", "EmbedLinks"])) {
     return { success: false, reason: "channel_or_permissions_unavailable" };
   }
   const embed = new EmbedBuilder()
