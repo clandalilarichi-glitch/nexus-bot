@@ -356,6 +356,9 @@ const ECONOMY_RPG_SCHEMA = `
     metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  ALTER TABLE economy_golems ADD COLUMN IF NOT EXISTS club_id UUID REFERENCES economy_clubs(club_id) ON DELETE SET NULL;
+  CREATE INDEX IF NOT EXISTS idx_economy_golems_owner ON economy_golems(owner_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_economy_golems_club ON economy_golems(club_id) WHERE club_id IS NOT NULL;
 
   -- Configuración local del servidor; no almacena saldos personales locales.
   CREATE TABLE IF NOT EXISTS economy_guild_settings (
