@@ -200,8 +200,8 @@ async function publishBump(interaction, settings) {
 
 async function showStats(interaction) {
   const result = await pool.query(
-    \`SELECT source, COUNT(*)::INTEGER AS total
-       FROM bump_events WHERE guild_id = $1 GROUP BY source\`,
+    `SELECT source, COUNT(*)::INTEGER AS total
+       FROM bump_events WHERE guild_id = $1 GROUP BY source`,
     [interaction.guildId]
   );
   const totals = Object.fromEntries(result.rows.map(row => [row.source, Number(row.total)]));
@@ -212,18 +212,18 @@ async function showStats(interaction) {
   if (isPremium) {
     const [periods, leaders, latest] = await Promise.all([
       pool.query(
-        \`SELECT
+        `SELECT
            COUNT(*) FILTER (WHERE bumped_at >= NOW() - INTERVAL '7 days')::INTEGER AS last_7_days,
            COUNT(*) FILTER (WHERE bumped_at >= NOW() - INTERVAL '30 days')::INTEGER AS last_30_days
-         FROM bump_events WHERE guild_id = $1\`,
+         FROM bump_events WHERE guild_id = $1`,
         [interaction.guildId]
       ),
       pool.query(
-        \`SELECT user_id, COUNT(*)::INTEGER AS total
+        `SELECT user_id, COUNT(*)::INTEGER AS total
            FROM bump_events
           WHERE guild_id = $1 AND source = 'nexus' AND user_id IS NOT NULL
             AND bumped_at >= NOW() - INTERVAL '30 days'
-          GROUP BY user_id ORDER BY total DESC, user_id ASC LIMIT 3\`,
+          GROUP BY user_id ORDER BY total DESC, user_id ASC LIMIT 3`,
         [interaction.guildId]
       ),
       pool.query(
