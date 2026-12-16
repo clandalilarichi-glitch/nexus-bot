@@ -204,6 +204,10 @@ async function handleClub(interaction,sub,config){
       const item=await client.query("SELECT name,active,stackable FROM economy_items WHERE item_key=$1",[itemKey]);
       if(!item.rowCount||!item.rows[0].active||!item.rows[0].stackable) throw new Error("El objeto no existe, está inactivo o no se puede almacenar.");
       if(sub==="donate"){
+        const storedTotal=await client.query("SELECT COALESCE(SUM(quantity),0)::bigint AS total FROM economy_club_storage WHERE club_id=$1",[club.club_id]);
+        const storageUpgrade=await client.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='storage'",[club.club_id]);
+        const storageLimit=1000+Number(storageUpgrade.rows[0]?.level||0)*5000;
+        if(Number(storedTotal.rows[0].total)+quantity>storageLimit)throw new Error("El almacén del club está lleno. Capacidad: "+storageLimit.toLocaleString("es-ES")+" unidades.");
         const inv=await client.query("UPDATE economy_global_inventory SET quantity=quantity-$3,updated_at=NOW() WHERE user_id=$1 AND item_key=$2 AND quantity >= $3 RETURNING quantity",[userId,itemKey,quantity]);
         if(!inv.rowCount) throw new Error("No tienes esa cantidad disponible en tu inventario.");
         await client.query("INSERT INTO economy_club_storage(club_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(club_id,item_key) DO UPDATE SET quantity=economy_club_storage.quantity+EXCLUDED.quantity,updated_at=NOW()",[club.club_id,itemKey,quantity]);
@@ -323,7 +327,13 @@ async function handleGolem(interaction,sub,config){
       if(g.club_id){
         const member=await client.query("SELECT 1 FROM economy_club_members WHERE club_id=$1 AND user_id=$2",[g.club_id,userId]);
         if(member.rowCount){
-          for(const [key,qty] of Object.entries(items))await client.query("INSERT INTO economy_club_storage(club_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(club_id,item_key) DO UPDATE SET quantity=economy_club_storage.quantity+EXCLUDED.quantity,updated_at=NOW()",[g.club_id,key,qty]);
+          const stored=await client.query("SELECT COALESCE(SUM(quantity),0)::bigint AS total FROM economy_club_storage WHERE club_id=$1",[g.club_id]);
+          const storageUpgrade=await client.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='storage'",[g.club_id]);
+          let remaining=Math.max(0,1000+Number(storageUpgrade.rows[0]?.level||0)*5000-Number(stored.rows[0].total));
+          for(const [key,qty] of Object.entries(items)){
+            const accepted=Math.min(remaining,qty);if(accepted>0)await client.query("INSERT INTO economy_club_storage(club_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(club_id,item_key) DO UPDATE SET quantity=economy_club_storage.quantity+EXCLUDED.quantity,updated_at=NOW()",[g.club_id,key,accepted]);
+            remaining-=accepted;
+          }
         }else{
           for(const [key,qty] of Object.entries(items))await client.query("INSERT INTO economy_global_inventory(user_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",[userId,key,qty]);
         }
