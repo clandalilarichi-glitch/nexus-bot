@@ -86,7 +86,7 @@ async function walletChange(client,userId,amount,type,guildId,metadata={}){
   return Number(updated.rows[0].balance);
 }
 async function getMembership(client,userId,lock=false){
-  const r=await client.query(`SELECT c.*,m.role_key FROM economy_club_members m JOIN economy_clubs c USING(club_id) WHERE m.user_id=$1 ${lock?"FOR UPDATE OF m,c":""} LIMIT 1`,[userId]);
+  const r=await client.query(`SELECT c.*,m.role_key FROM economy_club_members m JOIN economy_clubs c USING(club_id) WHERE m.user_id=$1 LIMIT 1 ${lock?"FOR UPDATE OF m,c":""}`,[userId]);
   return r.rows[0]||null;
 }
 function clubLevelXp(level,base){return Math.max(1,level)*base;}
