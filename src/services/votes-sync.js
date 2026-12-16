@@ -1,5 +1,6 @@
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
+import { EmbedBuilder } from "discord.js";
 
 let running = false;
 
@@ -108,7 +109,34 @@ async function applyVote(event) {
   } finally { client.release(); }
 }
 
-export async function processVoteEvents() {
+async function publishVoteNotice(discordClient,event,result) {
+  if(!discordClient||!result?.success||!result.coins) return;
+  const settings=await pool.query(
+    "SELECT guild_id,vote_channel_id,image_url FROM votes_settings WHERE enabled=TRUE AND show_public_notice=TRUE AND vote_channel_id IS NOT NULL"
+  );
+  for(const config of settings.rows){
+    const guild=discordClient.guilds.cache.get(config.guild_id);
+    if(!guild)continue;
+    const member=await guild.members.fetch(event.userId).catch(()=>null);
+    if(!member)continue;
+    const channel=await guild.channels.fetch(config.vote_channel_id).catch(()=>null);
+    if(!channel||!channel.isTextBased()||!channel.send)continue;
+    const embed=new EmbedBuilder()
+      .setColor(0x5865F2)
+      .setTitle("¡Gracias por votar por NEXUS BOT!")
+      .setDescription(member.toString()+" ha apoyado a NEXUS BOT en Top.gg. ¡Gracias por ayudar a que la comunidad siga creciendo!")
+      .addFields(
+        {name:"Recompensa recibida",value:"**"+Number(result.coins).toLocaleString("es-ES")+" monedas** y **"+Number(result.xp).toLocaleString("es-ES")+" XP**",inline:false},
+        {name:"Racha de votos",value:"**"+result.streak+"** votos consecutivos",inline:true},
+        {name:"Objetivo semanal",value:"**"+result.weeklyVotes+"/7** votos",inline:true}
+      )
+      .setTimestamp(new Date());
+    if(config.image_url&&/^https:\/\//i.test(config.image_url))embed.setImage(config.image_url);
+    await channel.send({embeds:[embed]}).catch(error=>console.error("[VOTOS] No se pudo publicar el aviso en "+guild.id+":",error?.message||error));
+  }
+}
+
+export async function processVoteEvents(discordClient) {
   const url = getVotesUrl();
   if (!url || running) return { skipped: true };
   running = true;
@@ -123,7 +151,7 @@ export async function processVoteEvents() {
     let completed = 0;
     for (const event of payload.events) {
       let result = null, error = null;
-      try { result = await applyVote(event); }
+      try { result = await applyVote(event); if(result?.success) await publishVoteNotice(discordClient,event,result); }
       catch (cause) { error = String(cause?.message || "No se pudo procesar el voto.").slice(0,300); }
       const ack = await fetch(url, {
         method: "POST",
