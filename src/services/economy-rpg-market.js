@@ -157,7 +157,7 @@ async function sellToolListing(interaction,settings) {
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
-    const count=await client.query("SELECT COUNT(*)::int AS total FROM economy_market_listings WHERE seller_id=$1 AND status='active' AND expires_at>NOW()",[interaction.user.id]);
+    const count=await client.query("SELECT COUNT(*)::int AS total FROM economy_market_listings WHERE seller_id=$1 AND status='active' AND expires_at>NOW() AND metadata->>'guild_id'=$2",[interaction.user.id,interaction.guildId]);
     if(Number(count.rows[0].total)>=cfg.max_active_listings){await client.query("ROLLBACK");await interaction.reply({content:"Has alcanzado el máximo de anuncios activos permitido.",ephemeral:true});return;}
     const tool=await client.query(
       `SELECT ii.instance_id,ii.item_key,ii.durability,ii.max_durability,ii.upgrade_level,i.name
@@ -281,7 +281,6 @@ export async function handleEconomyRpgMarketInteraction(interaction) {
   if(interaction.isAutocomplete()){
     if(interaction.commandName==="market"&&interaction.options.getSubcommand(false)==="sell") await autocompleteMarketItems(interaction);
     if(interaction.commandName==="market"&&interaction.options.getSubcommand(false)==="selltool") await autocompleteMarketTools(interaction);
-    if(interaction.commandName==="market"&&interaction.options.getSubcommand(false)==="selltool") await autocompleteMarketTools(interaction);
     return;
   }
   if(!interaction.isChatInputCommand()||interaction.commandName!=="market") return;
@@ -292,7 +291,6 @@ export async function handleEconomyRpgMarketInteraction(interaction) {
     const sub=interaction.options.getSubcommand();
     if(sub==="browse") await browseMarket(interaction,interaction.options.getString("buscar")||"");
     else if(sub==="sell") await sellListing(interaction,settings);
-    else if(sub==="selltool") await sellToolListing(interaction,settings);
     else if(sub==="selltool") await sellToolListing(interaction,settings);
     else if(sub==="buy") await buyListing(interaction);
     else if(sub==="cancel") await cancelListing(interaction);
