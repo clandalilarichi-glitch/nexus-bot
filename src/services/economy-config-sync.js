@@ -155,6 +155,7 @@ export async function syncEconomyConfigurations() {
           if (foundItems.rowCount !== new Set(itemKeys).size) throw new Error("Una receta RPG utiliza objetos inexistentes o inactivos: " + recipe.recipe_key);
           const output = foundItems.rows.find(item => item.item_key === recipe.output_item_key);
           if (!output || ["egg","pet"].includes(output.item_type)) throw new Error("El resultado de la receta no es compatible con fabricación: " + recipe.recipe_key);
+          if (recipe.output_quantity > (output.item_type === "tool" ? 10 : 1000)) throw new Error("La cantidad de resultado supera el límite seguro de la receta: " + recipe.recipe_key);
           await client.query(
             `INSERT INTO economy_recipes
              (recipe_key,output_item_key,output_quantity,required_level,duration_seconds,active,metadata)
