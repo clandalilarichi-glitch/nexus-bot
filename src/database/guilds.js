@@ -45,12 +45,12 @@ export async function registerGuild(guild) {
       `
         INSERT INTO guild_settings (guild_id, premium_status)
         VALUES (
-          $1,
+          $1::VARCHAR(20),
           CASE
-            WHEN $1 = ANY($2::VARCHAR[])
+            WHEN $1::VARCHAR(20) = ANY($2::VARCHAR[])
               OR EXISTS (
                 SELECT 1 FROM control_premium_entitlements
-                WHERE guild_id = $1 AND status = 'premium_permanent'
+                WHERE guild_id = $1::VARCHAR(20) AND status = 'premium_permanent'
               )
             THEN 'premium_permanent'
             ELSE 'free'
@@ -62,7 +62,7 @@ export async function registerGuild(guild) {
             WHEN guild_settings.guild_id = ANY($2::VARCHAR[])
               OR EXISTS (
                 SELECT 1 FROM control_premium_entitlements
-                WHERE guild_id = $1 AND status = 'premium_permanent'
+                WHERE guild_id = $1::VARCHAR(20) AND status = 'premium_permanent'
               )
             THEN 'premium_permanent'
             ELSE guild_settings.premium_status
