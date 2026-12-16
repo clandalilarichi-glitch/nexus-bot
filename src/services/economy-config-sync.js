@@ -16,7 +16,7 @@ function getEconomyConfigUrl() {
   } catch { return null; }
 }
 
-export async function syncEconomyConfigurations() {
+export async function syncEconomyConfigurations(discordClient = null) {
   const url = getEconomyConfigUrl();
   if (!url) return { skipped: true, reason: "integration_not_configured" };
   if (syncInProgress) return { skipped: true, reason: "sync_in_progress" };
@@ -461,6 +461,7 @@ export async function syncEconomyConfigurations() {
     let applied = 0, skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !Array.isArray(entry?.items)) { skipped++; continue; }
+      if (discordClient && !discordClient.guilds.cache.has(entry.guildId)) { skipped++; continue; }
       const robbery = entry.robbery || { success_chance_percent: 50, cooldown_minutes: 60, max_amount: 5000, fine_percent: 25 };
       if (!Number.isSafeInteger(robbery.success_chance_percent) || robbery.success_chance_percent < 1 || robbery.success_chance_percent > 100 ||
           !Number.isSafeInteger(robbery.cooldown_minutes) || robbery.cooldown_minutes < 1 || robbery.cooldown_minutes > 10080 ||
