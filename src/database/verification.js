@@ -64,3 +64,10 @@ export async function setVerificationPanelMessage(guildId, channelId, messageId)
     [guildId, channelId, messageId]
   );
 }
+
+export async function clearVerificationPanelMessage(guildId) {
+  await pool.query(
+    "UPDATE verification_settings SET panel_channel_id=NULL, panel_message_id=NULL, updated_at=NOW() WHERE guild_id=$1",
+    [guildId]
+  );
+}
