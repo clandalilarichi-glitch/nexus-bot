@@ -306,18 +306,39 @@ async function handleBuy(interaction) {
 }
 
 async function handleInventory(interaction) {
-  const result = await pool.query(
-    "SELECT i.item_key,i.quantity,e.name,e.description,e.item_type,e.rarity FROM economy_global_inventory i JOIN economy_items e ON e.item_key=i.item_key WHERE i.user_id=$1 AND i.quantity>0 ORDER BY e.item_type,e.rarity,e.name",
-    [interaction.user.id]
-  );
-  if (!result.rowCount) {
+  const [result,tools] = await Promise.all([
+    pool.query(
+      "SELECT i.item_key,i.quantity,e.name,e.description,e.item_type,e.rarity FROM economy_global_inventory i JOIN economy_items e ON e.item_key=i.item_key WHERE i.user_id=$1 AND i.quantity>0 ORDER BY e.item_type,e.rarity,e.name",
+      [interaction.user.id]
+    ),
+    pool.query(
+      `SELECT i.item_key,i.name,i.rarity,COUNT(ii.instance_id)::integer AS quantity,
+              MIN(ii.durability) AS min_durability,MAX(ii.max_durability) AS max_durability,
+              MAX(ii.upgrade_level)::integer AS upgrade_level
+       FROM economy_item_instances ii
+       JOIN economy_items i ON i.item_key=ii.item_key
+       WHERE ii.user_id=$1 AND ii.market_listing_id IS NULL AND i.item_type='tool'
+       GROUP BY i.item_key,i.name,i.rarity
+       ORDER BY i.rarity,i.name`,
+      [interaction.user.id]
+    )
+  ]);
+  if (!result.rowCount && !tools.rowCount) {
     await interaction.reply({ content: "Tu inventario global está vacío. Puedes conseguir artículos en las tiendas o mediante actividades RPG.", ephemeral: true });
     return;
   }
   const lines = result.rows.map(item =>
     "• **" + item.name + "** × " + item.quantity + " · " + item.rarity + " · " + item.item_key
   );
-  await interaction.reply({ content: "**Tu inventario global**\n" + lines.join("\n"), ephemeral: true });
+  const toolLines = tools.rows.map(tool =>
+    "🔧 **" + tool.name + "** × " + tool.quantity + " · " + tool.rarity +
+    " · Nivel " + Number(tool.upgrade_level || 0) +
+    (tool.min_durability===null ? "" : " · Durabilidad mínima " + tool.min_durability + "/" + tool.max_durability)
+  );
+  const sections=[];
+  if(lines.length) sections.push("**Objetos y materiales**\n"+lines.join("\n"));
+  if(toolLines.length) sections.push("**Herramientas**\n"+toolLines.join("\n"));
+  await interaction.reply({ content: "**Tu inventario global**\n\n" + sections.join("\n\n"), ephemeral: true });
 }
 
 const ACTIVITY_CONFIG = {
