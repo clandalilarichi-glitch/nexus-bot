@@ -137,8 +137,20 @@ export async function handleVerificationInteraction(interaction) {
       return true;
     }
     if (isStart) {
+      const guildSettings = await getGuildSettings(interaction.guildId);
+      const premium = guildSettings?.premium_status === "premium_permanent";
+      const premiumOptions = settings.method !== "buttons" || settings.auto_kick || settings.block_suspicious_accounts;
+      if (premiumOptions && !premium) {
+        await interaction.reply({ content: "Esta opción requiere NEXUS BOT PREMIUM.", ephemeral: true });
+        return true;
+      }
       if (settings.method === "buttons") await completeVerification(interaction, settings);
       else await startChallenge(interaction, settings);
+      return true;
+    }
+    const guildSettings = await getGuildSettings(interaction.guildId);
+    if (guildSettings?.premium_status !== "premium_permanent") {
+      await interaction.reply({ content: "Esta opción requiere NEXUS BOT PREMIUM.", ephemeral: true });
       return true;
     }
     const key = sessionKey(interaction.guildId, interaction.user.id);
