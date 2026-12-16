@@ -12,14 +12,41 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function toggleRole(interaction, roleId) {
+async function toggleRole(interaction, roleId, panel) {
   const role = await interaction.guild.roles.fetch(roleId);
-  if (!isManageableRole(interaction.member, role)) {
+  const member = await interaction.guild.members.fetch(interaction.user.id);
+  if (!isManageableRole(member, role)) {
     await replyEphemeral(interaction, "Ese rol no existe o NEXUS BOT no tiene permiso para gestionarlo.");
     return;
   }
 
-  const member = await interaction.guild.members.fetch(interaction.user.id);
+  if (panel.selection_mode === "single") {
+    if (member.roles.cache.has(role.id)) {
+      await member.roles.remove(role, "Rol autogestionado mediante Comunidad");
+      await replyEphemeral(interaction, "Se ha retirado el rol **" + role.name + "**.");
+      return;
+    }
+
+    const configuredRoleIds = (Array.isArray(panel.role_options) ? panel.role_options : [])
+      .map((option) => option.roleId)
+      .filter((id) => id !== role.id && member.roles.cache.has(id));
+
+    const otherRoles = await Promise.all(
+      configuredRoleIds.map((id) => interaction.guild.roles.fetch(id))
+    );
+    if (otherRoles.some((otherRole) => !isManageableRole(member, otherRole))) {
+      await replyEphemeral(interaction, "No se pudo actualizar tu selección de roles. Comprueba la jerarquía de roles del bot.");
+      return;
+    }
+
+    if (otherRoles.length) {
+      await member.roles.remove(otherRoles, "Selección única de roles de Comunidad");
+    }
+    await member.roles.add(role, "Selección única de roles de Comunidad");
+    await replyEphemeral(interaction, "Se ha actualizado tu rol a **" + role.name + "**.");
+    return;
+  }
+
   if (member.roles.cache.has(role.id)) {
     await member.roles.remove(role, "Rol autogestionado mediante Comunidad");
     await replyEphemeral(interaction, "Se ha retirado el rol **" + role.name + "**.");
@@ -60,7 +87,7 @@ export async function handleCommunityRoleInteraction(interaction) {
         return true;
       }
 
-      await toggleRole(interaction, roleId);
+      await toggleRole(interaction, roleId, panel);
       return true;
     }
 
