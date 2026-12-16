@@ -282,6 +282,23 @@ const ECONOMY_RPG_SCHEMA = `
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
 
+  CREATE TABLE IF NOT EXISTS economy_market_history (
+    history_id BIGSERIAL PRIMARY KEY,
+    listing_id UUID,
+    actor_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id),
+    counterparty_id VARCHAR(20) REFERENCES economy_profiles(user_id),
+    item_key VARCHAR(80) NOT NULL,
+    event_type VARCHAR(24) NOT NULL CHECK (event_type IN ('listed','purchased','cancelled','expired')),
+    quantity BIGINT NOT NULL CHECK (quantity > 0),
+    total_price BIGINT NOT NULL DEFAULT 0 CHECK (total_price >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    metadata JSONB NOT NULL DEFAULT '{}'::JSONB
+  );
+  CREATE INDEX IF NOT EXISTS idx_economy_market_history_actor
+    ON economy_market_history(actor_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_economy_market_history_listing
+    ON economy_market_history(listing_id, created_at DESC);
+
   -- Clubs y recursos compartidos.
   CREATE TABLE IF NOT EXISTS economy_clubs (
     club_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
