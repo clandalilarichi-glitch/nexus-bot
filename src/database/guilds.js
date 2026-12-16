@@ -38,7 +38,8 @@ export async function registerGuild(guild) {
 
     const permanentPremiumGuildIds = [
       "1557156491130175500",
-      "1580645905869054167"
+      "1580645905869054167",
+      "1575161563474694184"
     ];
 
     await db.query(
