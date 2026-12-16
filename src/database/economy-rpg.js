@@ -488,7 +488,10 @@ const ECONOMY_RPG_SCHEMA = `
     ('explore_dragon_scale','Escama de dragón','Una escama extraordinaria de una criatura misteriosa.','treasure','legendary',560),
     ('wood_ebony','Madera de ébano','Una madera oscura, densa y muy resistente.','wood','uncommon',48),
     ('wood_redwood','Madera roja','Madera de árboles gigantes de gran calidad.','wood','rare',135),
-    ('wood_worldtree','Madera del árbol mundo','Una madera mítica casi imposible de obtener.','wood','legendary',500)
+    ('wood_worldtree','Madera del árbol mundo','Una madera mítica casi imposible de obtener.','wood','legendary',500),
+    ('hunt_wolf_pelt','Piel de lobo','Una piel resistente obtenida durante una cacería.','material','common',35),
+    ('hunt_boar_tusk','Colmillo de jabalí','Un colmillo duro y apreciado por artesanos.','material','uncommon',65),
+    ('hunt_shadow_fang','Colmillo sombrío','Un raro trofeo de una criatura de las zonas más peligrosas.','treasure','epic',240)
   ON CONFLICT (item_key) DO NOTHING;
 
   INSERT INTO economy_items (item_key,name,description,item_type,rarity,base_value,stackable,max_stack,active,metadata)
@@ -511,7 +514,8 @@ const ECONOMY_RPG_SCHEMA = `
     ('ancient_ruins','Ruinas antiguas','Restos de una civilización perdida entre la vegetación.','exploration',5,10,600,TRUE,'{"requires_location_key":"whispering_forest"}'::jsonb),
     ('dragon_vale','Valle del dragón','Un valle remoto lleno de vestigios de criaturas legendarias.','exploration',10,20,900,TRUE,'{"requires_location_key":"ancient_ruins"}'::jsonb),
     ('redwood_grove','Arboleda roja','Un bosque de árboles gigantes y madera resistente.','woodcutting',5,10,600,TRUE,'{"requires_location_key":"forest_grove"}'::jsonb),
-    ('worldtree_sanctuary','Santuario del árbol mundo','Un santuario protegido donde crecen árboles ancestrales.','woodcutting',10,20,900,TRUE,'{"requires_location_key":"redwood_grove"}'::jsonb)
+    ('worldtree_sanctuary','Santuario del árbol mundo','Un santuario protegido donde crecen árboles ancestrales.','woodcutting',10,20,900,TRUE,'{"requires_location_key":"redwood_grove"}'::jsonb),
+    ('starter_hunting_grounds','Pradera de caza','Una pradera segura donde rastrear pequeñas criaturas.','hunting',1,10,900,TRUE,'{}'::jsonb)
   ON CONFLICT (location_key) DO NOTHING;
 
   UPDATE economy_locations
@@ -558,7 +562,10 @@ const ECONOMY_RPG_SCHEMA = `
     ('redwood_grove','wood_redwood',1,1,30),
     ('redwood_grove','wood_worldtree',1,1,5),
     ('worldtree_sanctuary','wood_redwood',1,2,70),
-    ('worldtree_sanctuary','wood_worldtree',1,1,30)
+    ('worldtree_sanctuary','wood_worldtree',1,1,30),
+    ('starter_hunting_grounds','hunt_wolf_pelt',1,2,65),
+    ('starter_hunting_grounds','hunt_boar_tusk',1,1,30),
+    ('starter_hunting_grounds','hunt_shadow_fang',1,1,5)
   ON CONFLICT (location_key,item_key) DO NOTHING;
 
   INSERT INTO economy_recipes (recipe_key,output_item_key,output_quantity,required_level,duration_seconds,active,metadata)
