@@ -445,8 +445,9 @@ async function handleGolem(interaction,sub,config){
       if(g.maintenance_due_at&&new Date(g.maintenance_due_at)>new Date())throw new Error("Todavía no necesita mantenimiento.");
       if(golemSettings.maintenance_cost>0)await walletChange(client,userId,-golemSettings.maintenance_cost,"golem_maintenance",guildId,{golem_id:golemId});
       await client.query("UPDATE economy_golems SET maintenance_due_at=NOW()+($2::int * INTERVAL '1 hour'),active=TRUE WHERE golem_id=$1",[golemId,golemSettings.maintenance_interval_hours]);
+      return golemSettings.maintenance_interval_hours;
     });
-    return interaction.reply({content:"Mantenimiento completado. El gólem vuelve a trabajar durante "+(await pool.query("SELECT settings_snapshot FROM economy_golems WHERE golem_id=$1",[golemId])).rows[0]?.settings_snapshot?.maintenance_interval_hours+" horas.",ephemeral:false});
+    return interaction.reply({content:"Mantenimiento completado. El gólem vuelve a trabajar durante "+result+" horas.",ephemeral:false});
   }
   if(sub==="upgrade"){
     const result=await withTransaction(async client=>{
