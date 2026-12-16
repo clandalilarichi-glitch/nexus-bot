@@ -18,6 +18,7 @@ import { economyRpgCommunityCommandDefinitions, handleEconomyRpgCommunityInterac
 import { economyRpgItemsCommandDefinitions, handleEconomyRpgItemsInteraction } from "./services/economy-rpg-items.js";
 import { economyRpgBossCommandDefinitions, handleEconomyRpgBossInteraction } from "./services/economy-rpg-bosses.js";
 import { economyRpgRaceCommandDefinitions, handleEconomyRpgRaceInteraction } from "./services/economy-rpg-races.js";
+import { economyLotteryCommandDefinitions, handleEconomyLotteryInteraction, processEconomyLottery } from "./services/economy-lottery.js";
 import { processVoiceActivityRewards, rewardChatActivity, seedVoiceActivity } from "./services/economy-activity.js";
 import { processRoleSalaryPayments } from "./services/economy-salaries.js";
 import {
@@ -63,6 +64,7 @@ let economySyncTimer = null;
 let voiceActivityTimer = null;
 let roleSalaryTimer = null;
 let marketAuctionTimer = null;
+let lotteryTimer = null;
 let vanityRefreshTimer = null;
 let isShuttingDown = false;
 
@@ -113,7 +115,7 @@ async function syncGlobalStats() {
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -201,6 +203,10 @@ client.once("ready", async (readyClient) => {
     void processExpiredMarketAuctions().catch(error => console.error("[MERCADO RPG · SUBASTAS] Error al procesar cierres:", error));
   }, 60 * 1000);
   marketAuctionTimer.unref?.();
+  if (lotteryTimer) clearInterval(lotteryTimer);
+  void processEconomyLottery();
+  lotteryTimer = setInterval(() => { void processEconomyLottery(); }, 60 * 1000);
+  lotteryTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
   levelsSyncTimer = setInterval(() => {
@@ -236,6 +242,7 @@ client.on("interactionCreate", (interaction) => {
   void handleEconomyRpgItemsInteraction(interaction);
   void handleEconomyRpgBossInteraction(interaction);
   void handleEconomyRpgRaceInteraction(interaction);
+  void handleEconomyLotteryInteraction(interaction);
   void handleEconomyRpgCommunityInteraction(interaction).catch((error) => {
     console.error("[ECONOMÍA RPG · CLUBS/GÓLEMS] Error procesando comando:", error);
   });
