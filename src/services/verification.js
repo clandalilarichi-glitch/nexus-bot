@@ -39,6 +39,12 @@ async function completeVerification(interaction, settings) {
     await sendVerificationLog(guild, settings, member, false, "Cuenta por debajo de la antigüedad mínima");
     return;
   }
+  if (settings.unverified_role_id && member.roles.cache.has(settings.unverified_role_id)) {
+    const pendingRole = await guild.roles.fetch(settings.unverified_role_id).catch(() => null);
+    if (pendingRole?.editable && !pendingRole.managed) {
+      await member.roles.remove(pendingRole, "Verificación completada mediante NEXUS BOT");
+    }
+  }
   await member.roles.add(role, "Verificación completada mediante NEXUS BOT");
   await interaction.reply({ content: "¡Verificación completada! Ya tienes acceso al servidor.", ephemeral: true });
   await sendVerificationLog(guild, settings, member, true, "Rol de verificado asignado");
@@ -125,6 +131,23 @@ async function startChallenge(interaction, settings) {
     .setMaxLength(100);
   modal.addComponents(new ActionRowBuilder().addComponents(field));
   await interaction.showModal(modal);
+}
+
+export async function handleVerificationMemberAdd(member) {
+  try {
+    const settings = await getVerificationSettings(member.guild.id);
+    if (!settings?.enabled || !settings.unverified_role_id) return false;
+    const role = await member.guild.roles.fetch(settings.unverified_role_id).catch(() => null);
+    if (!role || !role.editable || role.managed) {
+      console.warn(`[VERIFICACIÓN] No se pudo asignar el rol de acceso restringido en ${member.guild.id}.`);
+      return false;
+    }
+    await member.roles.add(role, "Acceso pendiente de verificación NEXUS BOT");
+    return true;
+  } catch (error) {
+    console.error("[VERIFICACIÓN] No se pudo aplicar el rol de acceso restringido:", error);
+    return false;
+  }
 }
 
 export async function handleVerificationInteraction(interaction) {
