@@ -385,7 +385,7 @@ export async function syncEconomyConfigurations() {
         normalizedRpgActivities[key] = setting;
       }
       if (!validRpg) { skipped++; continue; }
-      const market = { enabled:true, listing_fee_percent:2, sale_tax_percent:5, max_active_listings:10, listing_duration_hours:168, min_unit_price:1, max_unit_price:100000000, allow_auctions:true, auction_min_increment:10, auction_duration_hours:48, max_quantity:10000, ...(rpg.market_settings || {}) };
+      const market = { enabled:true, listing_fee_percent:2, sale_tax_percent:5, max_active_listings:10, listing_duration_hours:168, min_unit_price:1, max_unit_price:100000000, allow_auctions:false, auction_min_increment:10, auction_duration_hours:48, max_quantity:10000, ...(rpg.market_settings || {}) };
       const marketRanges = { listing_fee_percent:[0,25], sale_tax_percent:[0,25], max_active_listings:[1,100], listing_duration_hours:[1,720], min_unit_price:[1,1000000000], max_unit_price:[1,1000000000], auction_min_increment:[1,1000000000], auction_duration_hours:[1,168], max_quantity:[1,1000000] };
       let validMarket = typeof market.enabled === "boolean" && typeof market.allow_auctions === "boolean";
       for (const [key,[min,max]] of Object.entries(marketRanges)) if (!Number.isSafeInteger(market[key]) || market[key] < min || market[key] > max) validMarket = false;
