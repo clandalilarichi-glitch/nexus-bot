@@ -36,6 +36,7 @@ import { handleModerationInteraction, registerModerationCommands } from "./servi
 import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } from "./services/levels.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
+import { processLevelsAdminActions } from "./services/levels-admin-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
 import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
 import { syncEconomyConfigurations } from "./services/economy-config-sync.js";
@@ -63,6 +64,7 @@ let premiumSyncTimer = null;
 let communitySyncTimer = null;
 let communityChannelsSyncTimer = null;
 let levelsSyncTimer = null;
+let levelsAdminTimer = null;
 let ticketsSyncTimer = null;
 let ticketsSweepTimer = null;
 let ticketsCleanupTimer = null;
@@ -152,6 +154,7 @@ client.once("ready", async (readyClient) => {
   await syncPremiumEntitlements();
   await syncCommunityConfigurations(readyClient);
   await syncLevelsConfigurations(readyClient);
+  await processLevelsAdminActions(readyClient);
   await syncTicketsConfigurations(readyClient);
   await syncInvitesConfigurations(readyClient, false, true);
   await syncEconomyConfigurations(readyClient);
@@ -231,6 +234,10 @@ client.once("ready", async (readyClient) => {
     void syncLevelsConfigurations(client);
   }, 60 * 1000);
   levelsSyncTimer.unref?.();
+
+  if (levelsAdminTimer) clearInterval(levelsAdminTimer);
+  levelsAdminTimer = setInterval(() => { void processLevelsAdminActions(client); }, 30 * 1000);
+  levelsAdminTimer.unref?.();
 
   if (premiumSyncTimer) clearInterval(premiumSyncTimer);
   premiumSyncTimer = setInterval(() => {
