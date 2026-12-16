@@ -97,6 +97,7 @@ async function getMembership(client,userId,lock=false){
 }
 function clubLevelXp(level,base){return Math.max(1,level)*base;}
 function getClubSettings(club){return {...CLUB_DEFAULTS,...(club?.settings_snapshot||{})};}
+function getGolemSettings(golem,fallback){return {...GOLEM_DEFAULTS,...fallback,...(golem?.settings_snapshot||{})};}
 async function addClubXp(client,club,amount,base){
   const currentXp=Number(club.xp)+Math.max(0,amount),level=Number(club.level);
   const discriminant=Math.pow(2*level-1,2)+(8*currentXp/base);
@@ -368,7 +369,7 @@ async function handleGolem(interaction,sub,config){
       if(Number(count.rows[0].count)>=config.golems.max_per_user)throw new Error("Has alcanzado el límite de gólems por jugador.");
       await walletChange(client,userId,-config.golems.purchase_cost,"golem_purchase",guildId,{location_key:locationKey});
       const due=new Date(Date.now()+config.golems.maintenance_interval_hours*3600000);
-      const created=await client.query("INSERT INTO economy_golems(owner_id,location_key,name,maintenance_due_at,metadata) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING golem_id",[userId,locationKey,name,due,JSON.stringify({storage:{}})]);
+      const created=await client.query("INSERT INTO economy_golems(owner_id,location_key,name,maintenance_due_at,metadata,settings_snapshot) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb) RETURNING golem_id",[userId,locationKey,name,due,JSON.stringify({storage:{}}),JSON.stringify({collection_interval_minutes:config.golems.collection_interval_minutes,max_storage_per_golem:config.golems.max_storage_per_golem,maintenance_interval_hours:config.golems.maintenance_interval_hours,maintenance_cost:config.golems.maintenance_cost,upgrade_base_cost:config.golems.upgrade_base_cost,max_level:config.golems.max_level})]);
       return created.rows[0].golem_id;
     });
     return interaction.reply({content:"🤖 Has comprado **"+name+"**. ID: `"+result+"`. Su primer mantenimiento será necesario en "+config.golems.maintenance_interval_hours+" h.",ephemeral:false});
@@ -384,15 +385,15 @@ async function handleGolem(interaction,sub,config){
     const result=await withTransaction(async client=>{
       const found=await client.query("SELECT g.*,l.activity_type,l.name AS location_name FROM economy_golems g JOIN economy_locations l USING(location_key) WHERE g.golem_id=$1 AND g.owner_id=$2 FOR UPDATE",[golemId,userId]);
       if(!found.rowCount)throw new Error("No se encontró ese gólem.");
-      const g=found.rows[0];
+      const g=found.rows[0],golemSettings=getGolemSettings(g,config.golems);
       if(g.active===false)throw new Error("Este gólem está desactivado.");
       if(!config.golems.allowed_activities.includes(g.activity_type)||!isRpgActivityEnabled(config,g.activity_type))throw new Error("La actividad de la zona de este gólem no está permitida en este servidor.");
       if(g.maintenance_due_at&&new Date(g.maintenance_due_at)<=new Date())throw new Error("Necesita mantenimiento antes de volver a recolectar.");
       const now=Date.now(),last=g.last_collected_at?new Date(g.last_collected_at).getTime():new Date(g.created_at).getTime();
-      const elapsed=Math.floor((now-last)/(config.golems.collection_interval_minutes*60000));
+      const elapsed=Math.floor((now-last)/(golemSettings.collection_interval_minutes*60000));
       if(elapsed<1)throw new Error("Aún no ha terminado su intervalo de recolección. Vuelve más tarde.");
       const intervals=Math.min(elapsed,24);
-      const capacity=config.golems.max_storage_per_golem*Number(g.level);
+      const capacity=golemSettings.max_storage_per_golem*Number(g.level);
       const loot=await client.query("SELECT lt.item_key,lt.min_quantity,lt.max_quantity,lt.drop_weight,i.name,i.active FROM economy_loot_tables lt JOIN economy_items i USING(item_key) WHERE lt.location_key=$1 AND i.active=TRUE ORDER BY lt.id",[g.location_key]);
       if(!loot.rowCount)throw new Error("Esta zona no tiene recursos configurados para recolectar.");
       let collected=0;const items={};
@@ -440,20 +441,20 @@ async function handleGolem(interaction,sub,config){
     await withTransaction(async client=>{
       const row=await client.query("SELECT * FROM economy_golems WHERE golem_id=$1 AND owner_id=$2 FOR UPDATE",[golemId,userId]);
       if(!row.rowCount)throw new Error("No se encontró ese gólem.");
-      const g=row.rows[0];
+      const g=row.rows[0],golemSettings=getGolemSettings(g,config.golems);
       if(g.maintenance_due_at&&new Date(g.maintenance_due_at)>new Date())throw new Error("Todavía no necesita mantenimiento.");
-      if(config.golems.maintenance_cost>0)await walletChange(client,userId,-config.golems.maintenance_cost,"golem_maintenance",guildId,{golem_id:golemId});
-      await client.query("UPDATE economy_golems SET maintenance_due_at=NOW()+($2::int * INTERVAL '1 hour'),active=TRUE WHERE golem_id=$1",[golemId,config.golems.maintenance_interval_hours]);
+      if(golemSettings.maintenance_cost>0)await walletChange(client,userId,-golemSettings.maintenance_cost,"golem_maintenance",guildId,{golem_id:golemId});
+      await client.query("UPDATE economy_golems SET maintenance_due_at=NOW()+($2::int * INTERVAL '1 hour'),active=TRUE WHERE golem_id=$1",[golemId,golemSettings.maintenance_interval_hours]);
     });
-    return interaction.reply({content:"Mantenimiento completado. El gólem vuelve a trabajar durante "+config.golems.maintenance_interval_hours+" horas.",ephemeral:false});
+    return interaction.reply({content:"Mantenimiento completado. El gólem vuelve a trabajar durante "+(await pool.query("SELECT settings_snapshot FROM economy_golems WHERE golem_id=$1",[golemId])).rows[0]?.settings_snapshot?.maintenance_interval_hours+" horas.",ephemeral:false});
   }
   if(sub==="upgrade"){
     const result=await withTransaction(async client=>{
-      const row=await client.query("SELECT level FROM economy_golems WHERE golem_id=$1 AND owner_id=$2 FOR UPDATE",[golemId,userId]);
+      const row=await client.query("SELECT level,settings_snapshot FROM economy_golems WHERE golem_id=$1 AND owner_id=$2 FOR UPDATE",[golemId,userId]);
       if(!row.rowCount)throw new Error("No se encontró ese gólem.");
-      const level=Number(row.rows[0].level);
-      if(level>=config.golems.max_level)throw new Error("Este gólem ya alcanzó el nivel máximo.");
-      const cost=config.golems.upgrade_base_cost*level;
+      const level=Number(row.rows[0].level),golemSettings=getGolemSettings(row.rows[0],config.golems);
+      if(level>=golemSettings.max_level)throw new Error("Este gólem ya alcanzó el nivel máximo.");
+      const cost=golemSettings.upgrade_base_cost*level;
       await walletChange(client,userId,-cost,"golem_upgrade",guildId,{golem_id:golemId,level:level+1});
       await client.query("UPDATE economy_golems SET level=level+1 WHERE golem_id=$1",[golemId]);
       return {level:level+1,cost};
