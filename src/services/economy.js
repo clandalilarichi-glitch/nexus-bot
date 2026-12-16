@@ -47,33 +47,37 @@ async function ensureWeeklyMissions(guildId, weekKey) {
 
 export async function recordWeeklyMissionProgress({ guildId, userId, type, amount = 1 }) {
   if (!guildId || !userId || !Number.isSafeInteger(amount) || amount <= 0) return;
-  const weekKey = getMadridWeekKey();
-  await ensureWeeklyMissions(guildId, weekKey);
-  await pool.query(
-    `INSERT INTO economy_mission_progress
-     (guild_id, user_id, week_key, mission_key, progress, completed_at)
-     SELECT $1, $2, $3, mission_key, LEAST($4, target),
-            CASE WHEN LEAST($4, target) >= target THEN NOW() ELSE NULL END
-     FROM economy_weekly_missions
-     WHERE guild_id = $1 AND week_key = $3 AND mission_type = $5
-     ON CONFLICT (guild_id, user_id, week_key, mission_key)
-     DO UPDATE SET
-       progress = LEAST(
-         (SELECT target FROM economy_weekly_missions
-          WHERE guild_id=EXCLUDED.guild_id AND week_key=EXCLUDED.week_key
-            AND mission_key=EXCLUDED.mission_key),
-         economy_mission_progress.progress + EXCLUDED.progress),
-       completed_at = CASE
-         WHEN economy_mission_progress.progress + EXCLUDED.progress >=
+  try {
+    const weekKey = getMadridWeekKey();
+    await ensureWeeklyMissions(guildId, weekKey);
+    await pool.query(
+      `INSERT INTO economy_mission_progress
+       (guild_id, user_id, week_key, mission_key, progress, completed_at)
+       SELECT $1, $2, $3, mission_key, LEAST($4, target),
+              CASE WHEN LEAST($4, target) >= target THEN NOW() ELSE NULL END
+       FROM economy_weekly_missions
+       WHERE guild_id = $1 AND week_key = $3 AND mission_type = $5
+       ON CONFLICT (guild_id, user_id, week_key, mission_key)
+       DO UPDATE SET
+         progress = LEAST(
            (SELECT target FROM economy_weekly_missions
             WHERE guild_id=EXCLUDED.guild_id AND week_key=EXCLUDED.week_key
-              AND mission_key=EXCLUDED.mission_key)
-         THEN COALESCE(economy_mission_progress.completed_at, NOW())
-         ELSE economy_mission_progress.completed_at END,
-       updated_at = NOW()`,
-    [guildId, userId, weekKey, amount, type]
-  );
-  await recordRpgMissionProgress({ userId, type, amount });
+              AND mission_key=EXCLUDED.mission_key),
+           economy_mission_progress.progress + EXCLUDED.progress),
+         completed_at = CASE
+           WHEN economy_mission_progress.progress + EXCLUDED.progress >=
+             (SELECT target FROM economy_weekly_missions
+              WHERE guild_id=EXCLUDED.guild_id AND week_key=EXCLUDED.week_key
+                AND mission_key=EXCLUDED.mission_key)
+           THEN COALESCE(economy_mission_progress.completed_at, NOW())
+           ELSE economy_mission_progress.completed_at END,
+         updated_at = NOW()`,
+      [guildId, userId, weekKey, amount, type]
+    );
+    await recordRpgMissionProgress({ userId, type, amount });
+  } catch (error) {
+    console.error("[ECONOMÍA] No se pudo actualizar el progreso de misiones tras la operación principal:", error);
+  }
 }
 
 function getMadridDateKey(date = new Date()) {
