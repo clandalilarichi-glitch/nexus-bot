@@ -41,10 +41,11 @@ export async function syncVerificationConfigurations(client) {
         await applyVerificationControlConfig(entry.guildId, entry.config, entry.updatedAt);
         applied++;
         const settings = await getVerificationSettings(entry.guildId);
-        if (settings?.enabled) {
-          const result = await publishVerificationPanel(client, entry.guildId);
-          if (result?.success) published++;
-          else { failed++; console.warn(`[VERIFICACIÓN] Panel no publicado en ${entry.guildId}: ${result?.reason || "motivo desconocido"}.`); }
+        const result = await publishVerificationPanel(client, entry.guildId);
+        if (result?.success) published++;
+        else if (result?.reason !== "module_disabled") {
+          failed++;
+          console.warn(`[VERIFICACIÓN] Panel no publicado en ${entry.guildId}: ${result?.reason || "motivo desconocido"}.`);
         }
       } catch (error) {
         failed++;
