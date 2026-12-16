@@ -31,6 +31,8 @@ export const economyRpgCommunityCommandDefinitions=[
     .addSubcommand(s=>s.setName("role").setDescription("Asigna o retira el cargo de oficial.")
       .addUserOption(o=>o.setName("miembro").setDescription("Miembro del club.").setRequired(true))
       .addStringOption(o=>o.setName("cargo").setDescription("Cargo que tendrá.").setRequired(true).addChoices({name:"Oficial",value:"officer"},{name:"Miembro",value:"member"})))
+    .addSubcommand(s=>s.setName("transfer").setDescription("Transfiere el liderazgo a otro miembro.")
+      .addUserOption(o=>o.setName("miembro").setDescription("Nuevo propietario del club.").setRequired(true)))
     .addSubcommand(s=>s.setName("upgrade").setDescription("Mejora las instalaciones del club.")
       .addStringOption(o=>o.setName("mejora").setDescription("Instalación que quieres mejorar.").setRequired(true).addChoices(...Object.entries(UPGRADE_INFO).map(([value,v])=>({name:v.name,value})))) )
     .addSubcommand(s=>s.setName("top").setDescription("Consulta el ranking global de clubs."))
@@ -148,10 +150,9 @@ async function handleClub(interaction,sub,config){
   }
   if(sub==="info"){
     const name=interaction.options.getString("club");
-    const result=await pool.query(name?
-      "SELECT c.*,COUNT(m.user_id)::int AS members FROM economy_clubs c LEFT JOIN economy_club_members m USING(club_id) WHERE lower(c.name)=lower($1) GROUP BY c.club_id":[
-      "SELECT c.*,COUNT(m.user_id)::int AS members FROM economy_clubs c LEFT JOIN economy_club_members m USING(club_id) WHERE c.club_id=(SELECT club_id FROM economy_club_members WHERE user_id=$1 LIMIT 1) GROUP BY c.club_id",userId
-    ]);
+    const result=name
+      ? await pool.query("SELECT c.*,COUNT(m.user_id)::int AS members FROM economy_clubs c LEFT JOIN economy_club_members m USING(club_id) WHERE lower(c.name)=lower($1) GROUP BY c.club_id",[name])
+      : await pool.query("SELECT c.*,COUNT(m.user_id)::int AS members FROM economy_clubs c LEFT JOIN economy_club_members m USING(club_id) WHERE c.club_id=(SELECT club_id FROM economy_club_members WHERE user_id=$1 LIMIT 1) GROUP BY c.club_id",[userId]);
     if(!result.rowCount) return interaction.reply({content:"No se encontró el club.",ephemeral:true});
     const c=result.rows[0];
     const upgrades=await pool.query("SELECT upgrade_key,level FROM economy_club_upgrades WHERE club_id=$1 ORDER BY upgrade_key",[c.club_id]);
@@ -220,6 +221,20 @@ async function handleClub(interaction,sub,config){
       if(!changed.rowCount) throw new Error("Ese usuario no es miembro de tu club.");
     });
     return interaction.reply({content:"Cargo actualizado para <@"+target.id+">.",allowedMentions:{users:[target.id]}});
+  }
+  if(sub==="transfer"){
+    const target=interaction.options.getUser("miembro",true);
+    if(target.bot||target.id===userId)return interaction.reply({content:"El nuevo propietario debe ser otro usuario humano.",ephemeral:true});
+    await withTransaction(async client=>{
+      const club=await getMembership(client,userId,true);
+      if(!club||club.role_key!=="owner")throw new Error("Solo el propietario actual puede transferir el club.");
+      const member=await client.query("SELECT 1 FROM economy_club_members WHERE club_id=$1 AND user_id=$2 FOR UPDATE",[club.club_id,target.id]);
+      if(!member.rowCount)throw new Error("El nuevo propietario debe pertenecer al club.");
+      await client.query("UPDATE economy_club_members SET role_key='officer' WHERE club_id=$1 AND user_id=$2",[club.club_id,userId]);
+      await client.query("UPDATE economy_club_members SET role_key='owner' WHERE club_id=$1 AND user_id=$2",[club.club_id,target.id]);
+      await client.query("UPDATE economy_clubs SET owner_id=$2 WHERE club_id=$1",[club.club_id,target.id]);
+    });
+    return interaction.reply({content:"El liderazgo del club se ha transferido a <@"+target.id+">.",allowedMentions:{users:[target.id]}});
   }
   if(sub==="upgrade"){
     const key=interaction.options.getString("mejora",true),info=UPGRADE_INFO[key];
