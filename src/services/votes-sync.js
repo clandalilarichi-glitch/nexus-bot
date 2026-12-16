@@ -31,8 +31,8 @@ async function applyVote(event) {
   const userId = String(event.userId || "");
   const type = String(event.type || "upvote");
   if (!/^[a-zA-Z0-9:_-]{8,128}$/.test(eventId)) throw new TypeError("Identificador del voto no válido.");
-  if (!/^\d{17,20}$/.test(userId)) throw new TypeError("El usuario del voto no es válido.");
   if (type === "test") return { ignored: true, reason: "test_vote" };
+  if (!/^\d{17,20}$/.test(userId)) throw new TypeError("El usuario del voto no es válido.");
   if (type !== "upvote") return { ignored: true, reason: "unsupported_vote_type" };
 
   const client = await pool.connect();
