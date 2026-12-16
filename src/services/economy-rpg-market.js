@@ -429,11 +429,13 @@ export async function processExpiredMarketAuctions() {
 }
 
 async function marketHistory(interaction) {
-  const result = await pool.query("SELECT h.event_type,h.quantity,h.total_price,h.created_at,h.counterparty_id,i.name FROM economy_market_history h JOIN economy_items i ON i.item_key=h.item_key WHERE h.actor_id=$1 OR h.counterparty_id=$1 ORDER BY h.created_at DESC LIMIT 15", [interaction.user.id]);
-  if (!result.rowCount) { await interaction.reply({ content: "Todavía no tienes operaciones en el historial del mercado.", ephemeral: true }); return; }
-  const labels = { listed: "Publicaste", purchased: "Compraste", cancelled: "Retiraste", expired: "Caducó" };
-  const lines = result.rows.map(row => (labels[row.event_type] || row.event_type) + " **" + row.name + "** x" + Number(row.quantity).toLocaleString("es-ES") + " - " + Number(row.total_price).toLocaleString("es-ES") + " monedas" + (row.counterparty_id ? " - <@" + row.counterparty_id + ">" : "") + " - <t:" + Math.floor(new Date(row.created_at).getTime() / 1000) + ":R>");
-  await interaction.reply({ content: ("Historial reciente del Mercado RPG\n" + lines.join("\n")).slice(0,1850), ephemeral: true });
+  const result=await pool.query("SELECT h.event_type,h.quantity,h.total_price,h.created_at,h.actor_id,h.counterparty_id,i.name FROM economy_market_history h JOIN economy_items i ON i.item_key=h.item_key WHERE h.actor_id=$1 OR h.counterparty_id=$1 ORDER BY h.created_at DESC LIMIT 15",[interaction.user.id]);
+  if(!result.rowCount){await interaction.reply({content:"Todavía no tienes operaciones en el historial del mercado.",ephemeral:true});return;}
+  const lines=result.rows.map(row=>{
+    let label={listed:"Publicaste",purchased:row.actor_id===interaction.user.id?"Compraste":"Vendiste",cancelled:"Retiraste",expired:"Caducó"}[row.event_type]||row.event_type;
+    return label+" **"+row.name+"** ×"+Number(row.quantity).toLocaleString("es-ES")+" · "+Number(row.total_price).toLocaleString("es-ES")+" monedas"+(row.counterparty_id?" · <@"+(row.actor_id===interaction.user.id?row.counterparty_id:row.actor_id)+">":"")+" · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>";
+  });
+  await interaction.reply({content:("Historial reciente del Mercado RPG\n"+lines.join("\n")).slice(0,1850),ephemeral:true});
 }
 async function myListings(interaction) {
   const result=await pool.query("SELECT l.listing_id,l.quantity,l.unit_price,l.instance_id,i.name,l.expires_at,ii.durability,ii.max_durability,ii.upgrade_level,l.metadata->>'listing_type' AS listing_type,(SELECT MAX(b.amount) FROM economy_market_bids b WHERE b.listing_id=l.listing_id AND b.status='active') AS current_bid FROM economy_market_listings l JOIN economy_items i USING(item_key) LEFT JOIN economy_item_instances ii ON ii.instance_id=l.instance_id WHERE l.seller_id=$1 AND l.status='active' AND l.expires_at>NOW() ORDER BY l.created_at DESC LIMIT 20",[interaction.user.id]);
