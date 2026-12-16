@@ -124,3 +124,12 @@ export async function deleteVerificationChallenge(guildId, userId) {
     [guildId,userId]
   );
 }
+
+export async function deleteExpiredVerificationChallenges() {
+  const result = await pool.query(
+    `DELETE FROM verification_challenges
+      WHERE expires_at < NOW()
+        AND (locked_until IS NULL OR locked_until < NOW())`
+  );
+  return result.rowCount;
+}
