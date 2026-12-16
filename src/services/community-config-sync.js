@@ -54,6 +54,14 @@ export async function syncCommunityConfigurations(client) {
         continue;
       }
 
+      // NEXUS CONTROL can retain settings for servers where the bot is absent.
+      // Skip them to avoid violating the guilds foreign-key constraint.
+      if (client && !client.guilds.cache.has(entry.guildId)) {
+        skipped += 1;
+        console.log(`[COMUNIDAD] Configuración omitida: el bot no está en el servidor ${entry.guildId}.`);
+        continue;
+      }
+
       const result = await applyCommunityControlConfig(entry.guildId, entry.config, entry.updatedAt);
       if (result) applied += 1;
       else skipped += 1;
