@@ -198,6 +198,7 @@ client.once("ready", async (readyClient) => {
   voiceActivityTimer = setInterval(() => { void processVoiceActivityRewards(client); }, 60 * 1000);
   voiceActivityTimer.unref?.();
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
+  if (lotteryTimer) clearInterval(lotteryTimer);
   void processExpiredMarketAuctions().catch(error => console.error("[MERCADO RPG · SUBASTAS] Error al procesar cierres:", error));
   marketAuctionTimer = setInterval(() => {
     void processExpiredMarketAuctions().catch(error => console.error("[MERCADO RPG · SUBASTAS] Error al procesar cierres:", error));
