@@ -80,9 +80,10 @@ async function walletChange(client,userId,amount,type,guildId,metadata={}){
   await ensureWallet(client,userId);
   const locked=await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[userId]);
   const balance=Number(locked.rows[0].balance);
-  const nextBalance=balance+amount;
-  if(!Number.isSafeInteger(amount)||!Number.isSafeInteger(nextBalance)||nextBalance<0)throw new Error("La operación superaría el saldo permitido.");
+  if(!Number.isSafeInteger(amount))throw new Error("La cantidad no es válida.");
   if(amount<0&&balance<Math.abs(amount)) throw new Error("No tienes suficientes monedas en tu monedero global.");
+  const nextBalance=balance+amount;
+  if(!Number.isSafeInteger(nextBalance)||nextBalance<0)throw new Error("La operación superaría el saldo permitido.");
   const updated=await client.query("UPDATE economy_global_wallets SET balance=$2,lifetime_earned=lifetime_earned+GREATEST($3,0),lifetime_spent=lifetime_spent+GREATEST(-$3,0),updated_at=NOW() WHERE user_id=$1 RETURNING balance",[userId,nextBalance,amount]);
   await client.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,metadata) VALUES($1,$2,$3,$4,$5,$6::jsonb)",[userId,amount,updated.rows[0].balance,type,guildId,JSON.stringify(metadata)]);
   return Number(updated.rows[0].balance);
