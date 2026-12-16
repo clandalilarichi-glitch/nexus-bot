@@ -23,6 +23,9 @@ function validateConfig(config) {
   if (typeof config.invite_url !== "string" || config.invite_url.length > 2048) return false;
   if (!Number.isInteger(config.cooldown_seconds) || config.cooldown_seconds < 60 || config.cooldown_seconds > 604800) return false;
   if (typeof config.disboard_enabled !== "boolean") return false;
+  if (config.premium_rewards_enabled !== undefined && typeof config.premium_rewards_enabled !== "boolean") return false;
+  if (config.reward_role_id != null && !/^\\d{17,20}$/.test(config.reward_role_id)) return false;
+  if (config.reward_every !== undefined && (!Number.isInteger(config.reward_every) || config.reward_every < 2 || config.reward_every > 100)) return false;
   return true;
 }
 
@@ -47,12 +50,22 @@ export async function syncBumpConfigurations() {
         continue;
       }
       try {
-        const c = entry.config;
+        const c = {
+          premium_rewards_enabled: false,
+          reward_role_id: null,
+          reward_every: 5,
+          ...entry.config
+        };
+        if (!validateConfig(c)) {
+          skipped++;
+          continue;
+        }
         const result = await pool.query(
           `INSERT INTO bump_settings
             (guild_id, enabled, bump_channel_id, description, invite_url, cooldown_seconds,
-             disboard_enabled, disboard_channel_id, control_updated_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::timestamptz,NOW())
+             disboard_enabled, disboard_channel_id, premium_rewards_enabled, reward_role_id,
+             reward_every, control_updated_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::timestamptz,NOW())
            ON CONFLICT (guild_id) DO UPDATE SET
              enabled=EXCLUDED.enabled,
              bump_channel_id=EXCLUDED.bump_channel_id,
@@ -61,12 +74,15 @@ export async function syncBumpConfigurations() {
              cooldown_seconds=EXCLUDED.cooldown_seconds,
              disboard_enabled=EXCLUDED.disboard_enabled,
              disboard_channel_id=EXCLUDED.disboard_channel_id,
+             premium_rewards_enabled=EXCLUDED.premium_rewards_enabled,
+             reward_role_id=EXCLUDED.reward_role_id,
+             reward_every=EXCLUDED.reward_every,
              control_updated_at=EXCLUDED.control_updated_at,
              updated_at=NOW()
            WHERE bump_settings.control_updated_at IS NULL
               OR bump_settings.control_updated_at < EXCLUDED.control_updated_at
            RETURNING guild_id`,
-          [entry.guildId,c.enabled,c.bump_channel_id || null,c.description,c.invite_url,c.cooldown_seconds,c.disboard_enabled,c.disboard_channel_id || null,entry.updatedAt]
+          [entry.guildId,c.enabled,c.bump_channel_id || null,c.description,c.invite_url,c.cooldown_seconds,c.disboard_enabled,c.disboard_channel_id || null,c.premium_rewards_enabled,c.reward_role_id || null,c.reward_every,entry.updatedAt]
         );
         if (result.rowCount) applied++; else skipped++;
       } catch (error) {
