@@ -200,17 +200,56 @@ async function publishBump(interaction, settings) {
 
 async function showStats(interaction) {
   const result = await pool.query(
-    `SELECT source, COUNT(*)::INTEGER AS total
-       FROM bump_events WHERE guild_id = $1 GROUP BY source`,
+    \`SELECT source, COUNT(*)::INTEGER AS total
+       FROM bump_events WHERE guild_id = $1 GROUP BY source\`,
     [interaction.guildId]
   );
   const totals = Object.fromEntries(result.rows.map(row => [row.source, Number(row.total)]));
   const all = (totals.nexus || 0) + (totals.disboard || 0);
+  const guildSettings = await getGuildSettings(interaction.guildId);
+  const isPremium = guildSettings?.premium_status === "premium_permanent";
+  let details = "";
+  if (isPremium) {
+    const [periods, leaders, latest] = await Promise.all([
+      pool.query(
+        \`SELECT
+           COUNT(*) FILTER (WHERE bumped_at >= NOW() - INTERVAL '7 days')::INTEGER AS last_7_days,
+           COUNT(*) FILTER (WHERE bumped_at >= NOW() - INTERVAL '30 days')::INTEGER AS last_30_days
+         FROM bump_events WHERE guild_id = $1\`,
+        [interaction.guildId]
+      ),
+      pool.query(
+        \`SELECT user_id, COUNT(*)::INTEGER AS total
+           FROM bump_events
+          WHERE guild_id = $1 AND source = 'nexus' AND user_id IS NOT NULL
+            AND bumped_at >= NOW() - INTERVAL '30 days'
+          GROUP BY user_id ORDER BY total DESC, user_id ASC LIMIT 3\`,
+        [interaction.guildId]
+      ),
+      pool.query(
+        "SELECT MAX(bumped_at) AS last_bump FROM bump_events WHERE guild_id = $1",
+        [interaction.guildId]
+      )
+    ]);
+    const period = periods.rows[0] || {};
+    const leaderLines = leaders.rows.length
+      ? leaders.rows.map((row, i) => (i + 1) + ". <@" + row.user_id + "> — " + row.total).join("\n")
+      : "Todavía no hay participantes.";
+    const lastBump = latest.rows[0]?.last_bump
+      ? "<t:" + Math.floor(new Date(latest.rows[0].last_bump).getTime() / 1000) + ":R>"
+      : "Sin actividad";
+    details =
+      "\n\n**Informe PREMIUM**\n" +
+      "Últimos 7 días: **" + (period.last_7_days || 0) + "**\n" +
+      "Últimos 30 días: **" + (period.last_30_days || 0) + "**\n" +
+      "Último bump: " + lastBump + "\n" +
+      "**Top 3 de los últimos 30 días**\n" + leaderLines;
+  }
   await interaction.editReply(
     "**Estadísticas de Bump · " + interaction.guild.name + "**\n" +
     "Total: **" + all + "**\n" +
     "NEXUS: **" + (totals.nexus || 0) + "**\n" +
-    "Disboard: **" + (totals.disboard || 0) + "**"
+    "Disboard: **" + (totals.disboard || 0) + "**" + details
   );
 }
 
