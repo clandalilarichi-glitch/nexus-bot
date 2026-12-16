@@ -601,7 +601,7 @@ async function repairRpgTool(interaction) {
       );
     }
     const update=await client.query(
-      "UPDATE economy_item_instances SET durability=max_durability WHERE instance_id=$1 RETURNING durability,max_durability",
+      "UPDATE economy_item_instances SET durability=max_durability WHERE instance_id=$1 AND market_listing_id IS NULL RETURNING durability,max_durability",
       [tool.rows[0].instance_id]
     );
     await client.query("COMMIT");
