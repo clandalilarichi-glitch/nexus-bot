@@ -242,7 +242,13 @@ export async function handleVerificationInteraction(interaction) {
       const lockUntil = new Date(now + settings.timeout_minutes * 60000);
       const updated = await incrementVerificationChallengeAttempts(interaction.guildId, interaction.user.id, lockUntil);
       if (!updated) {
-        await interaction.reply({ content: "La verificación ha caducado. Pulsa de nuevo el botón del panel.", ephemeral: true });
+        const latest = await getVerificationChallenge(interaction.guildId, interaction.user.id);
+        if (latest?.locked_until && new Date(latest.locked_until).getTime() > Date.now()) {
+          const minutes = Math.ceil((new Date(latest.locked_until).getTime() - Date.now()) / 60000);
+          await interaction.reply({ content: `Has agotado los intentos. Podrás volver a intentarlo en ${minutes} minuto(s).`, ephemeral: true });
+        } else {
+          await interaction.reply({ content: "La verificación ha caducado. Pulsa de nuevo el botón del panel.", ephemeral: true });
+        }
         return true;
       }
       if (updated.locked_until) {
