@@ -145,10 +145,10 @@ client.once("ready", async (readyClient) => {
   await syncGlobalStats();
   await syncPremiumEntitlements();
   await syncCommunityConfigurations(readyClient);
-  await syncLevelsConfigurations();
+  await syncLevelsConfigurations(readyClient);
   await syncTicketsConfigurations(readyClient);
   await syncInvitesConfigurations(readyClient, false, true);
-  await syncEconomyConfigurations();
+  await syncEconomyConfigurations(readyClient);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
   await processInactiveTickets(readyClient);
@@ -189,7 +189,7 @@ client.once("ready", async (readyClient) => {
   vanityRefreshTimer.unref?.();
   invitesSyncTimer = setInterval(() => { void syncInvitesConfigurations(client, true); }, 60 * 1000);
   if (economySyncTimer) clearInterval(economySyncTimer);
-  economySyncTimer = setInterval(() => { void syncEconomyConfigurations(); }, 60 * 1000);
+  economySyncTimer = setInterval(() => { void syncEconomyConfigurations(client); }, 60 * 1000);
   economySyncTimer.unref?.();
   invitesSyncTimer.unref?.();
   if (voiceActivityTimer) clearInterval(voiceActivityTimer);
@@ -214,7 +214,7 @@ client.once("ready", async (readyClient) => {
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
   levelsSyncTimer = setInterval(() => {
-    void syncLevelsConfigurations();
+    void syncLevelsConfigurations(client);
   }, 60 * 1000);
   levelsSyncTimer.unref?.();
 
