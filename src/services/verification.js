@@ -69,12 +69,17 @@ export async function publishVerificationPanel(client, guildId) {
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("nexus:verification:start").setLabel("Verificarme").setStyle(ButtonStyle.Primary).setEmoji("🔐")
   );
-  let message = null;
-  if (settings.panel_channel_id === channel.id && settings.panel_message_id) {
-    message = await channel.messages.fetch(settings.panel_message_id).catch(() => null);
+  if (settings.panel_channel_id && settings.panel_message_id) {
+    const previousChannel = await guild.channels.fetch(settings.panel_channel_id).catch(() => null);
+    const previousMessage = previousChannel?.isTextBased()
+      ? await previousChannel.messages.fetch(settings.panel_message_id).catch(() => null)
+      : null;
+    if (previousMessage && previousChannel.id === channel.id) {
+      return { success: true, messageId: previousMessage.id, unchanged: true };
+    }
+    if (previousMessage) await previousMessage.delete().catch(() => {});
   }
-  if (message) await message.edit({ embeds: [embed], components: [row] });
-  else message = await channel.send({ embeds: [embed], components: [row] });
+  const message = await channel.send({ embeds: [embed], components: [row] });
   await setVerificationPanelMessage(guildId, channel.id, message.id);
   return { success: true, messageId: message.id };
 }
