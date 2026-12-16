@@ -48,6 +48,7 @@ import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCle
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import { bumpCommandDefinitions, handleBumpInteraction, handleBumpMessage } from "./services/bump.js";
 import { syncBumpConfigurations } from "./services/bump-config-sync.js";
+import { processVoteEvents } from "./services/votes-sync.js";
 import {
   handleCommunityMemberAdd,
   handleCommunityMemberRemove,
@@ -74,6 +75,7 @@ let invitesSyncTimer = null;
 let economySyncTimer = null;
 let verificationSyncTimer = null;
 let bumpSyncTimer = null;
+let votesSyncTimer = null;
 let voiceActivityTimer = null;
 let roleSalaryTimer = null;
 let marketAuctionTimer = null;
@@ -163,6 +165,7 @@ client.once("ready", async (readyClient) => {
   await syncEconomyConfigurations(readyClient);
   await syncVerificationConfigurations(readyClient);
   await syncBumpConfigurations();
+  await processVoteEvents();
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
   await processInactiveTickets(readyClient);
@@ -210,6 +213,9 @@ client.once("ready", async (readyClient) => {
   if (bumpSyncTimer) clearInterval(bumpSyncTimer);
   bumpSyncTimer = setInterval(() => { void syncBumpConfigurations(); }, 60 * 1000);
   bumpSyncTimer.unref?.();
+  if (votesSyncTimer) clearInterval(votesSyncTimer);
+  votesSyncTimer = setInterval(() => { void processVoteEvents(); }, 30000);
+  votesSyncTimer.unref?.();
   economySyncTimer.unref?.();
   invitesSyncTimer.unref?.();
   if (voiceActivityTimer) clearInterval(voiceActivityTimer);
