@@ -149,10 +149,12 @@ export async function syncEconomyConfigurations() {
         for (const recipe of payload.rpg_recipes) {
           const itemKeys = [recipe.output_item_key, ...recipe.ingredients.map(item => item.item_key)];
           const foundItems = await client.query(
-            "SELECT item_key FROM economy_items WHERE item_key = ANY($1::varchar[]) AND active=TRUE",
+            "SELECT item_key,item_type FROM economy_items WHERE item_key = ANY($1::varchar[]) AND active=TRUE",
             [itemKeys]
           );
           if (foundItems.rowCount !== new Set(itemKeys).size) throw new Error("Una receta RPG utiliza objetos inexistentes o inactivos: " + recipe.recipe_key);
+          const output = foundItems.rows.find(item => item.item_key === recipe.output_item_key);
+          if (!output || ["egg","pet"].includes(output.item_type)) throw new Error("El resultado de la receta no es compatible con fabricación: " + recipe.recipe_key);
           await client.query(
             `INSERT INTO economy_recipes
              (recipe_key,output_item_key,output_quantity,required_level,duration_seconds,active,metadata)
