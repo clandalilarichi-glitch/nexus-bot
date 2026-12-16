@@ -155,9 +155,9 @@ async function workShift(interaction) {
     try {
       await client.query("BEGIN");
       const result=await client.query(
-        \`SELECT p.name,p.active,p.metadata,up.shift_started_at,up.last_worked_at
+        `SELECT p.name,p.active,p.metadata,up.shift_started_at,up.last_worked_at
          FROM economy_professions p JOIN economy_user_professions up USING(profession_key)
-         WHERE p.profession_key=$1 AND up.user_id=$2 FOR UPDATE OF up\`,
+         WHERE p.profession_key=$1 AND up.user_id=$2 FOR UPDATE OF up`,
         [key,interaction.user.id]
       );
       const row=result.rows[0];
@@ -195,9 +195,9 @@ async function workShift(interaction) {
 
   // Primera lectura sin bloqueo: el minijuego nunca mantiene una transacción SQL abierta.
   const initial=await pool.query(
-    \`SELECT p.name,p.active,p.max_level,p.metadata,up.profession_level,up.xp,up.last_worked_at,up.shift_started_at,up.metadata AS progress
+    `SELECT p.name,p.active,p.max_level,p.metadata,up.profession_level,up.xp,up.last_worked_at,up.shift_started_at,up.metadata AS progress
      FROM economy_professions p JOIN economy_user_professions up USING(profession_key)
-     WHERE p.profession_key=$1 AND up.user_id=$2\`,
+     WHERE p.profession_key=$1 AND up.user_id=$2`,
     [key,interaction.user.id]
   );
   const initialRow=initial.rows[0];
@@ -219,9 +219,9 @@ async function workShift(interaction) {
   try {
     await client.query("BEGIN");
     const result=await client.query(
-      \`SELECT p.name,p.active,p.max_level,p.metadata,up.profession_level,up.xp,up.last_worked_at,up.shift_started_at,up.metadata AS progress
+      `SELECT p.name,p.active,p.max_level,p.metadata,up.profession_level,up.xp,up.last_worked_at,up.shift_started_at,up.metadata AS progress
        FROM economy_professions p JOIN economy_user_professions up USING(profession_key)
-       WHERE p.profession_key=$1 AND up.user_id=$2 FOR UPDATE OF up\`,
+       WHERE p.profession_key=$1 AND up.user_id=$2 FOR UPDATE OF up`,
       [key,interaction.user.id]
     );
     const row=result.rows[0];
@@ -269,14 +269,14 @@ async function workShift(interaction) {
       const next=balance+calculatedReward;
       if(!Number.isSafeInteger(next)) throw new Error("El salario profesional supera el límite numérico seguro.");
       await client.query(
-        \`INSERT INTO economy_global_transactions
+        `INSERT INTO economy_global_transactions
          (user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata)
-         VALUES($1,$2,$3,'profession_salary',$4,$5,$6::jsonb)\`,
+         VALUES($1,$2,$3,'profession_salary',$4,$5,$6::jsonb)`,
         [interaction.user.id,calculatedReward,next,interaction.guildId,shiftKey,JSON.stringify({professionKey:key,streak,reward:calculatedReward,xpGain})]
       );
       await client.query(
-        \`UPDATE economy_global_wallets SET balance=$2,lifetime_earned=lifetime_earned+$3,updated_at=NOW()
-         WHERE user_id=$1\`,
+        `UPDATE economy_global_wallets SET balance=$2,lifetime_earned=lifetime_earned+$3,updated_at=NOW()
+         WHERE user_id=$1`,
         [interaction.user.id,next,calculatedReward]
       );
       balance=next;
