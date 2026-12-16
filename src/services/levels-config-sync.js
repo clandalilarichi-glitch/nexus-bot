@@ -15,7 +15,7 @@ function getLevelsConfigUrl() {
   } catch { return null; }
 }
 
-export async function syncLevelsConfigurations() {
+export async function syncLevelsConfigurations(discordClient = null) {
   const url = getLevelsConfigUrl();
   if (!url) return { skipped: true, reason: "integration_not_configured" };
   if (syncInProgress) return { skipped: true, reason: "sync_in_progress" };
@@ -36,6 +36,7 @@ export async function syncLevelsConfigurations() {
     let skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !entry?.config || !entry?.updatedAt) { skipped += 1; continue; }
+      if (discordClient && !discordClient.guilds.cache.has(entry.guildId)) { skipped += 1; continue; }
       try {
         if (await applyLevelsControlConfig(entry.guildId, entry.config, entry.updatedAt)) applied += 1;
         else skipped += 1;
