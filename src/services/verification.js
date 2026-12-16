@@ -113,8 +113,8 @@ async function startChallenge(interaction, settings) {
     .setTitle("Verificación NEXUS");
   const field = new TextInputBuilder()
     .setCustomId("answer")
-    .setLabel(question.slice(0, 45))
-    .setPlaceholder("Escribe tu respuesta")
+    .setLabel("Tu respuesta")
+    .setPlaceholder(question.slice(0, 100))
     .setStyle(TextInputStyle.Short)
     .setRequired(true)
     .setMaxLength(100);
