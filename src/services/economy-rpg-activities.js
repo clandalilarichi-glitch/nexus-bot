@@ -130,7 +130,7 @@ async function runActivity(interaction, commandName, activity) {
       const ownedTool = await client.query(
         `SELECT instance_id,durability,max_durability,upgrade_level
          FROM economy_item_instances
-         WHERE user_id=$1 AND item_key=$2 AND (durability IS NULL OR durability>0)
+         WHERE user_id=$1 AND item_key=$2 AND market_listing_id IS NULL AND (durability IS NULL OR durability>0)
          ORDER BY durability DESC NULLS FIRST,upgrade_level DESC,acquired_at
          LIMIT 1 FOR UPDATE`,
         [userId, toolKey]
@@ -464,7 +464,7 @@ async function upgradeRpgTool(interaction) {
     const tool=await client.query(
       `SELECT ii.instance_id,ii.upgrade_level,ii.durability,ii.max_durability,i.name
        FROM economy_item_instances ii JOIN economy_items i ON i.item_key=ii.item_key
-       WHERE ii.user_id=$1 AND ii.item_key=$2 AND ii.upgrade_level<5
+       WHERE ii.user_id=$1 AND ii.item_key=$2 AND ii.market_listing_id IS NULL AND ii.upgrade_level<5
        ORDER BY ii.upgrade_level,ii.acquired_at LIMIT 1 FOR UPDATE OF ii`,
       [userId,itemKey]
     );
@@ -565,7 +565,7 @@ async function repairRpgTool(interaction) {
     const tool=await client.query(
       `SELECT ii.instance_id,ii.durability,ii.max_durability,i.name
        FROM economy_item_instances ii JOIN economy_items i ON i.item_key=ii.item_key
-       WHERE ii.user_id=$1 AND ii.item_key=$2
+       WHERE ii.user_id=$1 AND ii.item_key=$2 AND ii.market_listing_id IS NULL
          AND ii.durability IS NOT NULL AND ii.max_durability IS NOT NULL
          AND ii.durability<ii.max_durability
        ORDER BY ii.durability ASC,ii.acquired_at
