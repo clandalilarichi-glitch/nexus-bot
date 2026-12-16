@@ -96,6 +96,7 @@ async function getMembership(client,userId,lock=false){
   return r.rows[0]||null;
 }
 function clubLevelXp(level,base){return Math.max(1,level)*base;}
+function getClubSettings(club){return {...CLUB_DEFAULTS,...(club?.settings_snapshot||{})};}
 async function addClubXp(client,club,amount,base){
   const currentXp=Number(club.xp)+Math.max(0,amount),level=Number(club.level);
   const discriminant=Math.pow(2*level-1,2)+(8*currentXp/base);
@@ -131,7 +132,7 @@ async function handleClub(interaction,sub,config){
       const duplicate=await client.query("SELECT 1 FROM economy_clubs WHERE lower(name)=lower($1)",[name]);
       if(duplicate.rowCount)throw new Error("Ya existe un club con ese nombre.");
       const paid=config.clubs.creation_cost>0?await walletChange(client,userId,-config.clubs.creation_cost,"club_creation",guildId,{club_name:name}):Number((await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1",[userId])).rows[0].balance);
-      const created=await client.query("INSERT INTO economy_clubs(name,owner_id,description) VALUES($1,$2,$3) RETURNING club_id",[name,userId,description]);
+      const created=await client.query("INSERT INTO economy_clubs(name,owner_id,description,created_guild_id,settings_snapshot) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING club_id",[name,userId,description,guildId,JSON.stringify(config.clubs)]);
       const clubId=created.rows[0].club_id;
       await client.query("INSERT INTO economy_club_members(club_id,user_id,role_key) VALUES($1,$2,'owner')",[clubId,userId]);
       return {clubId,balance:paid};
@@ -148,7 +149,8 @@ async function handleClub(interaction,sub,config){
       if(await getMembership(client,userId)) throw new Error("Ya perteneces a un club. Solo puedes estar en uno a la vez.");
       const count=await client.query("SELECT COUNT(*)::int AS count FROM economy_club_members WHERE club_id=$1",[club.rows[0].club_id]);
       const upgrade=await client.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='recruitment'",[club.rows[0].club_id]);
-      const maxMembers=config.clubs.max_members+Number(upgrade.rows[0]?.level||0)*5;
+      const clubSettings=getClubSettings(club.rows[0]);
+      const maxMembers=clubSettings.max_members+Number(upgrade.rows[0]?.level||0)*5;
       if(Number(count.rows[0].count)>=maxMembers) throw new Error("Este club ha alcanzado su límite de miembros.");
       await client.query("INSERT INTO economy_club_members(club_id,user_id,role_key) VALUES($1,$2,'member')",[club.rows[0].club_id,userId]);
     });
@@ -217,17 +219,18 @@ async function handleClub(interaction,sub,config){
     const result=await withTransaction(async client=>{
       const club=await getMembership(client,userId,true);
       if(!club) throw new Error("No perteneces a ningún club.");
-      if(amount>config.clubs.bank_deposit_limit) throw new Error("La cantidad supera el límite configurado por operación.");
-      if(sub==="withdraw"&&club.role_key!=="owner"&&club.role_key!=="officer"&&!config.clubs.allow_member_withdrawals) throw new Error("Solo el propietario y los oficiales pueden retirar fondos.");
-      if(sub==="deposit"&&!config.clubs.allow_member_deposits&&club.role_key==="member") throw new Error("Los depósitos de miembros están desactivados.");
+      const clubSettings=getClubSettings(club);
+      if(amount>clubSettings.bank_deposit_limit) throw new Error("La cantidad supera el límite configurado por operación del club.");
+      if(sub==="withdraw"&&club.role_key!=="owner"&&club.role_key!=="officer"&&!clubSettings.allow_member_withdrawals) throw new Error("Solo el propietario y los oficiales pueden retirar fondos.");
+      if(sub==="deposit"&&!clubSettings.allow_member_deposits&&club.role_key==="member") throw new Error("Los depósitos de miembros están desactivados.");
       if(sub==="deposit"){
         const nextBank=Number(club.bank_balance)+amount;
         if(!Number.isSafeInteger(nextBank)||nextBank>1000000000000)throw new Error("El banco del club ha alcanzado su límite de 1.000.000.000.000 monedas.");
         await walletChange(client,userId,-amount,"club_deposit",guildId,{club_id:club.club_id});
         await client.query("UPDATE economy_clubs SET bank_balance=$2 WHERE club_id=$1",[club.club_id,nextBank]);
         const productivity=await client.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='productivity'",[club.club_id]);
-        const xp=Math.floor(amount*config.clubs.xp_per_coin_donated*(1+Number(productivity.rows[0]?.level||0)*0.1));
-        await addClubXp(client,club,xp,config.clubs.level_xp_base);
+        const xp=Math.floor(amount*clubSettings.xp_per_coin_donated*(1+Number(productivity.rows[0]?.level||0)*0.1));
+        await addClubXp(client,club,xp,clubSettings.level_xp_base);
       }else{
         const locked=await client.query("SELECT bank_balance FROM economy_clubs WHERE club_id=$1 FOR UPDATE",[club.club_id]);
         if(Number(locked.rows[0].bank_balance)<amount) throw new Error("El banco del club no tiene fondos suficientes.");
@@ -255,7 +258,8 @@ async function handleClub(interaction,sub,config){
         if(!inv.rowCount) throw new Error("No tienes esa cantidad disponible en tu inventario.");
         await client.query("INSERT INTO economy_club_storage(club_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(club_id,item_key) DO UPDATE SET quantity=economy_club_storage.quantity+EXCLUDED.quantity,updated_at=NOW()",[club.club_id,itemKey,quantity]);
       }else{
-        if(club.role_key!=="owner"&&club.role_key!=="officer"&&!config.clubs.allow_member_withdrawals) throw new Error("Solo el propietario y los oficiales pueden retirar objetos.");
+        const clubSettings=getClubSettings(club);
+        if(club.role_key!=="owner"&&club.role_key!=="officer"&&!clubSettings.allow_member_withdrawals) throw new Error("Solo el propietario y los oficiales pueden retirar objetos.");
         const stored=await client.query("UPDATE economy_club_storage SET quantity=quantity-$3,updated_at=NOW() WHERE club_id=$1 AND item_key=$2 AND quantity >= $3 RETURNING quantity",[club.club_id,itemKey,quantity]);
         if(!stored.rowCount) throw new Error("El almacén del club no tiene esa cantidad.");
         await client.query("INSERT INTO economy_global_inventory(user_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",[userId,itemKey,quantity]);
@@ -310,9 +314,10 @@ async function handleClub(interaction,sub,config){
     await withTransaction(async client=>{
       const club=await getMembership(client,userId,true);
       if(!club||club.role_key!=="owner") throw new Error("Solo el propietario puede mejorar el club.");
-      if(!config.clubs.upgrades_enabled) throw new Error("Las mejoras de clubs están desactivadas.");
+      const clubSettings=getClubSettings(club);
+      if(!clubSettings.upgrades_enabled) throw new Error("Las mejoras de este club están desactivadas.");
       const current=await client.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key=$2 FOR UPDATE",[club.club_id,key]);
-      const level=Number(current.rows[0]?.level||0),cost=Math.floor(info.base*Math.pow(config.clubs.upgrade_cost_multiplier,level));
+      const level=Number(current.rows[0]?.level||0),cost=Math.floor(info.base*Math.pow(clubSettings.upgrade_cost_multiplier,level));
       if(level>=20||!Number.isSafeInteger(cost)||cost<1)throw new Error("Esta mejora ha alcanzado su límite de nivel o coste.");
       const bank=await client.query("SELECT bank_balance FROM economy_clubs WHERE club_id=$1 FOR UPDATE",[club.club_id]);
       if(Number(bank.rows[0].bank_balance)<cost) throw new Error("El banco del club necesita "+cost.toLocaleString("es-ES")+" monedas para esta mejora.");
