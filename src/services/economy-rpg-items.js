@@ -34,25 +34,25 @@ async function lockProfiles(c,ids) {
 async function autocompleteInventory(interaction,fromChest=false) {
   const focused=String(interaction.options.getFocused()||"").trim();
   const sql=fromChest
-    ? \`SELECT i.item_key,i.name,c.quantity FROM economy_personal_chest_items c JOIN economy_items i USING(item_key)
+    ? `SELECT i.item_key,i.name,c.quantity FROM economy_personal_chest_items c JOIN economy_items i USING(item_key)
        WHERE c.user_id=$1 AND c.quantity>0 AND i.active=TRUE AND ($2='' OR i.name ILIKE $3 OR i.item_key ILIKE $3)
-       ORDER BY i.name LIMIT 25\`
-    : \`SELECT i.item_key,i.name,v.quantity FROM economy_global_inventory v JOIN economy_items i USING(item_key)
+       ORDER BY i.name LIMIT 25`
+    : `SELECT i.item_key,i.name,v.quantity FROM economy_global_inventory v JOIN economy_items i USING(item_key)
        WHERE v.user_id=$1 AND v.quantity>0 AND i.active=TRUE AND i.stackable=TRUE
          AND i.item_type NOT IN ('egg','pet','tool') AND ($2='' OR i.name ILIKE $3 OR i.item_key ILIKE $3)
-       ORDER BY i.name LIMIT 25\`;
+       ORDER BY i.name LIMIT 25`;
   const r=await pool.query(sql,[interaction.user.id,focused,"%"+focused+"%"]);
   await interaction.respond(r.rows.map(x=>({name:(x.name+" · "+x.quantity+" uds.").slice(0,100),value:x.item_key})));
 }
 async function autocompleteTools(interaction) {
   const focused=String(interaction.options.getFocused()||"").trim();
   const r=await pool.query(
-    \`SELECT ii.instance_id,i.name,ii.upgrade_level,ii.durability,ii.max_durability
+    `SELECT ii.instance_id,i.name,ii.upgrade_level,ii.durability,ii.max_durability
      FROM economy_item_instances ii JOIN economy_items i USING(item_key)
      WHERE ii.user_id=$1 AND ii.market_listing_id IS NULL AND ii.equipped_slot IS NULL
        AND i.active=TRUE AND i.tradable=TRUE AND i.item_type='tool'
        AND ($2='' OR i.name ILIKE $3 OR ii.instance_id::text ILIKE $3)
-     ORDER BY i.name,ii.upgrade_level DESC LIMIT 25\`,
+     ORDER BY i.name,ii.upgrade_level DESC LIMIT 25`,
     [interaction.user.id,focused,"%"+focused+"%"]);
   await interaction.respond(r.rows.map(x=>({name:(x.name+" · Nv."+x.upgrade_level+" · "+(x.durability===null?"sin desgaste":x.durability+"/"+x.max_durability)).slice(0,100),value:x.instance_id})));
 }
@@ -111,10 +111,10 @@ async function giftTool(interaction) {
   try{
     await c.query("BEGIN");await lockProfiles(c,[sender,recipient.id]);
     const tool=await c.query(
-      \`SELECT ii.instance_id,ii.item_key,ii.upgrade_level,ii.durability,ii.max_durability,i.name
+      `SELECT ii.instance_id,ii.item_key,ii.upgrade_level,ii.durability,ii.max_durability,i.name
        FROM economy_item_instances ii JOIN economy_items i USING(item_key)
        WHERE ii.instance_id=$1 AND ii.user_id=$2 AND ii.market_listing_id IS NULL AND ii.equipped_slot IS NULL
-         AND i.active=TRUE AND i.tradable=TRUE AND i.item_type='tool' FOR UPDATE OF ii\`,[instanceId,sender]);
+         AND i.active=TRUE AND i.tradable=TRUE AND i.item_type='tool' FOR UPDATE OF ii`,[instanceId,sender]);
     if(!tool.rowCount){await c.query("ROLLBACK");return interaction.reply({content:"La herramienta no está disponible para regalar.",ephemeral:true});}
     await c.query("UPDATE economy_item_instances SET user_id=$2 WHERE instance_id=$1 AND user_id=$3",[instanceId,recipient.id,sender]);
     await c.query("INSERT INTO economy_item_action_log(interaction_id,user_id,target_user_id,item_key,action_key,metadata) VALUES($1,$2,$3,$4,'gift_tool',$5::jsonb)",[interaction.id,sender,recipient.id,tool.rows[0].item_key,JSON.stringify({instanceId})]);
@@ -126,8 +126,8 @@ async function giftTool(interaction) {
 async function chestView(interaction) {
   const userId=interaction.user.id;
   const r=await pool.query(
-    \`SELECT c.quantity,i.name,i.rarity FROM economy_personal_chest_items c JOIN economy_items i USING(item_key)
-     WHERE c.user_id=$1 AND c.quantity>0 ORDER BY i.name\`,[userId]);
+    `SELECT c.quantity,i.name,i.rarity FROM economy_personal_chest_items c JOIN economy_items i USING(item_key)
+     WHERE c.user_id=$1 AND c.quantity>0 ORDER BY i.name`,[userId]);
   const a=await pool.query("SELECT capacity FROM economy_personal_chests WHERE user_id=$1",[userId]);
   const capacity=Number(a.rows[0]?.capacity??5000),used=r.rows.reduce((n,x)=>n+Number(x.quantity),0);
   const desc=r.rows.length?r.rows.map(x=>"• **"+x.name+"** ×"+x.quantity+" · "+x.rarity).join("\\n"):"Tu cofre está vacío.";
