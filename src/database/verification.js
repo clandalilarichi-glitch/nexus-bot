@@ -112,6 +112,8 @@ export async function incrementVerificationChallengeAttempts(guildId, userId, lo
             locked_until=CASE WHEN attempts+1 >= max_attempts THEN $3 ELSE locked_until END,
             updated_at=NOW()
       WHERE guild_id=$1 AND user_id=$2
+        AND locked_until IS NULL
+        AND attempts < max_attempts
       RETURNING attempts,max_attempts,auto_kick,locked_until,expires_at`,
     [guildId,userId,lockUntil]
   );
