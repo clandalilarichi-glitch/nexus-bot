@@ -167,7 +167,7 @@ client.once("ready", async (readyClient) => {
   await syncVerificationConfigurations(readyClient);
   await syncBumpConfigurations();
   await syncVotesConfigurations();
-  await processVoteEvents();
+  await processVoteEvents(readyClient);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
   await processInactiveTickets(readyClient);
@@ -216,7 +216,7 @@ client.once("ready", async (readyClient) => {
   bumpSyncTimer = setInterval(() => { void syncBumpConfigurations(); }, 60 * 1000);
   bumpSyncTimer.unref?.();
   if (votesSyncTimer) clearInterval(votesSyncTimer);
-  votesSyncTimer = setInterval(() => { void processVoteEvents(); }, 30000);
+  votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
   votesSyncTimer.unref?.();
   let votesConfigSyncTimer = setInterval(() => { void syncVotesConfigurations(); }, 60000);
   votesConfigSyncTimer.unref?.();
