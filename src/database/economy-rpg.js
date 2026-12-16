@@ -97,6 +97,31 @@ const ECONOMY_RPG_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_economy_global_inventory_item ON economy_global_inventory(item_key);
 
+  -- Cofre personal global y registro idempotente de operaciones de objetos.
+  CREATE TABLE IF NOT EXISTS economy_personal_chests (
+    user_id VARCHAR(20) PRIMARY KEY REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
+    capacity BIGINT NOT NULL DEFAULT 5000 CHECK (capacity >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS economy_personal_chest_items (
+    user_id VARCHAR(20) NOT NULL REFERENCES economy_personal_chests(user_id) ON DELETE CASCADE,
+    item_key VARCHAR(80) NOT NULL REFERENCES economy_items(item_key),
+    quantity BIGINT NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id,item_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_economy_personal_chest_items_item ON economy_personal_chest_items(item_key);
+  CREATE TABLE IF NOT EXISTS economy_item_action_log (
+    interaction_id VARCHAR(32) PRIMARY KEY,
+    user_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
+    target_user_id VARCHAR(20),
+    item_key VARCHAR(80) NOT NULL REFERENCES economy_items(item_key),
+    action_key VARCHAR(24) NOT NULL CHECK (action_key IN ('use','gift','gift_tool','deposit','withdraw')),
+    quantity BIGINT NOT NULL DEFAULT 1 CHECK (quantity > 0),
+    metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
   CREATE TABLE IF NOT EXISTS economy_item_instances (
     instance_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
