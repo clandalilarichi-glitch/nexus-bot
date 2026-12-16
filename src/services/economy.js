@@ -123,7 +123,7 @@ async function handleMissions(interaction) {
   const dailyKey=getMadridDateKey();
   const weeklyKey=getMadridWeekKey();
   const result=await pool.query(
-    `SELECT m.mission_key,m.title,m.description,m.mission_type,m.target,m.reward_coins,m.reward_xp,
+    `SELECT m.mission_key,m.title,m.description,m.mission_type,m.target,m.reward_coins,m.reward_xp,m.reward_items,
             COALESCE(p.progress,0) AS progress,p.completed_at,p.claimed_at
      FROM economy_missions m
      LEFT JOIN economy_user_missions p ON p.user_id=$1 AND p.mission_key=m.mission_key
@@ -139,8 +139,10 @@ async function handleMissions(interaction) {
   const lines=result.rows.map(m=>{
     const progress=Number(m.progress),target=Number(m.target);
     const status=m.claimed_at?"✅ Reclamada":progress>=target?"🏆 Completada · usa /missionclaim":"🔄 En progreso";
+    const rewardItems=(Array.isArray(m.reward_items)?m.reward_items:[]).map(item=>Number(item.quantity)+" × "+item.item_key).join(", ");
     return "**"+m.title+"** · "+(labels[m.mission_type]||m.mission_type)+"\n"+m.description+
       "\nProgreso: **"+progress+"/"+target+"** · Recompensas: **"+Number(m.reward_coins).toLocaleString("es-ES")+" 🪙** + **"+Number(m.reward_xp)+" XP**"+
+      (rewardItems?"\nObjetos: **"+rewardItems+"**":"")+
       "\nClave: `"+m.mission_key+"` · "+status;
   });
   await interaction.reply({content:"**📜 Misiones y desafíos RPG**\nTu progreso es global entre servidores.\n\n"+lines.join("\n\n").slice(0,1850),ephemeral:true});
