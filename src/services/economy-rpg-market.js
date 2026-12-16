@@ -287,6 +287,56 @@ async function cancelListing(interaction) {
   finally{client.release();}
 }
 
+
+async function createAuction(interaction,settings,isTool=false) {
+  const cfg=settings.market;
+  if(!cfg.allow_auctions){await interaction.reply({content:"Las subastas están desactivadas en NEXUS CONTROL.",ephemeral:true});return;}
+  const itemKey=isTool?null:interaction.options.getString("objeto",true);
+  const instanceId=isTool?interaction.options.getString("herramienta",true):null;
+  const quantity=isTool?1:interaction.options.getInteger("cantidad",true);
+  const start=interaction.options.getInteger("precio_inicial",true);
+  if(quantity>cfg.max_quantity||start<cfg.min_unit_price||start>cfg.max_unit_price){await interaction.reply({content:"La cantidad o la puja inicial están fuera de los límites configurados.",ephemeral:true});return;}
+  const db=await pool.connect();
+  try{
+    await db.query("BEGIN");
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["market-listings:"+interaction.guildId+":"+interaction.user.id]);
+    const count=await db.query("SELECT COUNT(*)::int AS total FROM economy_market_listings WHERE seller_id=$1 AND status='active' AND expires_at>NOW() AND metadata->>'guild_id'=$2",[interaction.user.id,interaction.guildId]);
+    if(Number(count.rows[0].total)>=cfg.max_active_listings){await db.query("ROLLBACK");await interaction.reply({content:"Has alcanzado el máximo de anuncios activos permitido.",ephemeral:true});return;}
+    let item;
+    if(isTool){
+      const q=await db.query("SELECT ii.item_key,ii.upgrade_level,i.name FROM economy_item_instances ii JOIN economy_items i USING(item_key) WHERE ii.instance_id=$1 AND ii.user_id=$2 AND ii.market_listing_id IS NULL AND ii.equipped_slot IS NULL AND (ii.durability IS NULL OR ii.durability>0) AND i.active=TRUE AND i.tradable=TRUE AND i.item_type='tool' FOR UPDATE OF ii",[instanceId,interaction.user.id]);
+      if(!q.rowCount){await db.query("ROLLBACK");await interaction.reply({content:"La herramienta no está disponible.",ephemeral:true});return;}
+      item=q.rows[0];
+    }else{
+      const q=await db.query("SELECT item_key,name FROM economy_items WHERE item_key=$1 AND active=TRUE AND tradable=TRUE AND stackable=TRUE FOR SHARE",[itemKey]);
+      if(!q.rowCount){await db.query("ROLLBACK");await interaction.reply({content:"Ese objeto no se puede subastar.",ephemeral:true});return;}
+      item=q.rows[0];
+      const inv=await db.query("SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key=$2 FOR UPDATE",[interaction.user.id,itemKey]);
+      if(!inv.rowCount||Number(inv.rows[0].quantity)<quantity){await db.query("ROLLBACK");await interaction.reply({content:"No tienes suficientes unidades.",ephemeral:true});return;}
+    }
+    await ensureWallet(db,interaction.user.id);
+    const fee=Math.ceil(start*cfg.listing_fee_percent/100);
+    if(fee){
+      const w=await db.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[interaction.user.id]);
+      if(Number(w.rows[0].balance)<fee){await db.query("ROLLBACK");await interaction.reply({content:"No tienes saldo para la comisión de publicación.",ephemeral:true});return;}
+      const next=Number(w.rows[0].balance)-fee;
+      await db.query("UPDATE economy_global_wallets SET balance=$2,lifetime_spent=lifetime_spent+$3 WHERE user_id=$1",[interaction.user.id,next,fee]);
+      await db.query("INSERT INTO economy_global_transactions(user_id,amount,balance_after,transaction_type,source_guild_id,idempotency_key,metadata) VALUES($1,$2,$3,'market_listing_fee',$4,$5,$6::jsonb)",[interaction.user.id,-fee,next,interaction.guildId,"market-auction-fee:"+interaction.id,JSON.stringify({start,quantity})]);
+    }
+    if(!isTool){
+      await db.query("UPDATE economy_global_inventory SET quantity=quantity-$3 WHERE user_id=$1 AND item_key=$2",[interaction.user.id,itemKey,quantity]);
+      await db.query("DELETE FROM economy_global_inventory WHERE user_id=$1 AND item_key=$2 AND quantity=0",[interaction.user.id,itemKey]);
+    }
+    const meta={guild_id:interaction.guildId,sale_tax_percent:cfg.sale_tax_percent,listing_type:"auction",auction_item_type:isTool?"tool_instance":"stackable",auction_min_increment:cfg.auction_min_increment};
+    const listing=await db.query("INSERT INTO economy_market_listings(seller_id,item_key,quantity,unit_price,expires_at,metadata,instance_id) VALUES($1,$2,$3,$4,NOW()+($5::int*INTERVAL '1 hour'),$6::jsonb,$7) RETURNING listing_id",[interaction.user.id,item.item_key,quantity,start,cfg.auction_duration_hours,JSON.stringify(meta),instanceId]);
+    if(isTool)await db.query("UPDATE economy_item_instances SET market_listing_id=$2 WHERE instance_id=$1",[instanceId,listing.rows[0].listing_id]);
+    await db.query("INSERT INTO economy_market_history(listing_id,actor_id,item_key,event_type,quantity,total_price,metadata) VALUES($1,$2,$3,'listed',$4,$5,$6::jsonb)",[listing.rows[0].listing_id,interaction.user.id,item.item_key,quantity,start,JSON.stringify({auction:true})]);
+    await db.query("COMMIT");
+    await interaction.reply({content:"Subasta publicada: "+item.name+" · cantidad "+quantity+" · puja inicial "+start+" monedas · duración "+cfg.auction_duration_hours+" h · ID "+listing.rows[0].listing_id,ephemeral:true});
+  }catch(e){await db.query("ROLLBACK").catch(()=>{});console.error("[MERCADO] Error creando subasta",e);await interaction.reply({content:"No se pudo crear la subasta.",ephemeral:true}).catch(()=>{});}
+  finally{db.release();}
+}
+
 async function marketHistory(interaction) {
   const result = await pool.query("SELECT h.event_type,h.quantity,h.total_price,h.created_at,h.counterparty_id,i.name FROM economy_market_history h JOIN economy_items i ON i.item_key=h.item_key WHERE h.actor_id=$1 OR h.counterparty_id=$1 ORDER BY h.created_at DESC LIMIT 15", [interaction.user.id]);
   if (!result.rowCount) { await interaction.reply({ content: "Todavía no tienes operaciones en el historial del mercado.", ephemeral: true }); return; }
