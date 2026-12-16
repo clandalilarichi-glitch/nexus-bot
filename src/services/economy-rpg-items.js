@@ -42,8 +42,8 @@ async function autocompleteInventory(interaction,mode="inventory") {
          AND i.item_type NOT IN ('egg','pet','tool') AND ($2='' OR i.name ILIKE $3 OR i.item_key ILIKE $3)
          AND ($4='all' OR i.item_type='consumable')
        ORDER BY i.name LIMIT 25`;
-  const r=await pool.query(sql,[interaction.user.id,focused,"%"+focused+"%",mode==="use"?"consumables":"all"]);
-  await interaction.respond(r.rows.map(x=>({name:(x.name+" · "+x.quantity+" uds.").slice(0,100),value:x.item_key})));
+  const params=mode==="chest"?[interaction.user.id,focused,"%"+focused+"%"]:[interaction.user.id,focused,"%"+focused+"%",mode==="use"?"consumables":"all"];
+  const r=await pool.query(sql,params);
 }
 async function autocompleteTools(interaction) {
   const focused=String(interaction.options.getFocused()||"").trim();
@@ -131,8 +131,8 @@ async function chestView(interaction) {
      WHERE c.user_id=$1 AND c.quantity>0 ORDER BY i.name`,[userId]);
   const a=await pool.query("SELECT capacity FROM economy_personal_chests WHERE user_id=$1",[userId]);
   const capacity=Number(a.rows[0]?.capacity??5000),used=r.rows.reduce((n,x)=>n+Number(x.quantity),0);
-  const desc=r.rows.length?r.rows.map(x=>"• **"+x.name+"** ×"+x.quantity+" · "+x.rarity).join("\\n"):"Tu cofre está vacío.";
-  await interaction.reply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("🧰 Tu cofre personal").setDescription(desc+"\\n\\nEspacio: **"+used+"/"+capacity+"** unidades.")],ephemeral:true});
+  const desc=r.rows.length?r.rows.map(x=>"• **"+x.name+"** ×"+x.quantity+" · "+x.rarity).join("\n"):"Tu cofre está vacío.";
+  await interaction.reply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("🧰 Tu cofre personal").setDescription(desc+"\n\nEspacio: **"+used+"/"+capacity+"** unidades.")],ephemeral:true});
 }
 async function moveChestItem(interaction,direction) {
   const key=interaction.options.getString("objeto",true),qty=interaction.options.getInteger("cantidad",true),userId=interaction.user.id,c=await pool.connect();
