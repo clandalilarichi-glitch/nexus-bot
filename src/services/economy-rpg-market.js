@@ -20,6 +20,16 @@ export const economyRpgMarketCommandDefinitions = [
       .addStringOption(o=>o.setName("anuncio").setDescription("ID del anuncio.").setRequired(true)))
     .addSubcommand(s=>s.setName("mine").setDescription("Consulta tus anuncios activos."))
     .addSubcommand(s=>s.setName("history").setDescription("Consulta tu historial reciente del mercado."))
+    .addSubcommand(s=>s.setName("auction").setDescription("Subasta un lote de objetos RPG.")
+      .addStringOption(o=>o.setName("objeto").setDescription("Objeto que vas a subastar.").setRequired(true).setAutocomplete(true))
+      .addIntegerOption(o=>o.setName("cantidad").setDescription("Cantidad del lote.").setRequired(true).setMinValue(1).setMaxValue(1000000))
+      .addIntegerOption(o=>o.setName("precio_inicial").setDescription("Puja inicial total del lote.").setRequired(true).setMinValue(1).setMaxValue(1000000000)))
+    .addSubcommand(s=>s.setName("auctiontool").setDescription("Subasta una herramienta individual.")
+      .addStringOption(o=>o.setName("herramienta").setDescription("Herramienta que vas a subastar.").setRequired(true).setAutocomplete(true))
+      .addIntegerOption(o=>o.setName("precio_inicial").setDescription("Puja inicial.").setRequired(true).setMinValue(1).setMaxValue(1000000000)))
+    .addSubcommand(s=>s.setName("bid").setDescription("Realiza una puja por una subasta activa.")
+      .addStringOption(o=>o.setName("anuncio").setDescription("ID de la subasta.").setRequired(true))
+      .addIntegerOption(o=>o.setName("cantidad").setDescription("Importe total de tu puja.").setRequired(true).setMinValue(1).setMaxValue(1000000000)))
     .toJSON()
 ];
 
@@ -47,7 +57,7 @@ async function expireListings() {
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
-    const rows=await client.query("SELECT listing_id,seller_id,item_key,quantity,unit_price,instance_id,metadata FROM economy_market_listings WHERE status='active' AND expires_at<=NOW() LIMIT 50 FOR UPDATE SKIP LOCKED");
+    const rows=await client.query("SELECT listing_id,seller_id,item_key,quantity,unit_price,instance_id,metadata FROM economy_market_listings WHERE status='active' AND expires_at<=NOW() AND COALESCE(metadata->>'listing_type','')<>'auction' LIMIT 50 FOR UPDATE SKIP LOCKED");
     for(const row of rows.rows){
       if(row.instance_id){
         await client.query("UPDATE economy_item_instances SET market_listing_id=NULL WHERE instance_id=$1 AND market_listing_id=$2",[row.instance_id,row.listing_id]);
@@ -211,6 +221,7 @@ async function buyListing(interaction) {
     );
     if(!listing.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"No encuentro ese anuncio.",ephemeral:true});return;}
     const row=listing.rows[0];
+    if(row.metadata?.listing_type==="auction"){await client.query("ROLLBACK");await interaction.reply({content:"Este anuncio es una subasta. Utiliza /market bid para pujar.",ephemeral:true});return;}
     if(row.status!=="active"||new Date(row.expires_at)<=new Date()||!row.item_active||!row.tradable||(!row.instance_id&&!row.stackable)||(row.instance_id&&row.stackable)){await client.query("ROLLBACK");await interaction.reply({content:"Este anuncio ya no está disponible.",ephemeral:true});return;}
     if(row.seller_id===interaction.user.id){await client.query("ROLLBACK");await interaction.reply({content:"No puedes comprar tu propio anuncio.",ephemeral:true});return;}
     if(row.instance_id&&quantity!==1){await client.query("ROLLBACK");await interaction.reply({content:"Las herramientas individuales se compran de una en una.",ephemeral:true});return;}
@@ -256,6 +267,10 @@ async function cancelListing(interaction) {
     const result=await client.query("SELECT * FROM economy_market_listings WHERE listing_id=$1 FOR UPDATE",[id]);
     if(!result.rowCount||result.rows[0].seller_id!==interaction.user.id||result.rows[0].status!=="active"){await client.query("ROLLBACK");await interaction.reply({content:"No existe un anuncio activo tuyo con ese ID.",ephemeral:true});return;}
     const row=result.rows[0];
+    if(row.metadata?.listing_type==="auction"){
+      const bids=await client.query("SELECT bid_id FROM economy_market_bids WHERE listing_id=$1 AND status='active' FOR UPDATE",[id]);
+      if(bids.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"No puedes cancelar una subasta que ya tiene pujas activas.",ephemeral:true});return;}
+    }
     if(row.instance_id){
       const released=await client.query("UPDATE economy_item_instances SET market_listing_id=NULL WHERE instance_id=$1 AND market_listing_id=$2 AND user_id=$3 RETURNING instance_id",[row.instance_id,id,row.seller_id]);
       if(!released.rowCount) throw new Error("No se pudo liberar la herramienta reservada.");
