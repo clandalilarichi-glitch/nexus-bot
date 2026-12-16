@@ -115,7 +115,12 @@ async function startChallenge(interaction, settings) {
     return;
   }
   let challenge = pendingChallenges.get(key);
-  if (!challenge || challenge.expiresAt < Date.now()) {
+  if (challenge?.lockedUntil && challenge.lockedUntil > Date.now()) {
+    const minutes = Math.ceil((challenge.lockedUntil - Date.now()) / 60000);
+    await interaction.reply({ content: `Has agotado los intentos. Podrás volver a intentarlo en ${minutes} minuto(s).`, ephemeral: true });
+    return;
+  }
+  if (!challenge || challenge.expiresAt < Date.now() || (challenge.lockedUntil && challenge.lockedUntil <= Date.now())) {
     challenge = {
       answer,
       prompt: question,
@@ -200,8 +205,8 @@ export async function handleVerificationInteraction(interaction) {
     if (answer !== challenge.answer) {
       challenge.attempts++;
       if (challenge.attempts >= challenge.maxAttempts) {
-        pendingChallenges.delete(key);
-        await interaction.reply({ content: "Has agotado los intentos de verificación.", ephemeral: true });
+        challenge.lockedUntil = Date.now() + settings.timeout_minutes * 60000;
+        await interaction.reply({ content: "Has agotado los intentos de verificación. Tendrás que esperar antes de volver a intentarlo.", ephemeral: true });
         if (challenge.autoKick) {
           const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
           if (member?.kickable) await member.kick("No superó la verificación de NEXUS BOT").catch(() => null);
