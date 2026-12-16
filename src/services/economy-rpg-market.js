@@ -123,6 +123,7 @@ async function sellListing(interaction,settings) {
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["market-listings:"+interaction.guildId+":"+interaction.user.id]);
     const count=await client.query("SELECT COUNT(*)::int AS total FROM economy_market_listings WHERE seller_id=$1 AND status='active' AND expires_at>NOW() AND metadata->>'guild_id'=$2",[interaction.user.id,interaction.guildId]);
     if(Number(count.rows[0].total)>=cfg.max_active_listings){await client.query("ROLLBACK");await interaction.reply({content:"Has alcanzado el máximo de anuncios activos permitido.",ephemeral:true});return;}
     const item=await client.query("SELECT item_key,name FROM economy_items WHERE item_key=$1 AND active=TRUE AND tradable=TRUE AND stackable=TRUE FOR SHARE",[itemKey]);
@@ -160,6 +161,7 @@ async function sellToolListing(interaction,settings) {
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["market-listings:"+interaction.guildId+":"+interaction.user.id]);
     const count=await client.query("SELECT COUNT(*)::int AS total FROM economy_market_listings WHERE seller_id=$1 AND status='active' AND expires_at>NOW() AND metadata->>'guild_id'=$2",[interaction.user.id,interaction.guildId]);
     if(Number(count.rows[0].total)>=cfg.max_active_listings){await client.query("ROLLBACK");await interaction.reply({content:"Has alcanzado el máximo de anuncios activos permitido.",ephemeral:true});return;}
     const tool=await client.query(
