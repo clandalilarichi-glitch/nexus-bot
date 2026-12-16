@@ -16,7 +16,8 @@ export function startGlobalStatsReporting(client) {
     sending = true;
 
     try {
-      const guildCount = client.guilds.cache.size;
+      const guildIds = client.guilds.cache.map((guild) => guild.id);
+      const guildCount = guildIds.length;
       const estimatedUserCount = client.guilds.cache.reduce((total, guild) => {
         return total + (Number.isSafeInteger(guild.memberCount) ? guild.memberCount : 0);
       }, 0);
@@ -26,7 +27,7 @@ export function startGlobalStatsReporting(client) {
           Authorization: `Bearer ${env.botStatsSecret}`,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({ guildCount, estimatedUserCount }),
+        body: JSON.stringify({ guildCount, estimatedUserCount, guildIds }),
         signal: AbortSignal.timeout(10000)
       });
 
