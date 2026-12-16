@@ -39,6 +39,8 @@ import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
 import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
 import { syncEconomyConfigurations } from "./services/economy-config-sync.js";
+import { syncVerificationConfigurations } from "./services/verification-config-sync.js";
+import { handleVerificationInteraction } from "./services/verification.js";
 import { handleInviteMemberAdd, handleInviteMemberRemove, handleInvitesInteraction, initializeInviteTracking, refreshVanityProgress, invitesCommandDefinitions } from "./services/invites.js";
 import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCleanup, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
@@ -64,6 +66,7 @@ let ticketsSweepTimer = null;
 let ticketsCleanupTimer = null;
 let invitesSyncTimer = null;
 let economySyncTimer = null;
+let verificationSyncTimer = null;
 let voiceActivityTimer = null;
 let roleSalaryTimer = null;
 let marketAuctionTimer = null;
@@ -149,6 +152,7 @@ client.once("ready", async (readyClient) => {
   await syncTicketsConfigurations(readyClient);
   await syncInvitesConfigurations(readyClient, false, true);
   await syncEconomyConfigurations(readyClient);
+  await syncVerificationConfigurations(readyClient);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
   await processInactiveTickets(readyClient);
@@ -190,6 +194,9 @@ client.once("ready", async (readyClient) => {
   invitesSyncTimer = setInterval(() => { void syncInvitesConfigurations(client, true); }, 60 * 1000);
   if (economySyncTimer) clearInterval(economySyncTimer);
   economySyncTimer = setInterval(() => { void syncEconomyConfigurations(client); }, 60 * 1000);
+  if (verificationSyncTimer) clearInterval(verificationSyncTimer);
+  verificationSyncTimer = setInterval(() => { void syncVerificationConfigurations(client); }, 60 * 1000);
+  verificationSyncTimer.unref?.();
   economySyncTimer.unref?.();
   invitesSyncTimer.unref?.();
   if (voiceActivityTimer) clearInterval(voiceActivityTimer);
@@ -200,6 +207,7 @@ client.once("ready", async (readyClient) => {
   roleSalaryTimer.unref?.();
   voiceActivityTimer = setInterval(() => { void processVoiceActivityRewards(client); }, 60 * 1000);
   voiceActivityTimer.unref?.();
+  if (verificationSyncTimer) clearInterval(verificationSyncTimer);
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
   if (lotteryTimer) clearInterval(lotteryTimer);
   void processExpiredMarketAuctions().catch(error => console.error("[MERCADO RPG · SUBASTAS] Error al procesar cierres:", error));
@@ -233,6 +241,7 @@ client.once("ready", async (readyClient) => {
 
 client.on("interactionCreate", (interaction) => {
   void handleCommunityRoleInteraction(interaction);
+  void handleVerificationInteraction(interaction);
   void handleLevelsInteraction(interaction);
   void handleTicketsInteraction(interaction);
   void handleInvitesInteraction(interaction);
