@@ -16,6 +16,8 @@ export const economyRpgCommunityCommandDefinitions=[
     .addSubcommand(s=>s.setName("join").setDescription("Únete a un club.")
       .addStringOption(o=>o.setName("club").setDescription("Nombre exacto del club.").setRequired(true).setMaxLength(80)))
     .addSubcommand(s=>s.setName("leave").setDescription("Sal de tu club actual."))
+    .addSubcommand(s=>s.setName("disband").setDescription("Disuelve tu club y devuelve su banco al propietario."))
+    .addSubcommand(s=>s.setName("storage").setDescription("Consulta el almacén compartido de tu club."))
     .addSubcommand(s=>s.setName("info").setDescription("Consulta un club.")
       .addStringOption(o=>o.setName("club").setDescription("Nombre del club (vacío: tu club).").setRequired(false).setMaxLength(80)))
     .addSubcommand(s=>s.setName("deposit").setDescription("Deposita monedas en el banco del club.")
@@ -154,6 +156,27 @@ async function handleClub(interaction,sub,config){
     });
     return interaction.reply({content:"Has salido del club **"+result+"**.",ephemeral:true});
   }
+  if(sub==="disband"){
+    const result=await withTransaction(async client=>{
+      const club=await getMembership(client,userId,true);
+      if(!club||club.role_key!=="owner")throw new Error("Solo el propietario puede disolver el club.");
+      const bank=Number(club.bank_balance);
+      if(bank>0)await walletChange(client,userId,bank,"club_disband_refund",guildId,{club_id:club.club_id});
+      await client.query("DELETE FROM economy_clubs WHERE club_id=$1",[club.club_id]);
+      return {name:club.name,refund:bank};
+    });
+    return interaction.reply({content:"El club **"+result.name+"** ha sido disuelto. Reembolso al monedero global: "+result.refund.toLocaleString("es-ES")+" monedas.",ephemeral:false});
+  }
+  if(sub==="storage"){
+    const member=await getMembership(pool,userId);
+    if(!member)return interaction.reply({content:"No perteneces a ningún club.",ephemeral:true});
+    const result=await pool.query("SELECT s.item_key,s.quantity,i.name FROM economy_club_storage s JOIN economy_items i USING(item_key) WHERE s.club_id=$1 AND s.quantity>0 ORDER BY i.name",[member.club_id]);
+    const upgrade=await pool.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='storage'",[member.club_id]);
+    const capacity=1000+Number(upgrade.rows[0]?.level||0)*5000;
+    const total=result.rows.reduce((sum,row)=>sum+Number(row.quantity),0);
+    const lines=result.rows.map(row=>"• **"+row.name+"** × "+Number(row.quantity).toLocaleString("es-ES"));
+    return interaction.reply({content:"📦 **Almacén de "+member.name+"** · "+total.toLocaleString("es-ES")+"/"+capacity.toLocaleString("es-ES")+" unidades\n"+(lines.join("\n")||"Está vacío."),ephemeral:true});
+  }
   if(sub==="info"){
     const name=interaction.options.getString("club");
     const result=name
@@ -162,8 +185,12 @@ async function handleClub(interaction,sub,config){
     if(!result.rowCount) return interaction.reply({content:"No se encontró el club.",ephemeral:true});
     const c=result.rows[0];
     const upgrades=await pool.query("SELECT upgrade_key,level FROM economy_club_upgrades WHERE club_id=$1 ORDER BY upgrade_key",[c.club_id]);
+    const members=await pool.query("SELECT user_id,role_key FROM economy_club_members WHERE club_id=$1 ORDER BY CASE role_key WHEN 'owner' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END,joined_at LIMIT 20",[c.club_id]);
+    const storageTotal=await pool.query("SELECT COALESCE(SUM(quantity),0)::bigint AS total FROM economy_club_storage WHERE club_id=$1",[c.club_id]);
+    const storageUpgrade=upgrades.rows.find(x=>x.upgrade_key==="storage");
+    const storageCapacity=1000+Number(storageUpgrade?.level||0)*5000;
     const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("🏰 "+c.name).setDescription(c.description||"Sin descripción.")
-      .addFields({name:"Nivel",value:String(c.level),inline:true},{name:"XP",value:Number(c.xp).toLocaleString("es-ES"),inline:true},{name:"Miembros",value:String(c.members),inline:true},{name:"Banco",value:Number(c.bank_balance).toLocaleString("es-ES")+" 🪙",inline:true},{name:"Mejoras",value:upgrades.rows.map(x=>x.upgrade_key+" Nv. "+x.level).join("\n")||"Ninguna",inline:true})
+      .addFields({name:"Nivel",value:String(c.level),inline:true},{name:"XP",value:Number(c.xp).toLocaleString("es-ES"),inline:true},{name:"Miembros",value:String(c.members),inline:true},{name:"Banco",value:Number(c.bank_balance).toLocaleString("es-ES")+" 🪙",inline:true},{name:"Almacén",value:Number(storageTotal.rows[0].total).toLocaleString("es-ES")+"/"+storageCapacity.toLocaleString("es-ES"),inline:true},{name:"Cargos",value:members.rows.map(x=>"<@"+x.user_id+"> · "+x.role_key).join("\n")||"Sin miembros",inline:false},{name:"Mejoras",value:upgrades.rows.map(x=>x.upgrade_key+" Nv. "+x.level).join("\n")||"Ninguna",inline:false})
       .setFooter({text:"ID "+c.club_id});
     return interaction.reply({embeds:[embed],ephemeral:false});
   }
