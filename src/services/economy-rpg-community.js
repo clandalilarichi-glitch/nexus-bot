@@ -281,6 +281,7 @@ async function handleClub(interaction,sub,config){
       if(!config.clubs.upgrades_enabled) throw new Error("Las mejoras de clubs están desactivadas.");
       const current=await client.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key=$2 FOR UPDATE",[club.club_id,key]);
       const level=Number(current.rows[0]?.level||0),cost=Math.floor(info.base*Math.pow(config.clubs.upgrade_cost_multiplier,level));
+      if(level>=20||!Number.isSafeInteger(cost)||cost<1)throw new Error("Esta mejora ha alcanzado su límite de nivel o coste.");
       const bank=await client.query("SELECT bank_balance FROM economy_clubs WHERE club_id=$1 FOR UPDATE",[club.club_id]);
       if(Number(bank.rows[0].bank_balance)<cost) throw new Error("El banco del club necesita "+cost.toLocaleString("es-ES")+" monedas para esta mejora.");
       await client.query("UPDATE economy_clubs SET bank_balance=bank_balance-$2 WHERE club_id=$1",[club.club_id,cost]);
