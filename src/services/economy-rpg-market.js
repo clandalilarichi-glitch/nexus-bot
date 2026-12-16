@@ -117,7 +117,6 @@ async function sellListing(interaction,settings) {
       [interaction.user.id,itemKey,quantity,unitPrice,cfg.listing_duration_hours,JSON.stringify({guild_id:interaction.guildId,sale_tax_percent:cfg.sale_tax_percent,original_quantity:quantity})]
     );
     await client.query("INSERT INTO economy_market_history(listing_id,actor_id,item_key,event_type,quantity,total_price,metadata) VALUES($1,$2,$3,'listed',$4,$5,$6::jsonb)",[listing.rows[0].listing_id,interaction.user.id,itemKey,quantity,quantity*unitPrice,JSON.stringify({guild_id:interaction.guildId,unit_price:unitPrice})]);
-    );
     await client.query("COMMIT");
     await interaction.reply({content:"✅ Anuncio publicado: **"+item.rows[0].name+"** ×"+quantity+" a "+unitPrice.toLocaleString("es-ES")+" 🪙 por unidad. ID: `"+listing.rows[0].listing_id+"`"+(fee?" · Comisión: "+fee+" 🪙.":"."),ephemeral:true});
   } catch(error){await client.query("ROLLBACK").catch(()=>{});console.error("[MERCADO RPG] Error publicando:",error);await interaction.reply({content:"No se pudo publicar el anuncio. Inténtalo de nuevo.",ephemeral:true}).catch(()=>{});}
