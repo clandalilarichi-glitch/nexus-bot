@@ -2,7 +2,7 @@ import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
 
 const PERMANENT_PREMIUM_GUILD_IDS = [
-  "1573108009683517562",
+  "1557156491130175500",
   "1580645905869054167"
 ];
 
