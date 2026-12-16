@@ -1,5 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
+import { recordRpgMissionProgress } from "./economy.js";
 
 const CLUB_DEFAULTS={enabled:true,creation_cost:5000,max_members:25,xp_per_coin_donated:1,level_xp_base:1000,bank_deposit_limit:1000000,allow_member_deposits:true,allow_member_withdrawals:false,upgrades_enabled:true,upgrade_cost_multiplier:2};
 const GOLEM_DEFAULTS={enabled:true,purchase_cost:10000,max_per_user:3,collection_interval_minutes:60,max_storage_per_golem:100,maintenance_interval_hours:24,maintenance_cost:250,upgrade_base_cost:2500,max_level:10,allowed_activities:["fishing","mining","exploration","woodcutting"]};
@@ -232,6 +233,7 @@ async function handleClub(interaction,sub,config){
       }
       return club.name;
     });
+    if(sub==="deposit")await recordRpgMissionProgress({userId,type:"club_contribution"}).catch(error=>console.error("[MISIONES RPG] Error registrando aportación al club:",error));
     return interaction.reply({content:(sub==="deposit"?"Has depositado ":"Has retirado ")+amount.toLocaleString("es-ES")+" monedas "+(sub==="deposit"?"en":"del")+" banco de **"+result+"**.",ephemeral:false});
   }
   if(sub==="donate"||sub==="take"){
@@ -257,6 +259,7 @@ async function handleClub(interaction,sub,config){
       }
       return item.rows[0].name;
     });
+    if(sub==="donate")await recordRpgMissionProgress({userId,type:"club_contribution"}).catch(error=>console.error("[MISIONES RPG] Error registrando aportación al club:",error));
     return interaction.reply({content:(sub==="donate"?"Has aportado ":"Has retirado ")+quantity+" × **"+result+"** "+(sub==="donate"?"al":"del")+" almacén del club.",ephemeral:false});
   }
   if(sub==="role"){
@@ -403,6 +406,7 @@ async function handleGolem(interaction,sub,config){
       await client.query("UPDATE economy_golems SET last_collected_at=NOW() WHERE golem_id=$1",[g.golem_id]);
       return {items,intervals,collected,club:Boolean(g.club_id)};
     });
+    await recordRpgMissionProgress({userId,type:"golem_collect"}).catch(error=>console.error("[MISIONES RPG] Error registrando recolección de gólem:",error));
     const details=await Promise.all(Object.entries(result.items).map(async([key,qty])=>{const r=await pool.query("SELECT name FROM economy_items WHERE item_key=$1",[key]);return "• "+(r.rows[0]?.name||key)+" × "+qty;}));
     return interaction.reply({content:"🤖 **"+result.collected+" recursos recolectados** tras "+result.intervals+" intervalo(s).\n"+details.join("\n")+(result.club?"\nDepositados en el almacén del club.":"\nAñadidos a tu inventario global."),ephemeral:false});
   }
