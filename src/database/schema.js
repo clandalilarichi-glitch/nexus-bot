@@ -512,6 +512,37 @@ export async function initializeDatabase() {
     ALTER TABLE vanity_progress
       ADD COLUMN IF NOT EXISTS last_discord_uses INTEGER NOT NULL DEFAULT 0;
 
+    CREATE TABLE IF NOT EXISTS votes_user_stats (
+      user_id VARCHAR(20) PRIMARY KEY,
+      total_votes BIGINT NOT NULL DEFAULT 0 CHECK (total_votes >= 0),
+      current_streak INTEGER NOT NULL DEFAULT 0 CHECK (current_streak >= 0),
+      longest_streak INTEGER NOT NULL DEFAULT 0 CHECK (longest_streak >= 0),
+      last_vote_at TIMESTAMPTZ,
+      current_week_key VARCHAR(10),
+      weekly_votes INTEGER NOT NULL DEFAULT 0 CHECK (weekly_votes >= 0),
+      weekly_reward_claimed BOOLEAN NOT NULL DEFAULT FALSE,
+      total_coins BIGINT NOT NULL DEFAULT 0 CHECK (total_coins >= 0),
+      total_xp BIGINT NOT NULL DEFAULT 0 CHECK (total_xp >= 0),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS votes_events (
+      event_id VARCHAR(128) PRIMARY KEY,
+      user_id VARCHAR(20) NOT NULL,
+      vote_type VARCHAR(20) NOT NULL DEFAULT 'upvote',
+      is_weekend BOOLEAN NOT NULL DEFAULT FALSE,
+      vote_units SMALLINT NOT NULL DEFAULT 1 CHECK (vote_units BETWEEN 1 AND 2),
+      voted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      coins_awarded BIGINT NOT NULL DEFAULT 0 CHECK (coins_awarded >= 0),
+      xp_awarded BIGINT NOT NULL DEFAULT 0 CHECK (xp_awarded >= 0),
+      streak INTEGER NOT NULL DEFAULT 0,
+      weekly_votes INTEGER NOT NULL DEFAULT 0,
+      duplicate BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_votes_events_user_time ON votes_events(user_id, voted_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_votes_events_time ON votes_events(voted_at DESC);
     CREATE TABLE IF NOT EXISTS vanity_change_logs (
       id BIGSERIAL PRIMARY KEY,
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
