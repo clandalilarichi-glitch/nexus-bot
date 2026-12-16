@@ -275,7 +275,6 @@ const ECONOMY_RPG_SCHEMA = `
     instance_id UUID REFERENCES economy_item_instances(instance_id) ON DELETE SET NULL
   );
   ALTER TABLE economy_market_listings ADD COLUMN IF NOT EXISTS instance_id UUID REFERENCES economy_item_instances(instance_id) ON DELETE SET NULL;
-  DROP INDEX IF EXISTS idx_economy_market_instance_listing;
   CREATE UNIQUE INDEX IF NOT EXISTS idx_economy_market_instance_listing ON economy_market_listings(instance_id) WHERE instance_id IS NOT NULL AND status='active';
   CREATE INDEX IF NOT EXISTS idx_economy_market_active
     ON economy_market_listings(status, created_at DESC);
