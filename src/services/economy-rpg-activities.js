@@ -366,6 +366,11 @@ async function craftRpgItem(interaction) {
       return;
     }
     const recipe = recipeResult.rows[0];
+    if (Number(recipe.output_quantity) > (recipe.item_type === "tool" ? 10 : 1000)) {
+      await client.query("ROLLBACK");
+      await interaction.reply({content:"La cantidad configurada para esta receta supera el límite seguro de fabricación. Contacta con un administrador.",ephemeral:true});
+      return;
+    }
     if (["egg","pet"].includes(recipe.item_type)) {
       await client.query("ROLLBACK");
       await interaction.reply({content:"Esta receta produce un huevo o una mascota, y ese resultado todavía no está habilitado en el taller. Se gestiona desde el sistema de mascotas.",ephemeral:true});
