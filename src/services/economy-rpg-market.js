@@ -47,7 +47,7 @@ async function expireListings() {
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
-    const rows=await client.query("SELECT listing_id,seller_id,item_key,quantity,unit_price,instance_id FROM economy_market_listings WHERE status='active' AND expires_at<=NOW() LIMIT 50 FOR UPDATE SKIP LOCKED");
+    const rows=await client.query("SELECT listing_id,seller_id,item_key,quantity,unit_price,instance_id,metadata FROM economy_market_listings WHERE status='active' AND expires_at<=NOW() LIMIT 50 FOR UPDATE SKIP LOCKED");
     for(const row of rows.rows){
       if(row.instance_id){
         await client.query("UPDATE economy_item_instances SET market_listing_id=NULL WHERE instance_id=$1 AND market_listing_id=$2",[row.instance_id,row.listing_id]);
@@ -110,7 +110,7 @@ async function browseMarket(interaction,filter) {
   );
   if(!result.rowCount){await interaction.reply({content:"No hay anuncios activos que coincidan con tu búsqueda.",ephemeral:true});return;}
   const lines=result.rows.map(row=>"**"+row.name+"**"+(row.instance_id?" · Herramienta Nv."+row.upgrade_level+" · "+(row.durability===null?"sin desgaste":row.durability+"/"+row.max_durability):" · "+Number(row.quantity).toLocaleString("es-ES")+" uds.")+" · **"+Number(row.unit_price).toLocaleString("es-ES")+" 🪙"+(row.instance_id?" total":"/ud.")+"**\nID: `"+row.listing_id+"` · Vendedor: <@"+row.seller_id+">");
-  const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("🛒 Mercado RPG").setDescription(lines.join("\n\n").slice(0,4000)).setFooter({text:"Los anuncios caducados se liberan al usar cualquier comando del mercado."});
+  const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("🛒 Mercado RPG").setDescription(lines.join("\n\n").slice(0,4000)).setFooter({text:"Los anuncios caducados se liberan en lotes de hasta 50 al usar comandos del mercado."});
   await interaction.reply({embeds:[embed],ephemeral:true});
 }
 
