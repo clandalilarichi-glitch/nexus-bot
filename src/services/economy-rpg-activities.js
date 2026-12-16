@@ -28,6 +28,11 @@ const ACTIVITIES = {
     key: "woodcutting", type: "woodcutting", config: "woodcutting", cooldownKey: "woodcutting",
     defaultCooldown: 360, defaultXp: 12, mission: "woodcutting", emoji: "🪓", title: "¡Madera recolectada!",
     description: "Has talado árboles en", zoneDefault: "forest_grove", disabledMessage: "La tala RPG está desactivada en este servidor."
+  },
+  hunt: {
+    key: "hunting", type: "hunting", config: "hunting", cooldownKey: "hunting",
+    defaultCooldown: 900, defaultXp: 24, mission: "hunting", emoji: "🏹", title: "¡Cacería completada!",
+    description: "Has completado una cacería en", zoneDefault: "starter_hunting_grounds", disabledMessage: "Las cacerías RPG están desactivadas en este servidor."
   }
 };
 export const economyRpgActivityCommandDefinitions = [
@@ -39,6 +44,8 @@ export const economyRpgActivityCommandDefinitions = [
     .addStringOption(o => o.setName("zona").setDescription("Busca un lugar para explorar.").setRequired(false).setAutocomplete(true)).toJSON(),
   new SlashCommandBuilder().setName("chop").setDescription("Tala árboles y consigue madera para tu inventario global.")
     .addStringOption(o => o.setName("zona").setDescription("Busca un bosque donde talar.").setRequired(false).setAutocomplete(true)).toJSON(),
+  new SlashCommandBuilder().setName("hunt").setDescription("Caza criaturas y consigue botines para tu inventario global.")
+    .addStringOption(o => o.setName("zona").setDescription("Busca una zona de cacería disponible.").setRequired(false).setAutocomplete(true)).toJSON(),
   new SlashCommandBuilder().setName("zones").setDescription("Consulta las zonas RPG desbloqueadas y los requisitos de las demás.").toJSON(),
   new SlashCommandBuilder().setName("energy").setDescription("Consulta tu energía RPG y cuánto falta para recuperarla.").toJSON(),
   new SlashCommandBuilder().setName("recipes").setDescription("Consulta las recetas disponibles en el taller RPG.").toJSON(),
