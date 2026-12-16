@@ -177,6 +177,34 @@ const ECONOMY_RPG_SCHEMA = `
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
 
+  CREATE TABLE IF NOT EXISTS economy_races (
+    race_key VARCHAR(80) PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    description VARCHAR(500) NOT NULL DEFAULT '',
+    required_level INTEGER NOT NULL DEFAULT 1 CHECK (required_level >= 1),
+    energy_cost INTEGER NOT NULL DEFAULT 0 CHECK (energy_cost >= 0),
+    cooldown_seconds INTEGER NOT NULL DEFAULT 0 CHECK (cooldown_seconds >= 0),
+    entry_fee BIGINT NOT NULL DEFAULT 0 CHECK (entry_fee >= 0),
+    reward_coins BIGINT NOT NULL DEFAULT 0 CHECK (reward_coins >= 0),
+    reward_xp BIGINT NOT NULL DEFAULT 0 CHECK (reward_xp >= 0),
+    reward_items JSONB NOT NULL DEFAULT '[]'::JSONB,
+    pet_bonus_percent INTEGER NOT NULL DEFAULT 0 CHECK (pet_bonus_percent BETWEEN 0 AND 100),
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS economy_race_runs (
+    interaction_id VARCHAR(32) PRIMARY KEY,
+    user_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
+    race_key VARCHAR(80) NOT NULL REFERENCES economy_races(race_key),
+    result_score BIGINT NOT NULL CHECK (result_score >= 0),
+    won BOOLEAN NOT NULL,
+    entry_fee BIGINT NOT NULL DEFAULT 0,
+    reward_coins BIGINT NOT NULL DEFAULT 0,
+    reward_xp BIGINT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_economy_race_runs_user ON economy_race_runs(user_id,created_at DESC);
+
   CREATE TABLE IF NOT EXISTS economy_boss_fights (
     interaction_id VARCHAR(32) PRIMARY KEY,
     user_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
