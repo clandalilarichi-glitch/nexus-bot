@@ -79,18 +79,24 @@ async function runActivity(interaction, commandName, activity) {
       return;
     }
     await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
+    const zoneCooldownKey = activity.cooldownKey + ":zone:" + locationKey;
     await client.query(
-      "INSERT INTO economy_global_cooldowns (user_id,activity_key,last_used_at,expires_at) VALUES ($1,$2,NOW(),NOW()) ON CONFLICT DO NOTHING",
-      [userId,activity.cooldownKey]
+      "INSERT INTO economy_global_cooldowns (user_id,activity_key,last_used_at,expires_at) VALUES ($1,$2,NOW(),NOW()),($1,$3,NOW(),NOW()) ON CONFLICT DO NOTHING",
+      [userId,activity.cooldownKey,zoneCooldownKey]
     );
-    const cooldown = await client.query(
-      "SELECT expires_at FROM economy_global_cooldowns WHERE user_id=$1 AND activity_key=$2 FOR UPDATE",
-      [userId,activity.cooldownKey]
+    const cooldowns = await client.query(
+      "SELECT activity_key,expires_at FROM economy_global_cooldowns WHERE user_id=$1 AND activity_key=ANY($2::varchar[]) ORDER BY activity_key FOR UPDATE",
+      [userId,[activity.cooldownKey,zoneCooldownKey]]
     );
-    if (new Date(cooldown.rows[0].expires_at) > new Date()) {
+    const now = Date.now();
+    const activeCooldown = cooldowns.rows
+      .map(row => new Date(row.expires_at))
+      .filter(expiry => expiry.getTime() > now)
+      .sort((left,right) => right.getTime()-left.getTime())[0];
+    if (activeCooldown) {
       await client.query("ROLLBACK");
-      const timestamp = Math.floor(new Date(cooldown.rows[0].expires_at).getTime() / 1000);
-      await interaction.reply({ content: "Necesitas descansar antes de repetir esta actividad. Podrás intentarlo <t:" + timestamp + ":R>.", ephemeral: true });
+      const timestamp = Math.floor(activeCooldown.getTime() / 1000);
+      await interaction.reply({ content: "Necesitas descansar antes de repetir esta actividad en esta zona. Podrás intentarlo <t:" + timestamp + ":R>.", ephemeral: true });
       return;
     }
     const location = await client.query(
@@ -223,11 +229,16 @@ async function runActivity(interaction, commandName, activity) {
       "UPDATE economy_profiles SET xp=$2,level=$3,energy=$4,energy_updated_at=$5,updated_at=NOW() WHERE user_id=$1",
       [userId,newXp,newLevel,energyAfter,energyTimestamp]
     );
-    const cooldownSeconds = Number.isSafeInteger(activityConfig.cooldown_seconds)
-      ? activityConfig.cooldown_seconds : Number(location.rows[0].cooldown_seconds);
+    const activityCooldownSeconds = Number.isSafeInteger(activityConfig.cooldown_seconds)
+      ? activityConfig.cooldown_seconds : activity.defaultCooldown;
+    const zoneCooldownSeconds = Number(location.rows[0].cooldown_seconds);
     await client.query(
       "UPDATE economy_global_cooldowns SET last_used_at=NOW(),expires_at=NOW()+($3::integer * INTERVAL '1 second'),metadata=$4::jsonb WHERE user_id=$1 AND activity_key=$2",
-      [userId,activity.cooldownKey,cooldownSeconds,JSON.stringify({locationKey})]
+      [userId,activity.cooldownKey,activityCooldownSeconds,JSON.stringify({locationKey})]
+    );
+    await client.query(
+      "UPDATE economy_global_cooldowns SET last_used_at=NOW(),expires_at=NOW()+($3::integer * INTERVAL '1 second'),metadata=$4::jsonb WHERE user_id=$1 AND activity_key=$2",
+      [userId,zoneCooldownKey,zoneCooldownSeconds,JSON.stringify({locationKey})]
     );
     await client.query("COMMIT");
     result = {
