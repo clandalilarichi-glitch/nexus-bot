@@ -33,6 +33,7 @@ export async function syncTicketsConfigurations(client) {
     let applied = 0, skipped = 0;
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !entry?.config || !entry?.updatedAt) { skipped++; continue; }
+      if (client && !client.guilds.cache.has(entry.guildId)) { skipped++; continue; }
       try {
         const changed = await applyTicketsControlConfig(entry.guildId, entry.config, entry.updatedAt);
         if (changed) applied++; else skipped++;
