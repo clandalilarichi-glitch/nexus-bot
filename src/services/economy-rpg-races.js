@@ -102,7 +102,7 @@ async function runRace(interaction) {
     );
     const pet=activePet.rows[0]||null;
     const configuredBonus=Number(race.pet_bonus_percent);
-    const petBonus=pet&&Number(pet.hunger)<100&&Number(pet.happiness)>0
+    const petBonus=pet&&Number(pet.hunger)<80&&Number(pet.happiness)>0
       ? Math.min(75,configuredBonus*(1+Math.max(0,Number(pet.level)-1)*0.05)*(Number(pet.happiness)/100))
       : 0;
     const baseTime=55000+Math.floor(Math.random()*40001);
