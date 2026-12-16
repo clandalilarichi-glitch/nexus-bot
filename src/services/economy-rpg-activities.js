@@ -2,6 +2,12 @@ import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 import { recordWeeklyMissionProgress } from "./economy.js";
 
+async function isRpgCraftingEnabled(guildId) {
+  const result = await pool.query("SELECT settings FROM economy_settings WHERE guild_id=$1", [guildId]);
+  const rpg = result.rows[0]?.settings?.rpg;
+  return rpg?.enabled !== false && rpg?.activities?.crafting?.enabled !== false;
+}
+
 const ACTIVITIES = {
   fish: {
     key: "fishing", type: "fishing", config: "fishing", cooldownKey: "fishing",
@@ -280,6 +286,10 @@ async function runActivity(interaction, commandName, activity) {
 }
 
 async function showRpgRecipes(interaction) {
+  if (!(await isRpgCraftingEnabled(interaction.guildId))) {
+    await interaction.reply({ content: "La fabricación RPG está desactivada en este servidor.", ephemeral: true });
+    return;
+  }
   const result = await pool.query(
     `SELECT r.recipe_key,r.required_level,r.output_quantity,i.name,i.rarity,
             COALESCE(json_agg(json_build_object('name',ingredient.name,'quantity',ri.quantity)
@@ -305,6 +315,10 @@ async function showRpgRecipes(interaction) {
 }
 
 async function autocompleteRpgRecipes(interaction) {
+  if (!(await isRpgCraftingEnabled(interaction.guildId))) {
+    await interaction.respond([]);
+    return;
+  }
   const focused = String(interaction.options.getFocused() || "").trim();
   try {
     const result = await pool.query(
@@ -326,6 +340,10 @@ async function autocompleteRpgRecipes(interaction) {
 }
 
 async function craftRpgItem(interaction) {
+  if (!(await isRpgCraftingEnabled(interaction.guildId))) {
+    await interaction.reply({ content: "La fabricación RPG está desactivada en este servidor.", ephemeral: true });
+    return;
+  }
   const recipeKey = interaction.options.getString("receta", true);
   const batches = interaction.options.getInteger("cantidad") || 1;
   const userId = interaction.user.id;
@@ -435,6 +453,10 @@ const RPG_TOOL_REPAIR_COSTS = {
 };
 
 async function autocompleteUpgradeTools(interaction) {
+  if (!(await isRpgCraftingEnabled(interaction.guildId))) {
+    await interaction.respond([]);
+    return;
+  }
   const focused=String(interaction.options.getFocused() || "").trim();
   try {
     const result=await pool.query(
@@ -456,6 +478,10 @@ async function autocompleteUpgradeTools(interaction) {
 }
 
 async function upgradeRpgTool(interaction) {
+  if (!(await isRpgCraftingEnabled(interaction.guildId))) {
+    await interaction.reply({ content: "La fabricación y mejora de herramientas RPG están desactivadas en este servidor.", ephemeral: true });
+    return;
+  }
   const itemKey=interaction.options.getString("herramienta",true);
   const costs={
     tool_wooden_rod:[{item_key:"wood_pine",quantity:3},{item_key:"ore_iron",quantity:1}],
@@ -535,6 +561,10 @@ async function upgradeRpgTool(interaction) {
 }
 
 async function autocompleteRepairTools(interaction) {
+  if (!(await isRpgCraftingEnabled(interaction.guildId))) {
+    await interaction.respond([]);
+    return;
+  }
   const focused = String(interaction.options.getFocused() || "").trim();
   try {
     const result = await pool.query(
@@ -561,6 +591,10 @@ async function autocompleteRepairTools(interaction) {
 }
 
 async function repairRpgTool(interaction) {
+  if (!(await isRpgCraftingEnabled(interaction.guildId))) {
+    await interaction.reply({ content: "La fabricación y reparación de herramientas RPG están desactivadas en este servidor.", ephemeral: true });
+    return;
+  }
   const itemKey=interaction.options.getString("herramienta",true);
   const costs=RPG_TOOL_REPAIR_COSTS[itemKey];
   if (!costs) {
