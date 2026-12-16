@@ -318,6 +318,9 @@ const ECONOMY_RPG_SCHEMA = `
     metadata JSONB NOT NULL DEFAULT '{}'::JSONB
   );
 
+  ALTER TABLE economy_clubs ADD COLUMN IF NOT EXISTS created_guild_id VARCHAR(20);
+  ALTER TABLE economy_clubs ADD COLUMN IF NOT EXISTS settings_snapshot JSONB NOT NULL DEFAULT '{}'::JSONB;
+
   CREATE TABLE IF NOT EXISTS economy_club_members (
     club_id UUID NOT NULL REFERENCES economy_clubs(club_id) ON DELETE CASCADE,
     user_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
