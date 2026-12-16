@@ -96,15 +96,17 @@ async function autocompleteMarketTools(interaction) {
 async function browseMarket(interaction,filter) {
   await expireListings();
   const result=await pool.query(
-    `SELECT l.listing_id,l.seller_id,l.item_key,l.quantity,l.unit_price,l.expires_at,i.name,i.rarity
+    `SELECT l.listing_id,l.seller_id,l.item_key,l.quantity,l.unit_price,l.expires_at,l.instance_id,i.name,i.rarity,
+            ii.durability,ii.max_durability,ii.upgrade_level
      FROM economy_market_listings l JOIN economy_items i USING(item_key)
+     LEFT JOIN economy_item_instances ii ON ii.instance_id=l.instance_id
      WHERE l.status='active' AND l.expires_at>NOW() AND i.active=TRUE
        AND ($1='' OR i.name ILIKE $2 OR i.item_key ILIKE $2)
      ORDER BY l.created_at DESC LIMIT 12`,
     [filter,"%"+filter+"%"]
   );
   if(!result.rowCount){await interaction.reply({content:"No hay anuncios activos que coincidan con tu búsqueda.",ephemeral:true});return;}
-  const lines=result.rows.map(row=>"**"+row.name+"** · "+Number(row.quantity).toLocaleString("es-ES")+" uds. · **"+Number(row.unit_price).toLocaleString("es-ES")+" 🪙/ud.**\nID: `"+row.listing_id+"` · Vendedor: <@"+row.seller_id+">");
+  const lines=result.rows.map(row=>"**"+row.name+"**"+(row.instance_id?" · Herramienta Nv."+row.upgrade_level+" · "+(row.durability===null?"sin desgaste":row.durability+"/"+row.max_durability):" · "+Number(row.quantity).toLocaleString("es-ES")+" uds.")+" · **"+Number(row.unit_price).toLocaleString("es-ES")+" 🪙"+(row.instance_id?" total":"/ud.")+"**\nID: `"+row.listing_id+"` · Vendedor: <@"+row.seller_id+">");
   const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("🛒 Mercado RPG").setDescription(lines.join("\n\n").slice(0,4000)).setFooter({text:"Compra con /market buy anuncio cantidad. Los anuncios expiran automáticamente."});
   await interaction.reply({embeds:[embed],ephemeral:true});
 }
@@ -279,6 +281,7 @@ export async function handleEconomyRpgMarketInteraction(interaction) {
   if(interaction.isAutocomplete()){
     if(interaction.commandName==="market"&&interaction.options.getSubcommand(false)==="sell") await autocompleteMarketItems(interaction);
     if(interaction.commandName==="market"&&interaction.options.getSubcommand(false)==="selltool") await autocompleteMarketTools(interaction);
+    if(interaction.commandName==="market"&&interaction.options.getSubcommand(false)==="selltool") await autocompleteMarketTools(interaction);
     return;
   }
   if(!interaction.isChatInputCommand()||interaction.commandName!=="market") return;
@@ -289,6 +292,7 @@ export async function handleEconomyRpgMarketInteraction(interaction) {
     const sub=interaction.options.getSubcommand();
     if(sub==="browse") await browseMarket(interaction,interaction.options.getString("buscar")||"");
     else if(sub==="sell") await sellListing(interaction,settings);
+    else if(sub==="selltool") await sellToolListing(interaction,settings);
     else if(sub==="selltool") await sellToolListing(interaction,settings);
     else if(sub==="buy") await buyListing(interaction);
     else if(sub==="cancel") await cancelListing(interaction);
