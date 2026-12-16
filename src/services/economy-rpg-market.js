@@ -46,9 +46,13 @@ async function expireListings() {
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
-    const rows=await client.query("SELECT listing_id,seller_id,item_key,quantity FROM economy_market_listings WHERE status='active' AND expires_at<=NOW() LIMIT 50 FOR UPDATE SKIP LOCKED");
+    const rows=await client.query("SELECT listing_id,seller_id,item_key,quantity,instance_id FROM economy_market_listings WHERE status='active' AND expires_at<=NOW() LIMIT 50 FOR UPDATE SKIP LOCKED");
     for(const row of rows.rows){
-      await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
+      if(row.instance_id){
+        await client.query("UPDATE economy_item_instances SET market_listing_id=NULL WHERE instance_id=$1 AND market_listing_id=$2",[row.instance_id,row.listing_id]);
+      } else {
+        await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
+      }
       await client.query("UPDATE economy_market_listings SET status='expired' WHERE listing_id=$1",[row.listing_id]);
       await client.query("INSERT INTO economy_market_history(listing_id,actor_id,item_key,event_type,quantity,metadata) VALUES($1,$2,$3,'expired',$4,$5::jsonb)",[row.listing_id,row.seller_id,row.item_key,Number(row.quantity),JSON.stringify({source:"automatic_expiry"})]);
     }
@@ -192,14 +196,17 @@ async function buyListing(interaction) {
   try{
     await client.query("BEGIN");
     const listing=await client.query(
-      `SELECT l.*,i.name,i.active AS item_active,i.tradable,i.stackable
+      `SELECT l.*,i.name,i.active AS item_active,i.tradable,i.stackable,
+              ii.durability AS instance_durability,ii.max_durability AS instance_max_durability,ii.upgrade_level AS instance_upgrade_level
        FROM economy_market_listings l JOIN economy_items i USING(item_key)
+       LEFT JOIN economy_item_instances ii ON ii.instance_id=l.instance_id
        WHERE l.listing_id=$1 FOR UPDATE OF l`,[listingId]
     );
     if(!listing.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"No encuentro ese anuncio.",ephemeral:true});return;}
     const row=listing.rows[0];
-    if(row.status!=="active"||new Date(row.expires_at)<=new Date()||!row.item_active||!row.tradable||!row.stackable){await client.query("ROLLBACK");await interaction.reply({content:"Este anuncio ya no está disponible.",ephemeral:true});return;}
+    if(row.status!=="active"||new Date(row.expires_at)<=new Date()||!row.item_active||!row.tradable||(!row.instance_id&&!row.stackable)||(row.instance_id&&row.stackable)){await client.query("ROLLBACK");await interaction.reply({content:"Este anuncio ya no está disponible.",ephemeral:true});return;}
     if(row.seller_id===interaction.user.id){await client.query("ROLLBACK");await interaction.reply({content:"No puedes comprar tu propio anuncio.",ephemeral:true});return;}
+    if(row.instance_id&&quantity!==1){await client.query("ROLLBACK");await interaction.reply({content:"Las herramientas individuales se compran de una en una.",ephemeral:true});return;}
     const available=Number(row.quantity);
     if(quantity>available){await client.query("ROLLBACK");await interaction.reply({content:"Solo quedan "+available+" unidades en ese anuncio.",ephemeral:true});return;}
     const unitPrice=Number(row.unit_price),total=unitPrice*quantity;
@@ -219,7 +226,12 @@ async function buyListing(interaction) {
        VALUES($1,$2,$3,'market_purchase',$5,$6,$7::jsonb),($4,$8,$9,'market_sale',$5,$10,$7::jsonb)`,
       [interaction.user.id,-total,buyerNext,row.seller_id,interaction.guildId,"market-buy:"+interaction.id,JSON.stringify({listingId,itemKey:row.item_key,quantity,tax}),sellerNet,sellerNext,"market-sale:"+interaction.id]
     );
-    await addInventory(client,interaction.user.id,row.item_key,quantity);
+    if(row.instance_id){
+      const moved=await client.query("UPDATE economy_item_instances SET user_id=$2,market_listing_id=NULL,equipped_slot=NULL WHERE instance_id=$1 AND market_listing_id=$3 AND user_id=$4 RETURNING instance_id",[row.instance_id,interaction.user.id,listingId,row.seller_id]);
+      if(!moved.rowCount) throw new Error("La instancia anunciada ya no está reservada por este anuncio.");
+    } else {
+      await addInventory(client,interaction.user.id,row.item_key,quantity);
+    }
     const remaining=available-quantity;
     await client.query("UPDATE economy_market_listings SET quantity=$2,status=$3 WHERE listing_id=$1",[listingId,remaining,remaining===0?"sold":"active"]);
     await client.query("INSERT INTO economy_market_history(listing_id,actor_id,counterparty_id,item_key,event_type,quantity,total_price,metadata) VALUES($1,$2,$3,$4,'purchased',$5,$6,$7::jsonb)",[listingId,interaction.user.id,row.seller_id,row.item_key,quantity,total,JSON.stringify({unit_price:unitPrice,tax})]);
@@ -236,7 +248,12 @@ async function cancelListing(interaction) {
     const result=await client.query("SELECT * FROM economy_market_listings WHERE listing_id=$1 FOR UPDATE",[id]);
     if(!result.rowCount||result.rows[0].seller_id!==interaction.user.id||result.rows[0].status!=="active"){await client.query("ROLLBACK");await interaction.reply({content:"No existe un anuncio activo tuyo con ese ID.",ephemeral:true});return;}
     const row=result.rows[0];
-    await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
+    if(row.instance_id){
+      const released=await client.query("UPDATE economy_item_instances SET market_listing_id=NULL WHERE instance_id=$1 AND market_listing_id=$2 AND user_id=$3 RETURNING instance_id",[row.instance_id,id,row.seller_id]);
+      if(!released.rowCount) throw new Error("No se pudo liberar la herramienta reservada.");
+    } else {
+      await addInventory(client,row.seller_id,row.item_key,Number(row.quantity));
+    }
     await client.query("UPDATE economy_market_listings SET status='cancelled' WHERE listing_id=$1",[id]);
     await client.query("INSERT INTO economy_market_history(listing_id,actor_id,item_key,event_type,quantity,metadata) VALUES($1,$2,$3,'cancelled',$4,$5::jsonb)",[id,interaction.user.id,row.item_key,Number(row.quantity),JSON.stringify({returned_to_inventory:true})]);
     await client.query("COMMIT");
@@ -261,6 +278,7 @@ async function myListings(interaction) {
 export async function handleEconomyRpgMarketInteraction(interaction) {
   if(interaction.isAutocomplete()){
     if(interaction.commandName==="market"&&interaction.options.getSubcommand(false)==="sell") await autocompleteMarketItems(interaction);
+    if(interaction.commandName==="market"&&interaction.options.getSubcommand(false)==="selltool") await autocompleteMarketTools(interaction);
     return;
   }
   if(!interaction.isChatInputCommand()||interaction.commandName!=="market") return;
@@ -271,6 +289,7 @@ export async function handleEconomyRpgMarketInteraction(interaction) {
     const sub=interaction.options.getSubcommand();
     if(sub==="browse") await browseMarket(interaction,interaction.options.getString("buscar")||"");
     else if(sub==="sell") await sellListing(interaction,settings);
+    else if(sub==="selltool") await sellToolListing(interaction,settings);
     else if(sub==="buy") await buyListing(interaction);
     else if(sub==="cancel") await cancelListing(interaction);
     else if(sub==="mine") await myListings(interaction);
