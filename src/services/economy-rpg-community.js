@@ -402,6 +402,7 @@ async function handleGolem(interaction,sub,config){
         items[drop.item_key]=(items[drop.item_key]||0)+qty;collected+=qty;
       }
       if(!collected)throw new Error("No se han encontrado recursos.");
+      const clubItems={},personalItems={};
       if(g.club_id){
         const member=await client.query("SELECT 1 FROM economy_club_members WHERE club_id=$1 AND user_id=$2",[g.club_id,userId]);
         if(member.rowCount){
@@ -409,27 +410,31 @@ async function handleGolem(interaction,sub,config){
           const stored=await client.query("SELECT COALESCE(SUM(quantity),0)::bigint AS total FROM economy_club_storage WHERE club_id=$1",[g.club_id]);
           const storageUpgrade=await client.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='storage'",[g.club_id]);
           let remaining=Math.max(0,1000+Number(storageUpgrade.rows[0]?.level||0)*5000-Number(stored.rows[0].total));
-          let acceptedTotal=0;
           for(const [key,qty] of Object.entries(items)){
-            const accepted=Math.min(remaining,qty);
-            if(accepted>0)await client.query("INSERT INTO economy_club_storage(club_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(club_id,item_key) DO UPDATE SET quantity=economy_club_storage.quantity+EXCLUDED.quantity,updated_at=NOW()",[g.club_id,key,accepted]);
-            if(accepted>0)items[key]=accepted;else delete items[key];
-            acceptedTotal+=accepted;remaining-=accepted;
+            const accepted=Math.min(remaining,qty),overflow=qty-accepted;
+            if(accepted>0){
+              await client.query("INSERT INTO economy_club_storage(club_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(club_id,item_key) DO UPDATE SET quantity=economy_club_storage.quantity+EXCLUDED.quantity,updated_at=NOW()",[g.club_id,key,accepted]);
+              clubItems[key]=accepted;
+            }
+            if(overflow>0)personalItems[key]=overflow;
+            remaining-=accepted;
           }
-          collected=acceptedTotal;
-          if(!collected)throw new Error("El almacén compartido del club está lleno. Mejora su capacidad o retira recursos.");
-        }else{
-          for(const [key,qty] of Object.entries(items))await client.query("INSERT INTO economy_global_inventory(user_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",[userId,key,qty]);
-        }
-      }else{
-        for(const [key,qty] of Object.entries(items))await client.query("INSERT INTO economy_global_inventory(user_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",[userId,key,qty]);
+        }else Object.assign(personalItems,items);
+      }else Object.assign(personalItems,items);
+      for(const [key,qty] of Object.entries(personalItems)){
+        await client.query("INSERT INTO economy_global_inventory(user_id,item_key,quantity) VALUES($1,$2,$3) ON CONFLICT(user_id,item_key) DO UPDATE SET quantity=economy_global_inventory.quantity+EXCLUDED.quantity,updated_at=NOW()",[userId,key,qty]);
       }
+      const clubCollected=Object.values(clubItems).reduce((sum,qty)=>sum+qty,0);
+      const personalCollected=Object.values(personalItems).reduce((sum,qty)=>sum+qty,0);
+      collected=clubCollected+personalCollected;
       await client.query("UPDATE economy_golems SET last_collected_at=NOW() WHERE golem_id=$1",[g.golem_id]);
-      return {items,intervals,collected,club:Boolean(g.club_id)};
+      return {clubItems,personalItems,intervals,collected,club:Boolean(g.club_id)&&clubCollected>0};
     });
     await recordRpgMissionProgress({userId,type:"golem_collect"}).catch(error=>console.error("[MISIONES RPG] Error registrando recolección de gólem:",error));
-    const details=await Promise.all(Object.entries(result.items).map(async([key,qty])=>{const r=await pool.query("SELECT name FROM economy_items WHERE item_key=$1",[key]);return "• "+(r.rows[0]?.name||key)+" × "+qty;}));
-    return interaction.reply({content:"🤖 **"+result.collected+" recursos recolectados** tras "+result.intervals+" intervalo(s).\n"+details.join("\n")+(result.club?"\nDepositados en el almacén del club.":"\nAñadidos a tu inventario global."),ephemeral:false});
+    const formatItems=async rows=>Promise.all(Object.entries(rows).map(async([key,qty])=>{const r=await pool.query("SELECT name FROM economy_items WHERE item_key=$1",[key]);return "• "+(r.rows[0]?.name||key)+" × "+qty;}));
+    const clubDetails=await formatItems(result.clubItems),personalDetails=await formatItems(result.personalItems);
+    const destinations=[clubDetails.length?"Almacén del club:\n"+clubDetails.join("\n"):"",personalDetails.length?"Tu inventario global:\n"+personalDetails.join("\n"):""].filter(Boolean).join("\n");
+    return interaction.reply({content:"🤖 **"+result.collected+" recursos recolectados** tras "+result.intervals+" intervalo(s).\n"+destinations,ephemeral:false});
   }
   if(sub==="maintain"){
     await withTransaction(async client=>{
