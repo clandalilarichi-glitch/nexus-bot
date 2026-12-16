@@ -479,7 +479,7 @@ export async function syncEconomyConfigurations() {
           !Number.isSafeInteger(voiceReward.interval_minutes) || voiceReward.interval_minutes < 5 || voiceReward.interval_minutes > 120 ||
           !Number.isSafeInteger(voiceReward.daily_limit) || voiceReward.daily_limit < 1 || voiceReward.daily_limit > 1000000) { skipped++; continue; }
       const rpg = entry.rpg || { enabled: true, activities: {} };
-      const rpgActivityKeys = ["fishing", "mining", "exploration", "woodcutting", "hunting", "crafting", "pets", "professions", "market", "clubs", "golems"];
+      const rpgActivityKeys = ["fishing", "mining", "exploration", "woodcutting", "hunting", "crafting", "pets", "professions", "market", "clubs", "golems", "races"];
       let validRpg = typeof rpg.enabled === "boolean" && Boolean(rpg.activities) && typeof rpg.activities === "object" && !Array.isArray(rpg.activities);
       const normalizedRpgActivities = {};
       for (const key of rpgActivityKeys) {
