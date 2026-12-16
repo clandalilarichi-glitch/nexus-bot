@@ -84,7 +84,7 @@ async function playPetGame(interaction,gameKey) {
       await interaction.reply({content:gameKey==="fetch"?"Necesitas 1 gusano en tu inventario para que tu mascota pueda pescar.":"Necesitas una brújula olvidada en tu inventario para buscar tesoros.",ephemeral:true});
       return;
     }
-    if(gameKey==="fetch"&&required.rows[0].item_type!=="bait"){
+    if((gameKey==="fetch"&&required.rows[0].item_type!=="bait")||(gameKey==="treasure"&&required.rows[0].item_type!=="collectible")){
       await client.query("ROLLBACK");
       await interaction.reply({content:"El objeto de cebo configurado no es válido. No se ha consumido.",ephemeral:true});
       return;
@@ -107,7 +107,7 @@ async function playPetGame(interaction,gameKey) {
       return;
     }
     const run=await client.query(
-      "INSERT INTO economy_pet_game_runs(interaction_id,user_id,pet_id,game_key,consumed_item_key,reward_item_key,pet_xp) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(interaction_id) DO NOTHING RETURNING interaction_id",
+      "INSERT INTO economy_pet_game_runs(interaction_id,user_id,pet_id,game_key,required_item_key,reward_item_key,pet_xp) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(interaction_id) DO NOTHING RETURNING interaction_id",
       [interaction.id,userId,pet.pet_id,gameKey,cfg.itemKey,reward.item_key,cfg.petXp]
     );
     if(!run.rowCount)throw new Error("Esta partida ya se había procesado.");
