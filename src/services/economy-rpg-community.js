@@ -33,6 +33,8 @@ export const economyRpgCommunityCommandDefinitions=[
     .addSubcommand(s=>s.setName("role").setDescription("Asigna o retira el cargo de oficial.")
       .addUserOption(o=>o.setName("miembro").setDescription("Miembro del club.").setRequired(true))
       .addStringOption(o=>o.setName("cargo").setDescription("Cargo que tendrá.").setRequired(true).addChoices({name:"Oficial",value:"officer"},{name:"Miembro",value:"member"})))
+    .addSubcommand(s=>s.setName("kick").setDescription("Expulsa a un miembro del club.")
+      .addUserOption(o=>o.setName("miembro").setDescription("Miembro que quieres expulsar.").setRequired(true)))
     .addSubcommand(s=>s.setName("transfer").setDescription("Transfiere el liderazgo a otro miembro.")
       .addUserOption(o=>o.setName("miembro").setDescription("Nuevo propietario del club.").setRequired(true)))
     .addSubcommand(s=>s.setName("upgrade").setDescription("Mejora las instalaciones del club.")
@@ -125,6 +127,8 @@ async function handleClub(interaction,sub,config){
       await client.query("SELECT user_id FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[userId]);
       const existing=await getMembership(client,userId);
       if(existing) throw new Error("Ya perteneces a un club. Sal de él antes de crear otro.");
+      const duplicate=await client.query("SELECT 1 FROM economy_clubs WHERE lower(name)=lower($1)",[name]);
+      if(duplicate.rowCount)throw new Error("Ya existe un club con ese nombre.");
       const paid=config.clubs.creation_cost>0?await walletChange(client,userId,-config.clubs.creation_cost,"club_creation",guildId,{club_name:name}):Number((await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1",[userId])).rows[0].balance);
       const created=await client.query("INSERT INTO economy_clubs(name,owner_id,description) VALUES($1,$2,$3) RETURNING club_id",[name,userId,description]);
       const clubId=created.rows[0].club_id;
@@ -263,6 +267,21 @@ async function handleClub(interaction,sub,config){
       if(!changed.rowCount) throw new Error("Ese usuario no es miembro de tu club.");
     });
     return interaction.reply({content:"Cargo actualizado para <@"+target.id+">.",allowedMentions:{users:[target.id]}});
+  }
+  if(sub==="kick"){
+    const target=interaction.options.getUser("miembro",true);
+    if(target.id===userId)return interaction.reply({content:"No puedes expulsarte a ti mismo; usa /club leave.",ephemeral:true});
+    await withTransaction(async client=>{
+      const club=await getMembership(client,userId,true);
+      if(!club||!["owner","officer"].includes(club.role_key))throw new Error("Solo el propietario y los oficiales pueden expulsar miembros.");
+      if(club.role_key==="officer"){
+        const targetRole=await client.query("SELECT role_key FROM economy_club_members WHERE club_id=$1 AND user_id=$2",[club.club_id,target.id]);
+        if(targetRole.rows[0]?.role_key!=="member")throw new Error("Los oficiales solo pueden expulsar a miembros normales.");
+      }
+      const removed=await client.query("DELETE FROM economy_club_members WHERE club_id=$1 AND user_id=$2 AND role_key<>'owner' RETURNING user_id",[club.club_id,target.id]);
+      if(!removed.rowCount)throw new Error("Ese usuario no es un miembro expulsable de tu club.");
+    });
+    return interaction.reply({content:"<@"+target.id+"> ha sido expulsado del club.",allowedMentions:{users:[target.id]}});
   }
   if(sub==="transfer"){
     const target=interaction.options.getUser("miembro",true);
