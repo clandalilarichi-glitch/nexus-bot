@@ -143,7 +143,7 @@ async function handleMissions(interaction) {
       "\nProgreso: **"+progress+"/"+target+"** · Recompensas: **"+Number(m.reward_coins).toLocaleString("es-ES")+" 🪙** + **"+Number(m.reward_xp)+" XP**"+
       "\nClave: `"+m.mission_key+"` · "+status;
   });
-  await interaction.reply({content:"**📜 Misiones y desafíos RPG**\nTu progreso es global entre servidores.\n\n"+lines.join("\n\n").slice(0,3900),ephemeral:true});
+  await interaction.reply({content:"**📜 Misiones y desafíos RPG**\nTu progreso es global entre servidores.\n\n"+lines.join("\n\n").slice(0,1850),ephemeral:true});
 }
 
 async function autocompleteMissionClaim(interaction) {
