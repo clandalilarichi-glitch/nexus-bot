@@ -91,23 +91,51 @@ async function publishBump(interaction, settings) {
   const inviteUrl = /^https:\/\//i.test(settings.invite_url || "")
     ? settings.invite_url
     : null;
-  const embed = new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle("🚀 " + interaction.guild.name)
-    .setDescription((settings.description || "¡Descubre esta comunidad de Discord!").slice(0, 4000))
-    .addFields(
-      { name: "Comunidad", value: String(interaction.guild.memberCount || 0) + " miembros", inline: true },
-      { name: "Publicado por", value: interaction.user.toString(), inline: true }
-    )
-    .setTimestamp(new Date());
-  if (inviteUrl) embed.addFields({ name: "Enlace para unirse", value: inviteUrl });
-  const published = await channel.send({ embeds: [embed] });
+  const buildEmbed = () => {
+    const embed = new EmbedBuilder()
+      .setColor(0x5865f2)
+      .setTitle("🚀 " + interaction.guild.name)
+      .setDescription((settings.description || "¡Descubre esta comunidad de Discord!").slice(0, 4000))
+      .addFields(
+        { name: "Comunidad", value: String(interaction.guild.memberCount || 0) + " miembros", inline: true },
+        { name: "Promocionado desde", value: interaction.guild.name, inline: true }
+      )
+      .setTimestamp(new Date());
+    if (inviteUrl) embed.addFields({ name: "Enlace para unirse", value: inviteUrl });
+    return embed;
+  };
+
+  const published = await channel.send({ embeds: [buildEmbed()] });
   await pool.query(
     `INSERT INTO bump_events (guild_id, user_id, source, channel_id, message_id)
      VALUES ($1, $2, 'nexus', $3, $4)`,
     [interaction.guildId, interaction.user.id, channel.id, published.id]
   );
-  await interaction.editReply("¡Bump publicado correctamente en " + channel.toString() + "! El enfriamiento de este servidor ya está activo.");
+
+  const destinations = await pool.query(
+    `SELECT guild_id, bump_channel_id
+       FROM bump_settings
+      WHERE enabled = TRUE AND bump_channel_id IS NOT NULL AND guild_id <> $1`,
+    [interaction.guildId]
+  );
+  let networkPublished = 0;
+  for (const destination of destinations.rows) {
+    const targetGuild = interaction.client.guilds.cache.get(destination.guild_id);
+    if (!targetGuild) continue;
+    const targetChannel = await targetGuild.channels.fetch(destination.bump_channel_id).catch(() => null);
+    if (!targetChannel?.isTextBased() || !targetChannel.send) continue;
+    try {
+      await targetChannel.send({ embeds: [buildEmbed()] });
+      networkPublished++;
+    } catch (error) {
+      console.warn("[BUMP] No se pudo publicar en " + destination.guild_id + ":", error?.message || error);
+    }
+  }
+
+  await interaction.editReply(
+    "¡Bump publicado! Se ha enviado a " + (networkPublished + 1) +
+    " canal(es) de la red NEXUS. El enfriamiento de este servidor ya está activo."
+  );
 }
 
 async function showStats(interaction) {
