@@ -291,7 +291,7 @@ async function sendRaidAlert(member, config, joinCount, verificationResult, join
     content:
       `🛡️ **NEXUS BOT · ALERTA ANTI-RAID**\n` +
       `Se han detectado **${joinCount} incorporaciones** en los últimos **${config.intervalSeconds} segundos**.\n` +
-      `Umbral configurado: ${config.joinLimit} incorporaciones.${verificationLine}\n` +
+      `Umbral configurado: ${config.joinLimit} incorporaciones.${verificationLine}${joinLockLine}\n` +
       `Revisa las incorporaciones recientes y las medidas de seguridad del servidor.`,
     allowedMentions: { parse: [] }
   }).catch(error => {
