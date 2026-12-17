@@ -1,8 +1,11 @@
 import { getGuildSettings } from "../database/guilds.js";
 import { getVerificationSettings } from "../database/verification.js";
+import { pool } from "../database/database.js";
+import { GuildVerificationLevel } from "discord.js";
 
 const configurations = new Map();
 const joinActivity = new Map();
+const lockTimers = new Map();
 
 const STATE_TTL_MS = 5 * 60_000;
 const ALERT_COOLDOWN_MS = 60_000;
@@ -33,6 +36,10 @@ export function setAntiRaidConfig(guildId, config, updatedAt) {
       : 20,
     alertStaff: settings.alert_staff !== false,
     premiumVerificationEnabled: settings.premium_verification_enabled === true,
+    premiumJoinLockEnabled: settings.premium_join_lock_enabled === true,
+    joinLockDurationMinutes: Number.isInteger(settings.join_lock_duration_minutes)
+      ? Math.min(60, Math.max(1, settings.join_lock_duration_minutes))
+      : 10,
     logsChannelId: typeof config.logs_channel_id === "string"
       ? config.logs_channel_id
       : null
@@ -106,7 +113,136 @@ async function applyAdditionalVerification(guild, joiners, config) {
   }
 }
 
-async function sendRaidAlert(member, config, joinCount, verificationResult) {
+
+async function restoreGuildJoinLock(guildId, client) {
+  const result = await pool.query(
+    "SELECT previous_verification_level FROM antiraid_join_locks WHERE guild_id=$1",
+    [guildId]
+  );
+  const lock = result.rows[0];
+  if (!lock) return { restored: false, reason: "not_locked" };
+
+  const guild = client.guilds.cache.get(guildId)
+    || await client.guilds.fetch(guildId).catch(() => null);
+  if (!guild) {
+    await pool.query("DELETE FROM antiraid_join_locks WHERE guild_id=$1", [guildId]);
+    return { restored: false, reason: "guild_unavailable" };
+  }
+
+  try {
+    await guild.fetch();
+    if (guild.verificationLevel === GuildVerificationLevel.VeryHigh) {
+      await guild.edit({
+        verificationLevel: lock.previous_verification_level,
+        reason: "Fin del bloqueo temporal Anti-raid PREMIUM de NEXUS BOT"
+      });
+    }
+    await pool.query("DELETE FROM antiraid_join_locks WHERE guild_id=$1", [guildId]);
+    return { restored: true, reason: "restored_or_changed_manually" };
+  } catch (error) {
+    console.error(`[ANTI-RAID] No se pudo restaurar el nivel de verificación de ${guildId}:`, error);
+    return { restored: false, reason: "restore_failed" };
+  }
+}
+
+function scheduleJoinLockRestore(guildId, client, unlockAt) {
+  const previousTimer = lockTimers.get(guildId);
+  if (previousTimer) clearTimeout(previousTimer);
+
+  const delay = Math.max(0, Math.min(2_147_000_000, unlockAt - Date.now()));
+  const timer = setTimeout(async () => {
+    lockTimers.delete(guildId);
+    const result = await restoreGuildJoinLock(guildId, client);
+    if (!result.restored && result.reason === "restore_failed") {
+      scheduleJoinLockRestore(guildId, client, Date.now() + 30_000);
+    }
+  }, delay);
+  timer.unref?.();
+  lockTimers.set(guildId, timer);
+}
+
+export async function initializeAntiRaidLocks(client) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS antiraid_join_locks (
+      guild_id VARCHAR(20) PRIMARY KEY,
+      previous_verification_level SMALLINT NOT NULL,
+      unlock_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  const result = await pool.query(
+    "SELECT guild_id, unlock_at FROM antiraid_join_locks"
+  );
+  for (const lock of result.rows) {
+    scheduleJoinLockRestore(
+      lock.guild_id,
+      client,
+      new Date(lock.unlock_at).getTime()
+    );
+  }
+  console.log(`[ANTI-RAID] Bloqueos temporales recuperados: ${result.rowCount}.`);
+}
+
+async function applyTemporaryJoinLock(guild, config, client) {
+  if (!config.premiumJoinLockEnabled) return { applied: false, reason: "disabled" };
+
+  try {
+    const guildSettings = await getGuildSettings(guild.id);
+    if (guildSettings?.premium_status !== "premium_permanent") {
+      return { applied: false, reason: "premium_required" };
+    }
+
+    const existing = await pool.query(
+      "SELECT unlock_at FROM antiraid_join_locks WHERE guild_id=$1",
+      [guild.id]
+    );
+    if (existing.rowCount > 0) {
+      return {
+        applied: false,
+        reason: "already_locked",
+        unlockAt: new Date(existing.rows[0].unlock_at).getTime()
+      };
+    }
+
+    await guild.fetch();
+    const previousLevel = guild.verificationLevel;
+    if (previousLevel === GuildVerificationLevel.VeryHigh) {
+      return { applied: false, reason: "already_high" };
+    }
+
+    const botMember = guild.members.me;
+    if (!botMember?.permissions.has("ManageGuild")) {
+      return { applied: false, reason: "missing_manage_guild" };
+    }
+
+    const unlockAt = Date.now() + config.joinLockDurationMinutes * 60_000;
+    await pool.query(
+      `INSERT INTO antiraid_join_locks (guild_id, previous_verification_level, unlock_at)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (guild_id) DO NOTHING`,
+      [guild.id, previousLevel, new Date(unlockAt).toISOString()]
+    );
+
+    try {
+      await guild.edit({
+        verificationLevel: GuildVerificationLevel.VeryHigh,
+        reason: "Oleada Anti-raid detectada: endurecimiento temporal de acceso PREMIUM"
+      });
+    } catch (error) {
+      await pool.query("DELETE FROM antiraid_join_locks WHERE guild_id=$1", [guild.id]);
+      throw error;
+    }
+
+    scheduleJoinLockRestore(guild.id, client, unlockAt);
+    return { applied: true, reason: "applied", unlockAt };
+  } catch (error) {
+    console.error(`[ANTI-RAID] No se pudo activar el bloqueo temporal en ${guild.id}:`, error);
+    return { applied: false, reason: "error" };
+  }
+}
+
+async function sendRaidAlert(member, config, joinCount, verificationResult, joinLockResult) {
   if (!config.alertStaff) return;
 
   if (!config.logsChannelId) {
@@ -137,6 +273,16 @@ async function sendRaidAlert(member, config, joinCount, verificationResult) {
       : verificationResult?.reason === "verification_not_configured"
         ? "\n⚠️ Configura Verificación con CAPTCHA o preguntas y sus roles para activar la protección adicional."
         : "";
+
+  const joinLockLine = joinLockResult?.applied
+    ? `\\n⛔ Bloqueo temporal de acceso activado durante **${config.joinLockDurationMinutes} minutos**. El nivel de verificación se restaurará automáticamente.`
+    : joinLockResult?.reason === "missing_manage_guild"
+      ? "\\n⚠️ No se pudo endurecer el acceso: NEXUS BOT necesita el permiso Gestionar servidor."
+      : joinLockResult?.reason === "premium_required"
+        ? "\\n🔒 El bloqueo temporal requiere Premium permanente."
+        : joinLockResult?.reason === "already_locked"
+          ? "\\n⛔ Ya hay un bloqueo temporal activo en este servidor."
+          : "";
 
   await channel.send({
     content:
@@ -182,10 +328,9 @@ export async function handleAntiRaidMemberAdd(member) {
   if (now - state.lastAlertAt < ALERT_COOLDOWN_MS) return;
 
   state.lastAlertAt = now;
-  const verificationResult = await applyAdditionalVerification(
-    member.guild,
-    state.joins,
-    config
-  );
-  await sendRaidAlert(member, config, state.joins.length, verificationResult);
+  const [verificationResult, joinLockResult] = await Promise.all([
+    applyAdditionalVerification(member.guild, state.joins, config),
+    applyTemporaryJoinLock(member.guild, config, member.client)
+  ]);
+  await sendRaidAlert(member, config, state.joins.length, verificationResult, joinLockResult);
 }
