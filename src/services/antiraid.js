@@ -278,7 +278,7 @@ async function applyAutomaticRaidAction(guild, joiners, config) {
   return { applied, reason: "applied" };
 }
 
-async function sendRaidAlert(member, config, joinCount, verificationResult, joinLockResult, automaticActionResult) {
+async function sendRaidAlert(member, config, joinCount, effectiveJoinLimit, verificationResult, joinLockResult, automaticActionResult) {
   if (!config.alertStaff) return;
 
   if (!config.logsChannelId) {
@@ -330,7 +330,7 @@ async function sendRaidAlert(member, config, joinCount, verificationResult, join
     content:
       `🛡️ **NEXUS BOT · ALERTA ANTI-RAID**\n` +
       `Se han detectado **${joinCount} incorporaciones** en los últimos **${config.intervalSeconds} segundos**.\n` +
-      `Umbral configurado: ${config.joinLimit} incorporaciones.${verificationLine}${joinLockLine}${automaticActionLine}\n` +
+      `Umbral efectivo: ${effectiveJoinLimit} incorporaciones.${verificationLine}${joinLockLine}${automaticActionLine}\n` +
       `Revisa las incorporaciones recientes y las medidas de seguridad del servidor.`,
     allowedMentions: { parse: [] }
   }).catch(error => {
@@ -381,5 +381,5 @@ export async function handleAntiRaidMemberAdd(member) {
     applyTemporaryJoinLock(member.guild, config, member.client),
     applyAutomaticRaidAction(member.guild, state.joins, config)
   ]);
-  await sendRaidAlert(member, config, state.joins.length, verificationResult, joinLockResult, automaticActionResult);
+  await sendRaidAlert(member, config, state.joins.length, effectiveJoinLimit, verificationResult, joinLockResult, automaticActionResult);
 }
