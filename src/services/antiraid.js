@@ -126,18 +126,18 @@ async function sendRaidAlert(member, config, joinCount, verificationResult) {
   }
 
   const verificationLine = verificationResult?.applied
-    ? `\\n🔐 Verificación adicional PREMIUM aplicada a **${verificationResult.applied}** miembro(s).`
+    ? `\n🔐 Verificación adicional PREMIUM aplicada a **${verificationResult.applied}** miembro(s).`
     : verificationResult?.reason === "premium_required"
-      ? "\\n🔒 La verificación adicional no se aplicó: el servidor no tiene Premium activo."
+      ? "\n🔒 La verificación adicional no se aplicó: el servidor no tiene Premium activo."
       : verificationResult?.reason === "verification_not_configured"
-        ? "\\n⚠️ Configura Verificación con CAPTCHA o preguntas y sus roles para activar la protección adicional."
+        ? "\n⚠️ Configura Verificación con CAPTCHA o preguntas y sus roles para activar la protección adicional."
         : "";
 
   await channel.send({
     content:
-      `🛡️ **NEXUS BOT · ALERTA ANTI-RAID**\\n` +
-      `Se han detectado **${joinCount} incorporaciones** en los últimos **${config.intervalSeconds} segundos**.\\n` +
-      `Umbral configurado: ${config.joinLimit} incorporaciones.${verificationLine}\\n` +
+      `🛡️ **NEXUS BOT · ALERTA ANTI-RAID**\n` +
+      `Se han detectado **${joinCount} incorporaciones** en los últimos **${config.intervalSeconds} segundos**.\n` +
+      `Umbral configurado: ${config.joinLimit} incorporaciones.${verificationLine}\n` +
       `Revisa las incorporaciones recientes y las medidas de seguridad del servidor.`,
     allowedMentions: { parse: [] }
   }).catch(error => {
