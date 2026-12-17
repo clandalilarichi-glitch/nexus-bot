@@ -319,6 +319,12 @@ async function sendRaidAlert(member, config, joinCount, verificationResult, join
         : joinLockResult?.reason === "already_locked"
           ? "\n⛔ Ya hay un bloqueo temporal activo en este servidor."
           : "";
+  const automaticActionLine = automaticActionResult?.applied
+    ? `\\n⚠️ Medida automática PREMIUM aplicada a **${automaticActionResult.applied}** miembro(s): ${config.automaticAction}.`
+    : automaticActionResult?.reason === "premium_required"
+      ? "\\n🔒 Las medidas automáticas requieren Premium permanente."
+      : "";
+
 
   await channel.send({
     content:
