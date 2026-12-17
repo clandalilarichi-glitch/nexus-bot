@@ -15,6 +15,7 @@ export function setModerationConfig(guildId, config, updatedAt) {
   configurations.set(guildId, {
     updatedAt: timestamp.getTime(),
     enabled: config.enabled === true,
+    warningsEnabled: config.warnings_enabled === true,
     antispam: {
       enabled: antispam.enabled === true,
       repeated_messages: antispam.repeated_messages !== false,
@@ -97,7 +98,7 @@ export async function handleAntiSpamMessage(message) {
     const repeats = state.messages.filter((entry) => entry.content === content).length;
     if (repeats >= 3) reason = "mensajes repetidos";
   }
-  if (!reason && state.messages.length > settings.message_limit) {
+  if (!reason && state.messages.length >= settings.message_limit) {
     reason = `exceso de mensajes en ${settings.message_interval_seconds} segundos`;
   }
   if (!reason || now - state.lastActionAt < ACTION_COOLDOWN_MS) return;
@@ -106,7 +107,7 @@ export async function handleAntiSpamMessage(message) {
   if (settings.delete_messages && message.deletable) {
     await message.delete().catch(() => {});
   }
-  if (settings.automatic_warnings) {
+  if (config.warningsEnabled && settings.automatic_warnings) {
     try {
       await recordWarning(message, reason, config);
     } catch (error) {
