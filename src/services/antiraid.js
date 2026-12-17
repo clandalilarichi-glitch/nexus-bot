@@ -73,9 +73,9 @@ async function sendRaidAlert(member, config, joinCount) {
 
   await channel.send({
     content:
-      `🛡️ **NEXUS BOT · ALERTA ANTI-RAID**\\n` +
-      `Se han detectado **${joinCount} incorporaciones** en los últimos **${config.intervalSeconds} segundos**.\\n` +
-      `Umbral configurado: ${config.joinLimit} incorporaciones.\\n` +
+      `🛡️ **NEXUS BOT · ALERTA ANTI-RAID**\n` +
+      `Se han detectado **${joinCount} incorporaciones** en los últimos **${config.intervalSeconds} segundos**.\n` +
+      `Umbral configurado: ${config.joinLimit} incorporaciones.\n` +
       `Revisa las incorporaciones recientes y activa medidas adicionales si es necesario.`,
     allowedMentions: { parse: [] }
   }).catch(error => {
