@@ -245,7 +245,34 @@ async function applyTemporaryJoinLock(guild, config, client) {
   }
 }
 
-async function sendRaidAlert(member, config, joinCount, verificationResult, joinLockResult) {
+async function applyAutomaticRaidAction(guild, joiners, config) {
+  if (config.automaticAction === "none") return { applied: 0, reason: "disabled" };
+  const settings = await getGuildSettings(guild.id).catch(() => null);
+  if (settings?.premium_status !== "premium_permanent") return { applied: 0, reason: "premium_required" };
+  let applied = 0;
+  for (const joiner of joiners) {
+    if (config.excludedUserIds.includes(joiner.userId)) continue;
+    const member = await guild.members.fetch(joiner.userId).catch(() => null);
+    if (!member || member.user.bot || config.excludedRoleIds.some((id) => member.roles.cache.has(id))) continue;
+    try {
+      if (config.automaticAction === "kick" && member.kickable) {
+        await member.kick("NEXUS BOT Anti-raid PREMIUM: oleada de incorporaciones detectada");
+        applied += 1;
+      } else if (config.automaticAction === "ban" && guild.members.me?.permissions.has("BanMembers")) {
+        await guild.members.ban(member.id, {
+          reason: "NEXUS BOT Anti-raid PREMIUM: oleada de incorporaciones detectada",
+          deleteMessageSeconds: 0
+        });
+        applied += 1;
+      }
+    } catch (error) {
+      console.warn("[ANTI-RAID] No se pudo aplicar la medida automática a " + joiner.userId + ":", error);
+    }
+  }
+  return { applied, reason: "applied" };
+}
+
+async function sendRaidAlert(member, config, joinCount, verificationResult, joinLockResult, automaticActionResult) {
   if (!config.alertStaff) return;
 
   if (!config.logsChannelId) {
@@ -327,7 +354,7 @@ export async function handleAntiRaidMemberAdd(member) {
     if (oldestGuildId) joinActivity.delete(oldestGuildId);
   }
 
-  if (state.joins.length < config.joinLimit) return;
+  if (state.joins.length < effectiveJoinLimit) return;
   if (now - state.lastAlertAt < ALERT_COOLDOWN_MS) return;
 
   state.lastAlertAt = now;
