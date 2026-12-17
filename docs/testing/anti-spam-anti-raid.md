@@ -90,7 +90,38 @@ Pruebas:
 
 **Limitación de Discord:** `VERY_HIGH` endurece el requisito de verificación; no pausa ni invalida todas las invitaciones y no garantiza impedir absolutamente todas las incorporaciones.
 
-## E. Sincronización NEXUS CONTROL → NEXUS BOT
+## E. Anti-spam PREMIUM
+
+Requisitos previos:
+- Premium permanente activo en NEXUS GAMING.
+- Canal y roles de prueba disponibles; las sanciones automáticas deben permanecer desactivadas hasta la prueba específica.
+- Configurar límites Premium separados de los límites FREE.
+
+Pruebas:
+1. Activar detección de enlaces sospechosos y probar un enlace normal conocido: no debe marcarlo.
+2. Probar un enlace acortado o con host sospechoso de una lista de prueba controlada: debe detectarlo y registrar el motivo.
+3. Configurar máximo de emojis y superarlo: debe detectar el exceso; justo por debajo no debe hacerlo.
+4. Configurar máximo de caracteres y superarlo: debe detectar el exceso; justo por debajo no debe hacerlo.
+5. Configurar límites Premium personalizados de mensajes, intervalo y menciones: comprobar que se usan en lugar de los valores FREE.
+6. Añadir un rol excluido y un canal excluido: los mensajes de esos miembros/canales no deben activar las reglas Premium.
+7. Probar sanción automática primero con `none`; no debe sancionar. Después, solo con cuentas desechables autorizadas, probar timeout y, por separado, kick/ban. Confirmar jerarquía, permisos y registro de auditoría.
+8. Desactivar Premium y confirmar que las detecciones, exclusiones y sanciones Premium no se ejecutan.
+
+## F. Anti-raid PREMIUM — niveles, exclusiones y medidas automáticas
+
+Requisitos previos:
+- Premium permanente activo.
+- Configurar el nivel `standard`, `high` o `strict`; acciones automáticas desactivadas inicialmente.
+- Usar únicamente cuentas de prueba desechables y participantes avisados.
+
+Pruebas:
+1. Comparar umbral efectivo en `standard`, `high` y `strict`: los niveles superiores deben activar la alerta con menos incorporaciones que el umbral base.
+2. Configurar roles y usuarios excluidos y comprobar que no reciben medidas automáticas.
+3. Con `automatic_action=none`, una oleada no debe expulsar ni banear a nadie.
+4. Probar `kick` y después `ban` por separado, con un grupo de cuentas de prueba controlado; confirmar que solo actúa sobre miembros incluidos en la ventana de la oleada y que los fallos por jerarquía se registran sin detener el proceso.
+5. Desactivar Premium y comprobar que los niveles avanzados y las medidas automáticas dejan de aplicarse.
+
+## G. Sincronización NEXUS CONTROL → NEXUS BOT
 
 1. Guardar una configuración nueva en NEXUS CONTROL.
 2. Comprobar que el endpoint interno devuelve el servidor y los mismos valores, usando la autenticación interna ya configurada; no copiar ni mostrar el secreto.
@@ -99,7 +130,7 @@ Pruebas:
 5. Confirmar que un servidor ajeno a la caché del bot se omite.
 6. Confirmar que una configuración antigua no sobrescribe otra más reciente.
 
-## F. Cierre y restauración
+## H. Cierre y restauración
 
 - Restaurar todos los valores originales de NEXUS CONTROL.
 - Desactivar Anti-spam y Anti-raid si estaban desactivados antes.
