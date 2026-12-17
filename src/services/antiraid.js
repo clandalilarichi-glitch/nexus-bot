@@ -125,7 +125,6 @@ async function restoreGuildJoinLock(guildId, client) {
   const guild = client.guilds.cache.get(guildId)
     || await client.guilds.fetch(guildId).catch(() => null);
   if (!guild) {
-    await pool.query("DELETE FROM antiraid_join_locks WHERE guild_id=$1", [guildId]);
     return { restored: false, reason: "guild_unavailable" };
   }
 
@@ -153,7 +152,7 @@ function scheduleJoinLockRestore(guildId, client, unlockAt) {
   const timer = setTimeout(async () => {
     lockTimers.delete(guildId);
     const result = await restoreGuildJoinLock(guildId, client);
-    if (!result.restored && result.reason === "restore_failed") {
+    if (!result.restored && ["restore_failed", "guild_unavailable"].includes(result.reason)) {
       scheduleJoinLockRestore(guildId, client, Date.now() + 30_000);
     }
   }, delay);
@@ -217,12 +216,16 @@ async function applyTemporaryJoinLock(guild, config, client) {
     }
 
     const unlockAt = Date.now() + config.joinLockDurationMinutes * 60_000;
-    await pool.query(
+    const savedLock = await pool.query(
       `INSERT INTO antiraid_join_locks (guild_id, previous_verification_level, unlock_at)
        VALUES ($1,$2,$3)
-       ON CONFLICT (guild_id) DO NOTHING`,
+       ON CONFLICT (guild_id) DO NOTHING
+       RETURNING guild_id`,
       [guild.id, previousLevel, new Date(unlockAt).toISOString()]
     );
+    if (savedLock.rowCount === 0) {
+      return { applied: false, reason: "already_locked" };
+    }
 
     try {
       await guild.edit({
@@ -275,13 +278,13 @@ async function sendRaidAlert(member, config, joinCount, verificationResult, join
         : "";
 
   const joinLockLine = joinLockResult?.applied
-    ? `\\n⛔ Bloqueo temporal de acceso activado durante **${config.joinLockDurationMinutes} minutos**. El nivel de verificación se restaurará automáticamente.`
+    ? `\n⛔ Bloqueo temporal de acceso activado durante **${config.joinLockDurationMinutes} minutos**. El nivel de verificación se restaurará automáticamente.`
     : joinLockResult?.reason === "missing_manage_guild"
-      ? "\\n⚠️ No se pudo endurecer el acceso: NEXUS BOT necesita el permiso Gestionar servidor."
+      ? "\n⚠️ No se pudo endurecer el acceso: NEXUS BOT necesita el permiso Gestionar servidor."
       : joinLockResult?.reason === "premium_required"
-        ? "\\n🔒 El bloqueo temporal requiere Premium permanente."
+        ? "\n🔒 El bloqueo temporal requiere Premium permanente."
         : joinLockResult?.reason === "already_locked"
-          ? "\\n⛔ Ya hay un bloqueo temporal activo en este servidor."
+          ? "\n⛔ Ya hay un bloqueo temporal activo en este servidor."
           : "";
 
   await channel.send({
