@@ -35,7 +35,7 @@ import { handleCommunityRoleInteraction } from "./services/community-role-intera
 import { handleModerationInteraction, registerModerationCommands } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
-import { handleAntiRaidMemberAdd } from "./services/antiraid.js";
+import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
 import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } from "./services/levels.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
@@ -170,6 +170,7 @@ client.once("ready", async (readyClient) => {
   await syncEconomyConfigurations(readyClient);
   await syncVerificationConfigurations(readyClient);
   await syncModerationConfigurations(readyClient);
+  await initializeAntiRaidLocks(readyClient);
   await syncBumpConfigurations();
   await syncVotesConfigurations();
   await processVoteEvents(readyClient);
