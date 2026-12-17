@@ -1,5 +1,6 @@
 import { PermissionFlagsBits } from "discord.js";
 import { pool } from "../database/database.js";
+import { setAntiRaidConfig } from "./antiraid.js";
 
 const configurations = new Map();
 const activity = new Map();
@@ -31,6 +32,7 @@ export function setModerationConfig(guildId, config, updatedAt) {
     logsChannelId: typeof config.logs_channel_id === "string" ? config.logs_channel_id : null,
     warningsDmEnabled: config.warnings_dm_enabled === true
   });
+  setAntiRaidConfig(guildId, config, updatedAt);
   return true;
 }
 
