@@ -156,6 +156,9 @@ export async function handleAntiSpamMessage(message) {
   if (isModerator) return;
   const config = configurations.get(message.guild.id);
   if (!config?.enabled || !config.antispam.enabled) return;
+  const premium = await hasPermanentPremium(message.guild.id);
+  if (premium && config.antispam.excluded_channel_ids.includes(message.channel.id)) return;
+  if (premium && config.antispam.excluded_role_ids.some((id) => message.member.roles.cache.has(id))) return;
 
   const now = Date.now();
   pruneState(now);
@@ -179,6 +182,9 @@ export async function handleAntiSpamMessage(message) {
   if (!reason && state.messages.length >= settings.message_limit) {
     reason = `exceso de mensajes en ${settings.message_interval_seconds} segundos`;
   }
+  if (!reason && premium && settings.suspicious_links && hasSuspiciousLink(content)) reason = "enlace sospechoso";
+  if (!reason && premium && countEmojis(content) > settings.emoji_limit) reason = `exceso de emojis (${countEmojis(content)})`;
+  if (!reason && premium && content.length > settings.character_limit) reason = `exceso de caracteres (${content.length})`;
   if (!reason || now - state.lastActionAt < ACTION_COOLDOWN_MS) return;
 
   state.lastActionAt = now;
