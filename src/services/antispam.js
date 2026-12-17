@@ -57,7 +57,8 @@ function countMentions(message) {
 async function logDetection(message, config, reason) {
   if (!config.logsChannelId) return;
   const channel = await message.guild.channels.fetch(config.logsChannelId).catch(() => null);
-  if (!channel?.isTextBased() || !channel.permissionsFor(message.guild.members.me)?.has("SendMessages")) return;
+  const botMember = message.guild.members.me;
+  if (!channel?.isTextBased() || !botMember || !channel.permissionsFor(botMember)?.has("SendMessages")) return;
   await channel.send({
     content: `🛡️ **Anti-spam:** ${message.author.tag} (${message.author.id}) — ${reason}`,
     allowedMentions: { parse: [] }
