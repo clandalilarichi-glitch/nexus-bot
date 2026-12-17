@@ -79,7 +79,12 @@ async function applyAdditionalVerification(guild, joiners, config) {
     let applied = 0;
     for (const joiner of joiners) {
       const member = await guild.members.fetch(joiner.userId).catch(() => null);
-      if (!member || member.user.bot || member.roles.cache.has(restrictedRole.id)) continue;
+      if (
+        !member ||
+        member.user.bot ||
+        member.roles.cache.has(restrictedRole.id) ||
+        member.roles.cache.has(verification.verified_role_id)
+      ) continue;
       try {
         await member.roles.add(
           restrictedRole,
