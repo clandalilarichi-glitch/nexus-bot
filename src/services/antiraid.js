@@ -129,9 +129,9 @@ async function restoreGuildJoinLock(guildId, client) {
   }
 
   try {
-    await guild.fetch();
-    if (guild.verificationLevel === GuildVerificationLevel.VeryHigh) {
-      await guild.edit({
+    const freshGuild = await guild.fetch();
+    if (freshGuild.verificationLevel === GuildVerificationLevel.VeryHigh) {
+      await freshGuild.edit({
         verificationLevel: lock.previous_verification_level,
         reason: "Fin del bloqueo temporal Anti-raid PREMIUM de NEXUS BOT"
       });
@@ -204,8 +204,8 @@ async function applyTemporaryJoinLock(guild, config, client) {
       };
     }
 
-    await guild.fetch();
-    const previousLevel = guild.verificationLevel;
+    const freshGuild = await guild.fetch();
+    const previousLevel = freshGuild.verificationLevel;
     if (previousLevel === GuildVerificationLevel.VeryHigh) {
       return { applied: false, reason: "already_high" };
     }
@@ -228,7 +228,7 @@ async function applyTemporaryJoinLock(guild, config, client) {
     }
 
     try {
-      await guild.edit({
+      await freshGuild.edit({
         verificationLevel: GuildVerificationLevel.VeryHigh,
         reason: "Oleada Anti-raid detectada: endurecimiento temporal de acceso PREMIUM"
       });
