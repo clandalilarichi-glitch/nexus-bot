@@ -34,8 +34,8 @@ export function setModerationConfig(guildId, config, updatedAt) {
       suspicious_links: antispam.suspicious_links === true,
       emoji_limit: Number.isInteger(antispam.emoji_limit) ? Math.min(100, Math.max(1, antispam.emoji_limit)) : 10,
       character_limit: Number.isInteger(antispam.character_limit) ? Math.min(4000, Math.max(100, antispam.character_limit)) : 1500,
-      excluded_role_ids: Array.isArray(antispam.excluded_role_ids) ? antispam.excluded_role_ids.filter((id) => /^\\d{17,20}$/.test(id)) : [],
-      excluded_channel_ids: Array.isArray(antispam.excluded_channel_ids) ? antispam.excluded_channel_ids.filter((id) => /^\\d{17,20}$/.test(id)) : [],
+      excluded_role_ids: Array.isArray(antispam.excluded_role_ids) ? antispam.excluded_role_ids.filter((id) => /^\d{17,20}$/.test(id)) : [],
+      excluded_channel_ids: Array.isArray(antispam.excluded_channel_ids) ? antispam.excluded_channel_ids.filter((id) => /^\d{17,20}$/.test(id)) : [],
       automatic_sanction: ["none", "timeout", "kick", "ban"].includes(antispam.automatic_sanction) ? antispam.automatic_sanction : "none",
       sanction_duration_minutes: Number.isInteger(antispam.sanction_duration_minutes) ? Math.min(40320, Math.max(1, antispam.sanction_duration_minutes)) : 10
     },
@@ -83,20 +83,20 @@ async function hasPermanentPremium(guildId) {
 }
 
 function countEmojis(content) {
-  return [...content.matchAll(/\\p{Extended_Pictographic}/gu)].length;
+  return [...content.matchAll(/\p{Extended_Pictographic}/gu)].length;
 }
 
 function hasSuspiciousLink(content) {
-  const urls = content.match(/https?:\\/\\/[^\\s<>()]+|www\\.[^\\s<>()]+/giu) || [];
+  const urls = content.match(/https?:\/\/[^\s<>()]+|www\.[^\s<>()]+/giu) || [];
   return urls.some((raw) => {
     const candidate = raw.startsWith("www.") ? "https://" + raw : raw;
     try {
       const url = new URL(candidate);
       const host = url.hostname.toLowerCase();
-      return /^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(host)
+      return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
         || host.startsWith("xn--")
-        || /(^|\\.)(?:bit\\.ly|tinyurl\\.com|t\\.co|is\\.gd|cutt\\.ly|rb\\.gy)$/.test(host)
-        || /discord(?:-gift|nitro)|free[-.]?(?:nitro|gift)|steamcommunity\\.com\\.gift/i.test(url.href);
+        || /(^|\.)(?:bit\.ly|tinyurl\.com|t\.co|is\.gd|cutt\.ly|rb\.gy)$/.test(host)
+        || /discord(?:-gift|nitro)|free[-.]?(?:nitro|gift)|steamcommunity\.com\.gift/i.test(url.href);
     } catch { return true; }
   });
 }
