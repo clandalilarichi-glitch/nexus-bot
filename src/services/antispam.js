@@ -1,0 +1,139 @@
+import { PermissionFlagsBits } from "discord.js";
+import { pool } from "../database/database.js";
+import { setAntiRaidConfig } from "./antiraid.js";
+
+const configurations = new Map();
+const activity = new Map();
+const ACTION_COOLDOWN_MS = 30_000;
+const STATE_TTL_MS = 10 * 60_000;
+const MAX_TRACKED_USERS = 5000;
+let lastPruneAt = 0;
+
+export function setModerationConfig(guildId, config, updatedAt) {
+  const timestamp = new Date(updatedAt);
+  if (!Number.isFinite(timestamp.getTime())) return false;
+  const previous = configurations.get(guildId);
+  if (previous && previous.updatedAt >= timestamp.getTime()) return false;
+  const antispam = config?.antispam && typeof config.antispam === "object" ? config.antispam : {};
+  configurations.set(guildId, {
+    updatedAt: timestamp.getTime(),
+    enabled: config.enabled === true,
+    warningsEnabled: config.warnings_enabled === true,
+    antispam: {
+      enabled: antispam.enabled === true,
+      repeated_messages: antispam.repeated_messages !== false,
+      message_limit: Number.isInteger(antispam.message_limit) ? Math.min(30, Math.max(2, antispam.message_limit)) : 5,
+      message_interval_seconds: Number.isInteger(antispam.message_interval_seconds) ? Math.min(60, Math.max(2, antispam.message_interval_seconds)) : 8,
+      mass_mentions: antispam.mass_mentions !== false,
+      mention_limit: Number.isInteger(antispam.mention_limit) ? Math.min(50, Math.max(2, antispam.mention_limit)) : 5,
+      delete_messages: antispam.delete_messages !== false,
+      automatic_warnings: antispam.automatic_warnings === true
+    },
+    logsChannelId: typeof config.logs_channel_id === "string" ? config.logs_channel_id : null,
+    warningsDmEnabled: config.warnings_dm_enabled === true
+  });
+  setAntiRaidConfig(guildId, config, updatedAt);
+  return true;
+}
+
+function pruneState(now) {
+  if (now - lastPruneAt < 60_000) return;
+  lastPruneAt = now;
+  for (const [key, state] of activity) {
+    if (now - state.lastSeenAt > STATE_TTL_MS) activity.delete(key);
+  }
+}
+
+function getState(guildId, userId, now) {
+  const key = guildId + ":" + userId;
+  let state = activity.get(key);
+  if (!state) {
+    state = { messages: [], lastContent: "", repeated: 0, lastActionAt: 0, lastSeenAt: now };
+    activity.set(key, state);
+  }
+  state.lastSeenAt = now;
+  if (activity.size > MAX_TRACKED_USERS) {
+    const oldestKey = activity.keys().next().value;
+    if (oldestKey) activity.delete(oldestKey);
+  }
+  return state;
+}
+
+function countMentions(message) {
+  return message.mentions.users.size + message.mentions.roles.size + (message.mentions.everyone ? 1 : 0);
+}
+
+async function logDetection(message, config, reason) {
+  if (!config.logsChannelId) return;
+  const channel = await message.guild.channels.fetch(config.logsChannelId).catch(() => null);
+  const botMember = message.guild.members.me;
+  if (!channel?.isTextBased() || !botMember || !channel.permissionsFor(botMember)?.has("SendMessages")) return;
+  await channel.send({
+    content: `🛡️ **Anti-spam:** ${message.author.tag} (${message.author.id}) — ${reason}`,
+    allowedMentions: { parse: [] }
+  }).catch(() => {});
+}
+
+async function recordWarning(message, reason, config) {
+  await pool.query(
+    "INSERT INTO moderation_actions (guild_id, action, target_id, target_tag, moderator_id, moderator_tag, reason, duration_minutes) VALUES ($1, 'warn', $2, $3, $4, $5, $6, NULL)",
+    [message.guild.id, message.author.id, message.author.tag, message.client.user.id, message.client.user.tag, "Anti-spam: " + reason]
+  );
+  if (config.warningsDmEnabled) {
+    await message.author.send(`Has recibido un aviso automático en **${message.guild.name}**. Motivo: ${reason}`).catch(() => {});
+  }
+}
+
+export async function handleAntiSpamMessage(message) {
+  if (!message.guild || message.author.bot || message.webhookId || !message.member || message.system) return;
+  if (message.guild.ownerId === message.author.id) return;
+  const permissions = message.member.permissions;
+  const isModerator = [
+    PermissionFlagsBits.Administrator,
+    PermissionFlagsBits.ManageGuild,
+    PermissionFlagsBits.ManageMessages,
+    PermissionFlagsBits.ModerateMembers,
+    PermissionFlagsBits.KickMembers,
+    PermissionFlagsBits.BanMembers
+  ].some((permission) => permissions.has(permission));
+  if (isModerator) return;
+  const config = configurations.get(message.guild.id);
+  if (!config?.enabled || !config.antispam.enabled) return;
+
+  const now = Date.now();
+  pruneState(now);
+  const state = getState(message.guild.id, message.author.id, now);
+  const settings = config.antispam;
+  const content = message.content.trim().toLowerCase();
+  // Los mensajes sin texto (por ejemplo, solo archivos) no cuentan como flood textual.
+  if (!content) return;
+  const intervalMs = settings.message_interval_seconds * 1000;
+  state.messages = state.messages.filter((entry) => now - entry.at <= intervalMs);
+  state.messages.push({ at: now, content });
+  if (state.messages.length > 30) state.messages.shift();
+
+  let reason = null;
+  if (settings.mass_mentions && countMentions(message) >= settings.mention_limit) {
+    reason = `menciones masivas (${countMentions(message)})`;
+  } else if (settings.repeated_messages && content.length >= 3) {
+    const repeats = state.messages.filter((entry) => entry.content === content).length;
+    if (repeats >= 3) reason = "mensajes repetidos";
+  }
+  if (!reason && state.messages.length >= settings.message_limit) {
+    reason = `exceso de mensajes en ${settings.message_interval_seconds} segundos`;
+  }
+  if (!reason || now - state.lastActionAt < ACTION_COOLDOWN_MS) return;
+
+  state.lastActionAt = now;
+  if (settings.delete_messages && message.deletable) {
+    await message.delete().catch(() => {});
+  }
+  if (config.warningsEnabled && settings.automatic_warnings) {
+    try {
+      await recordWarning(message, reason, config);
+    } catch (error) {
+      console.error("[ANTI-SPAM] No se pudo guardar el aviso automático:", error);
+    }
+  }
+  await logDetection(message, config, reason);
+}

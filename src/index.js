@@ -33,6 +33,9 @@ import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
 import { handleCommunityRoleInteraction } from "./services/community-role-interactions.js";
 import { handleModerationInteraction, registerModerationCommands } from "./services/moderation.js";
+import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
+import { handleAntiSpamMessage } from "./services/antispam.js";
+import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
 import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } from "./services/levels.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
@@ -77,6 +80,7 @@ let economySyncTimer = null;
 let verificationSyncTimer = null;
 let bumpSyncTimer = null;
 let votesSyncTimer = null;
+let moderationSyncTimer = null;
 let voiceActivityTimer = null;
 let roleSalaryTimer = null;
 let marketAuctionTimer = null;
@@ -165,6 +169,8 @@ client.once("ready", async (readyClient) => {
   await syncInvitesConfigurations(readyClient, false, true);
   await syncEconomyConfigurations(readyClient);
   await syncVerificationConfigurations(readyClient);
+  await syncModerationConfigurations(readyClient);
+  await initializeAntiRaidLocks(readyClient);
   await syncBumpConfigurations();
   await syncVotesConfigurations();
   await processVoteEvents(readyClient);
@@ -212,6 +218,9 @@ client.once("ready", async (readyClient) => {
   if (verificationSyncTimer) clearInterval(verificationSyncTimer);
   verificationSyncTimer = setInterval(() => { void syncVerificationConfigurations(client); }, 60 * 1000);
   verificationSyncTimer.unref?.();
+  if (moderationSyncTimer) clearInterval(moderationSyncTimer);
+  moderationSyncTimer = setInterval(() => { void syncModerationConfigurations(client); }, 60 * 1000);
+  moderationSyncTimer.unref?.();
   if (bumpSyncTimer) clearInterval(bumpSyncTimer);
   bumpSyncTimer = setInterval(() => { void syncBumpConfigurations(); }, 60 * 1000);
   bumpSyncTimer.unref?.();
@@ -303,6 +312,7 @@ client.on("messageCreate", (message) => {
   void awardMessageXp(message);
   void recordTicketActivity(message);
   void handleBumpMessage(message);
+  void handleAntiSpamMessage(message).catch(error => console.error("[ANTI-SPAM] Error procesando mensaje:", error));
   void rewardChatActivity(message);
   if (!message.author.bot && message.guildId) {
     void recordWeeklyMissionProgress({ guildId: message.guildId, userId: message.author.id, type: "messages" })
@@ -320,6 +330,7 @@ client.on("guildMemberAdd", (member) => {
   void handleInviteMemberAdd(member);
   void handleCommunityMemberAdd(member);
   void handleVerificationMemberAdd(member);
+  void handleAntiRaidMemberAdd(member).catch(error => console.error("[ANTI-RAID] Error procesando incorporación:", error));
   void (async () => {
     try {
       await updateGuildMemberCount(member.guild);
@@ -394,6 +405,7 @@ async function shutdown(signal) {
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
   if (verificationSyncTimer) clearInterval(verificationSyncTimer);
+  if (moderationSyncTimer) clearInterval(moderationSyncTimer);
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
 
