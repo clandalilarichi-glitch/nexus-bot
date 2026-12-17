@@ -35,7 +35,7 @@ export async function publishGlobalStats(client) {
       guildCount < 0 ||
       !Number.isSafeInteger(estimatedUserCount) ||
       estimatedUserCount < 0 ||
-      guildIds.some((id) => !/^\\d{17,20}$/.test(id)) ||
+      guildIds.some((id) => !/^\d{17,20}$/.test(id)) ||
       new Set(guildIds).size !== guildIds.length
     ) {
       throw new Error("Las estadísticas globales contienen valores no válidos.");
