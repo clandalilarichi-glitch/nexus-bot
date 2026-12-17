@@ -37,7 +37,10 @@ export function setModerationConfig(guildId, config, updatedAt) {
       excluded_role_ids: Array.isArray(antispam.excluded_role_ids) ? antispam.excluded_role_ids.filter((id) => /^\d{17,20}$/.test(id)) : [],
       excluded_channel_ids: Array.isArray(antispam.excluded_channel_ids) ? antispam.excluded_channel_ids.filter((id) => /^\d{17,20}$/.test(id)) : [],
       automatic_sanction: ["none", "timeout", "kick", "ban"].includes(antispam.automatic_sanction) ? antispam.automatic_sanction : "none",
-      sanction_duration_minutes: Number.isInteger(antispam.sanction_duration_minutes) ? Math.min(40320, Math.max(1, antispam.sanction_duration_minutes)) : 10
+      sanction_duration_minutes: Number.isInteger(antispam.sanction_duration_minutes) ? Math.min(40320, Math.max(1, antispam.sanction_duration_minutes)) : 10,
+      premium_message_limit: Number.isInteger(antispam.premium_message_limit) ? Math.min(30, Math.max(2, antispam.premium_message_limit)) : null,
+      premium_message_interval_seconds: Number.isInteger(antispam.premium_message_interval_seconds) ? Math.min(60, Math.max(2, antispam.premium_message_interval_seconds)) : null,
+      premium_mention_limit: Number.isInteger(antispam.premium_mention_limit) ? Math.min(50, Math.max(2, antispam.premium_mention_limit)) : null
     },
     logsChannelId: typeof config.logs_channel_id === "string" ? config.logs_channel_id : null,
     warningsDmEnabled: config.warnings_dm_enabled === true
@@ -167,20 +170,23 @@ export async function handleAntiSpamMessage(message) {
   const content = message.content.trim().toLowerCase();
   // Los mensajes sin texto (por ejemplo, solo archivos) no cuentan como flood textual.
   if (!content) return;
-  const intervalMs = settings.message_interval_seconds * 1000;
+  const effectiveMessageLimit = premium ? (settings.premium_message_limit ?? settings.message_limit) : settings.message_limit;
+  const effectiveIntervalSeconds = premium ? (settings.premium_message_interval_seconds ?? settings.message_interval_seconds) : settings.message_interval_seconds;
+  const effectiveMentionLimit = premium ? (settings.premium_mention_limit ?? settings.mention_limit) : settings.mention_limit;
+  const intervalMs = effectiveIntervalSeconds * 1000;
   state.messages = state.messages.filter((entry) => now - entry.at <= intervalMs);
   state.messages.push({ at: now, content });
   if (state.messages.length > 30) state.messages.shift();
 
   let reason = null;
-  if (settings.mass_mentions && countMentions(message) >= settings.mention_limit) {
+  if (settings.mass_mentions && countMentions(message) >= effectiveMentionLimit) {
     reason = `menciones masivas (${countMentions(message)})`;
   } else if (settings.repeated_messages && content.length >= 3) {
     const repeats = state.messages.filter((entry) => entry.content === content).length;
     if (repeats >= 3) reason = "mensajes repetidos";
   }
-  if (!reason && state.messages.length >= settings.message_limit) {
-    reason = `exceso de mensajes en ${settings.message_interval_seconds} segundos`;
+  if (!reason && state.messages.length >= effectiveMessageLimit) {
+    reason = `exceso de mensajes en ${effectiveIntervalSeconds} segundos`;
   }
   if (!reason && premium && settings.suspicious_links && hasSuspiciousLink(content)) reason = "enlace sospechoso";
   if (!reason && premium && countEmojis(content) > settings.emoji_limit) reason = `exceso de emojis (${countEmojis(content)})`;
