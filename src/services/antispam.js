@@ -103,6 +103,8 @@ export async function handleAntiSpamMessage(message) {
   const state = getState(message.guild.id, message.author.id, now);
   const settings = config.antispam;
   const content = message.content.trim().toLowerCase();
+  // Los mensajes sin texto (por ejemplo, solo archivos) no cuentan como flood textual.
+  if (!content) return;
   const intervalMs = settings.message_interval_seconds * 1000;
   state.messages = state.messages.filter((entry) => now - entry.at <= intervalMs);
   state.messages.push({ at: now, content });
