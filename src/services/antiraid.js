@@ -320,9 +320,9 @@ async function sendRaidAlert(member, config, joinCount, verificationResult, join
           ? "\n⛔ Ya hay un bloqueo temporal activo en este servidor."
           : "";
   const automaticActionLine = automaticActionResult?.applied
-    ? `\\n⚠️ Medida automática PREMIUM aplicada a **${automaticActionResult.applied}** miembro(s): ${config.automaticAction}.`
+    ? `\n⚠️ Medida automática PREMIUM aplicada a **${automaticActionResult.applied}** miembro(s): ${config.automaticAction}.`
     : automaticActionResult?.reason === "premium_required"
-      ? "\\n🔒 Las medidas automáticas requieren Premium permanente."
+      ? "\n🔒 Las medidas automáticas requieren Premium permanente."
       : "";
 
 
@@ -354,7 +354,11 @@ export async function handleAntiRaidMemberAdd(member) {
   }
 
   state.lastSeenAt = now;
-  const protectionMultiplier = config.protectionLevel === "strict" ? 0.75 : config.protectionLevel === "high" ? 0.9 : 1;
+  const guildSettings = config.protectionLevel !== "standard" ? await getGuildSettings(member.guild.id).catch(() => null) : null;
+  const premiumProtection = guildSettings?.premium_status === "premium_permanent";
+  const protectionMultiplier = premiumProtection
+    ? (config.protectionLevel === "strict" ? 0.75 : config.protectionLevel === "high" ? 0.9 : 1)
+    : 1;
   const effectiveJoinLimit = Math.max(3, Math.ceil(config.joinLimit * protectionMultiplier));
   const intervalMs = config.intervalSeconds * 1000;
   state.joins = state.joins.filter(entry => now - entry.at <= intervalMs);
