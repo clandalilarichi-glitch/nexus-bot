@@ -72,8 +72,8 @@ async function applyAdditionalVerification(guild, joiners, config) {
     if (
       !verification?.enabled ||
       !["captcha", "questions"].includes(verification.method) ||
-      !/^\\d{17,20}$/.test(verification.unverified_role_id || "") ||
-      !/^\\d{17,20}$/.test(verification.verified_role_id || "")
+      !/^\d{17,20}$/.test(verification.unverified_role_id || "") ||
+      !/^\d{17,20}$/.test(verification.verified_role_id || "")
     ) {
       return { applied: 0, reason: "verification_not_configured" };
     }
