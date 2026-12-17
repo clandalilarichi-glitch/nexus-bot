@@ -198,5 +198,8 @@ export async function handleAntiSpamMessage(message) {
       console.error("[ANTI-SPAM] No se pudo guardar el aviso automático:", error);
     }
   }
-  await logDetection(message, config, reason);\n  if (premium && settings.automatic_sanction !== "none") {\n    await applyAutomaticSanction(message, config, reason);\n  }
+  await logDetection(message, config, reason);
+  if (premium && settings.automatic_sanction !== "none") {
+    await applyAutomaticSanction(message, config, reason);
+  }
 }
