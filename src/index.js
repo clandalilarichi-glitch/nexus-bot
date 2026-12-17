@@ -60,7 +60,7 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildVoiceStates]
 });
 
-const STATS_SYNC_INTERVAL = 5 * 60 * 1000;
+const STATS_SYNC_INTERVAL = 15 * 60 * 1000;
 const PREMIUM_SYNC_INTERVAL = 5 * 60 * 1000;
 let statsSyncTimer = null;
 let premiumSyncTimer = null;
