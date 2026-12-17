@@ -1,9 +1,11 @@
+import { PermissionFlagsBits } from "discord.js";
 import { pool } from "../database/database.js";
 
 const configurations = new Map();
 const activity = new Map();
 const ACTION_COOLDOWN_MS = 30_000;
 const STATE_TTL_MS = 10 * 60_000;
+const MAX_TRACKED_USERS = 5000;
 let lastPruneAt = 0;
 
 export function setModerationConfig(guildId, config, updatedAt) {
@@ -19,10 +21,10 @@ export function setModerationConfig(guildId, config, updatedAt) {
     antispam: {
       enabled: antispam.enabled === true,
       repeated_messages: antispam.repeated_messages !== false,
-      message_limit: Number.isInteger(antispam.message_limit) ? antispam.message_limit : 5,
-      message_interval_seconds: Number.isInteger(antispam.message_interval_seconds) ? antispam.message_interval_seconds : 8,
+      message_limit: Number.isInteger(antispam.message_limit) ? Math.min(30, Math.max(2, antispam.message_limit)) : 5,
+      message_interval_seconds: Number.isInteger(antispam.message_interval_seconds) ? Math.min(60, Math.max(2, antispam.message_interval_seconds)) : 8,
       mass_mentions: antispam.mass_mentions !== false,
-      mention_limit: Number.isInteger(antispam.mention_limit) ? antispam.mention_limit : 5,
+      mention_limit: Number.isInteger(antispam.mention_limit) ? Math.min(50, Math.max(2, antispam.mention_limit)) : 5,
       delete_messages: antispam.delete_messages !== false,
       automatic_warnings: antispam.automatic_warnings === true
     },
@@ -48,6 +50,10 @@ function getState(guildId, userId, now) {
     activity.set(key, state);
   }
   state.lastSeenAt = now;
+  if (activity.size > MAX_TRACKED_USERS) {
+    const oldestKey = activity.keys().next().value;
+    if (oldestKey) activity.delete(oldestKey);
+  }
   return state;
 }
 
@@ -77,7 +83,18 @@ async function recordWarning(message, reason, config) {
 }
 
 export async function handleAntiSpamMessage(message) {
-  if (!message.guild || message.author.bot || message.webhookId || !message.member) return;
+  if (!message.guild || message.author.bot || message.webhookId || !message.member || message.system) return;
+  if (message.guild.ownerId === message.author.id) return;
+  const permissions = message.member.permissions;
+  const isModerator = [
+    PermissionFlagsBits.Administrator,
+    PermissionFlagsBits.ManageGuild,
+    PermissionFlagsBits.ManageMessages,
+    PermissionFlagsBits.ModerateMembers,
+    PermissionFlagsBits.KickMembers,
+    PermissionFlagsBits.BanMembers
+  ].some((permission) => permissions.has(permission));
+  if (isModerator) return;
   const config = configurations.get(message.guild.id);
   if (!config?.enabled || !config.antispam.enabled) return;
 
