@@ -1,6 +1,8 @@
 import { env } from "../config/env.js";
 
+const MIN_PUBLISH_INTERVAL = 14 * 60 * 1000;
 let syncInProgress = false;
+let lastPublishAttemptAt = 0;
 
 export async function publishGlobalStats(client) {
   if (!env.controlStatsUrl || !env.botStatsSecret) {
@@ -9,6 +11,10 @@ export async function publishGlobalStats(client) {
 
   if (syncInProgress) {
     return { skipped: true, reason: "sync_in_progress" };
+  }
+
+  if (Date.now() - lastPublishAttemptAt < MIN_PUBLISH_INTERVAL) {
+    return { skipped: true, reason: "rate_limited" };
   }
 
   syncInProgress = true;
@@ -29,12 +35,13 @@ export async function publishGlobalStats(client) {
       guildCount < 0 ||
       !Number.isSafeInteger(estimatedUserCount) ||
       estimatedUserCount < 0 ||
-      guildIds.some((id) => !/^\d{17,20}$/.test(id)) ||
+      guildIds.some((id) => !/^\\d{17,20}$/.test(id)) ||
       new Set(guildIds).size !== guildIds.length
     ) {
       throw new Error("Las estadísticas globales contienen valores no válidos.");
     }
 
+    lastPublishAttemptAt = Date.now();
     const response = await fetch(env.controlStatsUrl, {
       method: "POST",
       headers: {
