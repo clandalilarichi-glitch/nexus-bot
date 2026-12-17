@@ -35,6 +35,7 @@ import { handleCommunityRoleInteraction } from "./services/community-role-intera
 import { handleModerationInteraction, registerModerationCommands } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
+import { handleAntiRaidMemberAdd } from "./services/antiraid.js";
 import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } from "./services/levels.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
@@ -238,7 +239,6 @@ client.once("ready", async (readyClient) => {
   voiceActivityTimer = setInterval(() => { void processVoiceActivityRewards(client); }, 60 * 1000);
   voiceActivityTimer.unref?.();
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
-  if (moderationSyncTimer) clearInterval(moderationSyncTimer);
   if (lotteryTimer) clearInterval(lotteryTimer);
   void processExpiredMarketAuctions().catch(error => console.error("[MERCADO RPG · SUBASTAS] Error al procesar cierres:", error));
   marketAuctionTimer = setInterval(() => {
@@ -329,6 +329,7 @@ client.on("guildMemberAdd", (member) => {
   void handleInviteMemberAdd(member);
   void handleCommunityMemberAdd(member);
   void handleVerificationMemberAdd(member);
+  void handleAntiRaidMemberAdd(member).catch(error => console.error("[ANTI-RAID] Error procesando incorporación:", error));
   void (async () => {
     try {
       await updateGuildMemberCount(member.guild);
@@ -403,6 +404,7 @@ async function shutdown(signal) {
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
   if (verificationSyncTimer) clearInterval(verificationSyncTimer);
+  if (moderationSyncTimer) clearInterval(moderationSyncTimer);
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
 
