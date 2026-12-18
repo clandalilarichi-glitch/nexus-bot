@@ -154,3 +154,68 @@ export async function handleCommunityRoleInteraction(interaction) {
     return true;
   }
 }
+
+
+function normalizedReactionEmoji(value) {
+  const raw = String(value || "").trim();
+  const custom = raw.match(/^<a?:[a-zA-Z0-9_]+:(\\d{17,20})>$/);
+  return custom ? custom[1] : raw;
+}
+
+async function resolveReactionPanel(reaction, user) {
+  if (reaction.partial) await reaction.fetch();
+  if (reaction.message?.partial) await reaction.message.fetch();
+  if (user?.partial) await user.fetch();
+  const message = reaction.message;
+  if (!message?.guild || !message.guildId || !message.id || !user || user.bot) return null;
+  const panel = await getCommunityRolePanel(message.id);
+  if (!panel || panel.guild_id !== message.guildId || panel.panel_type !== "reactions") return null;
+  const emojiKey = normalizedReactionEmoji(reaction.emoji.id || reaction.emoji.name);
+  const option = (Array.isArray(panel.role_options) ? panel.role_options : [])
+    .find(item => normalizedReactionEmoji(item.emoji) === emojiKey);
+  if (!option || !/^\\d{17,20}$/.test(option.roleId || "")) return null;
+  return { message, panel, option, user };
+}
+
+async function handleReactionRole(reaction, user, remove) {
+  let resolved;
+  try {
+    resolved = await resolveReactionPanel(reaction, user);
+  } catch (error) {
+    if ([10008, 10003, 10004].includes(error?.code)) return false;
+    throw error;
+  }
+  if (!resolved) return false;
+  const { message, option, user: reactingUser } = resolved;
+  if (remove && option.removeOnReactionRemove !== true && option.remove_on_reaction_remove !== true) return true;
+
+  const guild = message.guild;
+  const member = await guild.members.fetch(reactingUser.id).catch(() => null);
+  if (!member || member.user.bot) return true;
+  const role = await guild.roles.fetch(option.roleId).catch(() => null);
+  const botMember = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+  if (!role || role.managed || role.id === guild.id || !botMember?.permissions.has("ManageRoles") ||
+      role.position >= botMember.roles.highest.position) {
+    console.warn("[COMUNIDAD] No se pudo gestionar el rol por reacción; comprueba el rol y la jerarquía.");
+    return true;
+  }
+
+  if (remove) {
+    if (member.roles.cache.has(role.id)) {
+      await member.roles.remove(role, "Rol retirado al quitar la reacción del panel de Comunidad");
+    }
+    return true;
+  }
+  if (!member.roles.cache.has(role.id)) {
+    await member.roles.add(role, "Rol asignado mediante reacción en un panel de Comunidad");
+  }
+  return true;
+}
+
+export async function handleCommunityRoleReactionAdd(reaction, user) {
+  return handleReactionRole(reaction, user, false);
+}
+
+export async function handleCommunityRoleReactionRemove(reaction, user) {
+  return handleReactionRole(reaction, user, true);
+}
