@@ -12,6 +12,17 @@ const premiumCache = new Map();
 const PREMIUM_CACHE_TTL_MS = 60_000;
 let lastPruneAt = 0;
 
+export async function getModerationLogsChannelId(guildId, category = "moderation") {
+  const config = configurations.get(guildId);
+  if (config?.enabled !== true || config.logs?.[category] === false) return null;
+  const premium = await hasPermanentPremium(guildId);
+  if (["message_events", "role_events", "security_events"].includes(category) && !premium) return null;
+  const separateChannelId = premium ? config.logs?.channels?.[category] : null;
+  return typeof separateChannelId === "string" && /^\d{17,20}$/.test(separateChannelId)
+    ? separateChannelId
+    : config.logsChannelId;
+}
+
 export function setModerationConfig(guildId, config, updatedAt) {
   const timestamp = new Date(updatedAt);
   if (!Number.isFinite(timestamp.getTime())) return false;
@@ -43,6 +54,17 @@ export function setModerationConfig(guildId, config, updatedAt) {
       premium_mention_limit: Number.isInteger(antispam.premium_mention_limit) ? Math.min(50, Math.max(2, antispam.premium_mention_limit)) : null
     },
     logsChannelId: typeof config.logs_channel_id === "string" ? config.logs_channel_id : null,
+    logs: {
+      moderation: config.logs?.moderation !== false,
+      member_events: config.logs?.member_events !== false,
+      message_events: config.logs?.message_events === true,
+      role_events: config.logs?.role_events === true,
+      security_events: config.logs?.security_events === true,
+      channels: Object.fromEntries(["moderation","member_events","message_events","role_events","security_events"].map(category => {
+        const value = config.logs?.channels?.[category];
+        return [category, typeof value === "string" && /^\d{17,20}$/.test(value) ? value : null];
+      }))
+    },
     warningsDmEnabled: config.warnings_dm_enabled === true
   });
   setAntiRaidConfig(guildId, config, updatedAt);
@@ -124,8 +146,10 @@ async function applyAutomaticSanction(message, config, reason) {
 }
 
 async function logDetection(message, config, reason) {
-  if (!config.logsChannelId) return;
-  const channel = await message.guild.channels.fetch(config.logsChannelId).catch(() => null);
+  const configuredChannelId = await getModerationLogsChannelId(message.guild.id, "security_events");
+  const channelId = configuredChannelId || config.logsChannelId;
+  if (!channelId) return;
+  const channel = await message.guild.channels.fetch(channelId).catch(() => null);
   const botMember = message.guild.members.me;
   if (!channel?.isTextBased() || !botMember || !channel.permissionsFor(botMember)?.has("SendMessages")) return;
   await channel.send({

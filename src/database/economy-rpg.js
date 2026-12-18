@@ -631,7 +631,15 @@ const ECONOMY_RPG_SCHEMA = `
     ('redwood_grove','Arboleda roja','Un bosque de árboles gigantes y madera resistente.','woodcutting',5,10,600,TRUE,'{"requires_location_key":"forest_grove"}'::jsonb),
     ('worldtree_sanctuary','Santuario del árbol mundo','Un santuario protegido donde crecen árboles ancestrales.','woodcutting',10,20,900,TRUE,'{"requires_location_key":"redwood_grove"}'::jsonb),
     ('starter_hunting_grounds','Pradera de caza','Una pradera segura donde rastrear pequeñas criaturas.','hunting',1,10,900,TRUE,'{}'::jsonb)
-  ON CONFLICT (location_key) DO NOTHING;
+  ON CONFLICT (location_key) DO UPDATE SET
+    name=EXCLUDED.name,
+    description=EXCLUDED.description,
+    activity_type=EXCLUDED.activity_type,
+    required_level=EXCLUDED.required_level,
+    energy_cost=EXCLUDED.energy_cost,
+    cooldown_seconds=EXCLUDED.cooldown_seconds,
+    active=TRUE,
+    metadata=EXCLUDED.metadata;
 
   UPDATE economy_locations
   SET metadata = metadata || '{"required_tool_key":"tool_wooden_rod"}'::jsonb
@@ -724,7 +732,12 @@ const ECONOMY_RPG_SCHEMA = `
 
 export async function initializeEconomyRpgDatabase() {
   await pool.query(ECONOMY_RPG_SCHEMA);
-  console.log("[ECONOMÍA RPG] Esquema global preparado.");
+  const locations = await pool.query("SELECT COUNT(*)::INTEGER AS total FROM economy_locations WHERE active=TRUE");
+  const activeLocations = Number(locations.rows[0]?.total || 0);
+  if (activeLocations === 0) {
+    throw new Error("La inicialización RPG terminó sin zonas activas. Revisa las semillas de economy_locations.");
+  }
+  console.log("[ECONOMÍA RPG] Esquema global preparado; zonas activas: " + activeLocations + ".");
 }
 
 

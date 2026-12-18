@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits } from "discord.js";
+import { Client, GatewayIntentBits, Partials } from "discord.js";
 import { env } from "./config/env.js";
 import {
   closeDatabase,
@@ -31,8 +31,8 @@ import {
 } from "./database/guilds.js";
 import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
-import { handleCommunityRoleInteraction } from "./services/community-role-interactions.js";
-import { handleModerationInteraction, registerModerationCommands } from "./services/moderation.js";
+import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleCommunityRoleReactionRemove } from "./services/community-role-interactions.js";
+import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
 import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
@@ -62,7 +62,8 @@ import {
 } from "./services/community-events.js";
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildVoiceStates]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildVoiceStates],
+  partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User]
 });
 
 const STATS_SYNC_INTERVAL = 15 * 60 * 1000;
@@ -325,6 +326,30 @@ client.on("interactionCreate", (interaction) => {
   });
 });
 
+client.on("messageReactionAdd", (reaction, user) => {
+  void handleCommunityRoleReactionAdd(reaction, user).catch(error => {
+    console.error("[COMUNIDAD] Error asignando un rol por reacción:", error);
+  });
+});
+
+client.on("messageReactionRemove", (reaction, user) => {
+  void handleCommunityRoleReactionRemove(reaction, user).catch(error => {
+    console.error("[COMUNIDAD] Error retirando un rol por reacción:", error);
+  });
+});
+
+client.on("messageUpdate", (oldMessage, newMessage) => {
+  void logModerationMessageUpdate(oldMessage, newMessage).catch(error => {
+    console.error("[MODERACIÓN] Error registrando mensaje editado:", error);
+  });
+});
+
+client.on("messageDelete", (message) => {
+  void logModerationMessageDelete(message).catch(error => {
+    console.error("[MODERACIÓN] Error registrando mensaje eliminado:", error);
+  });
+});
+
 client.on("messageCreate", (message) => {
   void awardMessageXp(message);
   void recordTicketActivity(message);
@@ -345,6 +370,7 @@ client.on("voiceStateUpdate", (oldState, newState) => {
 });
 
 client.on("guildMemberAdd", (member) => {
+  void logModerationMemberEvent(member, true);
   void handleInviteMemberAdd(member);
   void handleCommunityMemberAdd(member);
   void handleVerificationMemberAdd(member);
@@ -360,6 +386,7 @@ client.on("guildMemberAdd", (member) => {
 });
 
 client.on("guildMemberUpdate", (oldMember, newMember) => {
+  void logModerationRoleChange(oldMember, newMember).catch(error => console.error("[MODERACIÓN] Error registrando cambios de roles:", error));
   const oldFlags = oldMember.flags?.bitfield ?? 0;
   const newFlags = newMember.flags?.bitfield ?? 0;
   const onboardingChanged =
@@ -372,7 +399,14 @@ client.on("guildMemberUpdate", (oldMember, newMember) => {
   }
 });
 
+client.on("roleUpdate", (oldRole, newRole) => {
+  void logModerationRolePermissionChange(oldRole, newRole).catch(error => {
+    console.error("[MODERACIÓN] Error registrando cambios de permisos de rol:", error);
+  });
+});
+
 client.on("guildMemberRemove", (member) => {
+  void logModerationMemberEvent(member, false);
   void handleInviteMemberRemove(member);
   void handleCommunityMemberRemove(member);
   void (async () => {

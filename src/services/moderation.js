@@ -7,6 +7,7 @@ import {
 } from "discord.js";
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
+import { getModerationLogsChannelId } from "./antispam.js";
 
 const MAX_TIMEOUT_MINUTES = 40320;
 
@@ -14,13 +15,13 @@ export const moderationCommandDefinitions = [
   new SlashCommandBuilder()
     .setName("warn")
     .setDescription("Advertir a un miembro del servidor.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator | PermissionFlagsBits.ModerateMembers)
+    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
     .addUserOption(option => option.setName("usuario").setDescription("Usuario que recibirá la advertencia.").setRequired(true))
     .addStringOption(option => option.setName("motivo").setDescription("Motivo de la advertencia.").setRequired(true).setMaxLength(1000)),
   new SlashCommandBuilder()
     .setName("kick")
     .setDescription("Expulsar a un miembro del servidor.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator | PermissionFlagsBits.KickMembers)
+    .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
     .addUserOption(option => option.setName("usuario").setDescription("Usuario que será expulsado.").setRequired(true))
     .addStringOption(option => option.setName("motivo").setDescription("Motivo de la expulsión.").setRequired(true).setMaxLength(1000)),
   new SlashCommandBuilder()
@@ -33,7 +34,7 @@ export const moderationCommandDefinitions = [
   new SlashCommandBuilder()
     .setName("ban")
     .setDescription("Banear a un usuario del servidor.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator | PermissionFlagsBits.BanMembers)
+    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
     .addUserOption(option => option.setName("usuario").setDescription("Usuario que será baneado.").setRequired(true))
     .addStringOption(option => option.setName("motivo").setDescription("Motivo del baneo.").setRequired(true).setMaxLength(1000)),
   new SlashCommandBuilder()
@@ -109,6 +110,115 @@ function buildModerationEmbed({ action, target, moderator, reason, durationMinut
   return embed;
 }
 
+async function publishModerationLog(guild, embed, category = "moderation") {
+  const channelId = await getModerationLogsChannelId(guild.id, category);
+  if (!channelId) return;
+  const channel = await guild.channels.fetch(channelId).catch(() => null);
+  const botMember = guild.members.me;
+  if (!channel?.isTextBased() || !channel.send || !botMember ||
+      !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)) {
+    console.warn("[MODERACIÓN] No se pudo enviar el registro: revisa el canal y los permisos de NEXUS BOT.");
+    return;
+  }
+  await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(error => {
+    console.error("[MODERACIÓN] No se pudo publicar el registro:", error);
+  });
+}
+
+export async function logModerationMemberEvent(member, joined) {
+  if (!member?.guild || !member.user) return;
+  const embed = new EmbedBuilder()
+    .setColor(joined ? 0x57F287 : 0xED4245)
+    .setTitle(joined ? "NEXUS BOT · Miembro nuevo" : "NEXUS BOT · Miembro salió")
+    .setDescription((joined ? "Se ha unido " : "Ha salido ") + member.user.tag + " (" + member.id + ").")
+    .addFields({ name: "Cuenta creada", value: "<t:" + Math.floor(member.user.createdTimestamp / 1000) + ":R>", inline: true })
+    .setTimestamp();
+  await publishModerationLog(member.guild, embed, "member_events");
+}
+
+function moderationLogText(value) {
+  const text = String(value || "").trim();
+  return text ? text.slice(0, 1024) : "—";
+}
+
+export async function logModerationMessageUpdate(oldMessage, newMessage) {
+  let before = oldMessage;
+  let after = newMessage;
+  if (before?.partial) before = await before.fetch().catch(() => before);
+  if (after?.partial) after = await after.fetch().catch(() => after);
+  if (!after?.guild || !after.author || after.author.bot || !after.channel) return;
+  const oldContent = String(before?.content || "");
+  const newContent = String(after.content || "");
+  if (oldContent === newContent) return;
+  const embed = new EmbedBuilder()
+    .setColor(0xFEE75C)
+    .setTitle("NEXUS BOT · Mensaje editado")
+    .addFields(
+      { name: "Miembro", value: after.author.tag + " (" + after.author.id + ")", inline: false },
+      { name: "Canal", value: "<#" + after.channel.id + ">", inline: true },
+      { name: "Antes", value: moderationLogText(oldContent), inline: false },
+      { name: "Después", value: moderationLogText(newContent), inline: false }
+    )
+    .setTimestamp();
+  await publishModerationLog(after.guild, embed, "message_events");
+}
+
+export async function logModerationMessageDelete(message) {
+  let record = message;
+  if (record?.partial) record = await record.fetch().catch(() => record);
+  if (!record?.guild || !record.author || record.author.bot || !record.channel) return;
+  const embed = new EmbedBuilder()
+    .setColor(0xED4245)
+    .setTitle("NEXUS BOT · Mensaje eliminado")
+    .addFields(
+      { name: "Miembro", value: record.author.tag + " (" + record.author.id + ")", inline: false },
+      { name: "Canal", value: "<#" + record.channel.id + ">", inline: true },
+      { name: "Contenido", value: moderationLogText(record.content), inline: false }
+    )
+    .setTimestamp();
+  await publishModerationLog(record.guild, embed, "message_events");
+}
+
+export async function logModerationRoleChange(oldMember, newMember) {
+  if (!newMember?.guild || !newMember.user) return;
+  const oldIds = new Set(oldMember.roles.cache.keys());
+  const newIds = new Set(newMember.roles.cache.keys());
+  const added = newMember.roles.cache.filter(role => !oldIds.has(role.id)).map(role => role.name);
+  const removed = oldMember.roles.cache.filter(role => !newIds.has(role.id)).map(role => role.name);
+  if (!added.length && !removed.length) return;
+  const embed = new EmbedBuilder()
+    .setColor(0x5865F2)
+    .setTitle("NEXUS BOT · Roles de miembro modificados")
+    .addFields(
+      { name: "Miembro", value: newMember.user.tag + " (" + newMember.id + ")", inline: false },
+      { name: "Roles añadidos", value: moderationLogText(added.join(", ")), inline: false },
+      { name: "Roles retirados", value: moderationLogText(removed.join(", ")), inline: false }
+    )
+    .setTimestamp();
+  await publishModerationLog(newMember.guild, embed, "role_events");
+}
+
+export async function logModerationRolePermissionChange(oldRole, newRole) {
+  if (!newRole?.guild) return;
+  const oldPermissions = oldRole.permissions.toArray();
+  const newPermissions = newRole.permissions.toArray();
+  const oldSet = new Set(oldPermissions);
+  const newSet = new Set(newPermissions);
+  const added = newPermissions.filter(permission => !oldSet.has(permission));
+  const removed = oldPermissions.filter(permission => !newSet.has(permission));
+  if (!added.length && !removed.length && oldRole.name === newRole.name) return;
+  const embed = new EmbedBuilder()
+    .setColor(0x5865F2)
+    .setTitle("NEXUS BOT · Rol o permisos modificados")
+    .addFields(
+      { name: "Rol", value: newRole.name + " (" + newRole.id + ")", inline: false },
+      { name: "Permisos añadidos", value: moderationLogText(added.join(", ")), inline: false },
+      { name: "Permisos retirados", value: moderationLogText(removed.join(", ")), inline: false }
+    )
+    .setTimestamp();
+  await publishModerationLog(newRole.guild, embed, "role_events");
+}
+
 async function handleModerationCommand(interaction) {
   if (!interaction.inGuild()) {
     await interaction.reply({ content: "Este comando solo se puede utilizar dentro de un servidor.", ephemeral: true });
@@ -160,6 +270,10 @@ async function handleModerationCommand(interaction) {
         guildId: interaction.guildId, action, targetId: userId, targetTag: ban.user.tag,
         moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason
       });
+      await publishModerationLog(interaction.guild, buildModerationEmbed({
+        action, target: ban.user.tag + " (" + userId + ")", moderator: interaction.user.tag,
+        reason, guildName: interaction.guild.name
+      }));
       await interaction.editReply({
         content: null,
         embeds: [buildModerationEmbed({
@@ -192,6 +306,10 @@ async function handleModerationCommand(interaction) {
       guildId: interaction.guildId, action, targetId: user.id, targetTag: user.tag,
       moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason, durationMinutes
     });
+    await publishModerationLog(interaction.guild, buildModerationEmbed({
+      action, target: user.tag + " (" + user.id + ")", moderator: interaction.user.tag,
+      reason, durationMinutes, guildName: interaction.guild.name
+    }));
     await interaction.editReply({
       content: null,
       embeds: [buildModerationEmbed({
