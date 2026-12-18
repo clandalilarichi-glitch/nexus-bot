@@ -46,7 +46,7 @@ import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
 import { syncEconomyConfigurations } from "./services/economy-config-sync.js";
 import { syncVerificationConfigurations } from "./services/verification-config-sync.js";
 import { handleVerificationInteraction, handleVerificationMemberAdd } from "./services/verification.js";
-import { handleInviteMemberAdd, handleInviteMemberRemove, handleInvitesInteraction, initializeInviteTracking, refreshVanityProgress, refreshInviteMilestoneRewards, invitesCommandDefinitions } from "./services/invites.js";
+import { handleInviteMemberAdd, handleInviteMemberRemove, handleInvitesInteraction, initializeInviteTracking, refreshVanityProgress, refreshInviteRewardRoles, refreshInviteMilestoneRewards, invitesCommandDefinitions } from "./services/invites.js";
 import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCleanup, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import { bumpCommandDefinitions, handleBumpInteraction, handleBumpMessage, refreshBumpMilestoneRewards } from "./services/bump.js";
@@ -212,7 +212,7 @@ client.once("ready", async (readyClient) => {
   if (voiceActivityTimer) clearInterval(voiceActivityTimer);
   if (roleSalaryTimer) clearInterval(roleSalaryTimer);
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
-  vanityRefreshTimer = setInterval(() => { void refreshVanityProgress(client); void refreshInviteMilestoneRewards(client); void refreshBumpMilestoneRewards(client); }, 5 * 60 * 1000);
+  vanityRefreshTimer = setInterval(() => { void refreshVanityProgress(client); void refreshInviteRewardRoles(client); void refreshInviteMilestoneRewards(client); void refreshBumpMilestoneRewards(client); }, 5 * 60 * 1000);
   vanityRefreshTimer.unref?.();
   invitesSyncTimer = setInterval(() => { void syncInvitesConfigurations(client, true); }, 60 * 1000);
   if (economySyncTimer) clearInterval(economySyncTimer);
