@@ -12,10 +12,14 @@ const premiumCache = new Map();
 const PREMIUM_CACHE_TTL_MS = 60_000;
 let lastPruneAt = 0;
 
-export function getModerationLogsChannelId(guildId, category = "moderation") {
+export async function getModerationLogsChannelId(guildId, category = "moderation") {
   const config = configurations.get(guildId);
   if (config?.enabled !== true || config.logs?.[category] === false) return null;
-  return config.logsChannelId;
+  const premium = await hasPermanentPremium(guildId);
+  const separateChannelId = premium ? config.logs?.channels?.[category] : null;
+  return typeof separateChannelId === "string" && /^\d{17,20}$/.test(separateChannelId)
+    ? separateChannelId
+    : config.logsChannelId;
 }
 
 export function setModerationConfig(guildId, config, updatedAt) {
@@ -54,7 +58,11 @@ export function setModerationConfig(guildId, config, updatedAt) {
       member_events: config.logs?.member_events !== false,
       message_events: config.logs?.message_events === true,
       role_events: config.logs?.role_events === true,
-      security_events: config.logs?.security_events === true
+      security_events: config.logs?.security_events === true,
+      channels: Object.fromEntries(["moderation","member_events","message_events","role_events","security_events"].map(category => {
+        const value = config.logs?.channels?.[category];
+        return [category, typeof value === "string" && /^\d{17,20}$/.test(value) ? value : null];
+      }))
     },
     warningsDmEnabled: config.warnings_dm_enabled === true
   });
