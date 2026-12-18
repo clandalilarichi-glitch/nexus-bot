@@ -149,7 +149,7 @@ export async function handleLevelsInteraction(interaction) {
   }
 }
 
-async function applyLevelRoleRewards(guild, userId, previousLevel, currentLevel, configuredRewards) {
+export async function applyLevelRoleRewards(guild, userId, previousLevel, currentLevel, configuredRewards) {
   if (!Array.isArray(configuredRewards) || configuredRewards.length === 0) return;
   const rewards = configuredRewards.filter(reward =>
     reward && Number.isInteger(Number(reward.level)) &&
