@@ -393,9 +393,8 @@ export async function handleTicketsInteraction(interaction) {
     try { await handleTicketsCommand(interaction); }
     catch (error) {
       console.error("[TICKETS] Error en panel staff:", error);
-      const payload = { ...ticketReply("⚠️ Error de Tickets","No se pudo cargar el panel de Tickets. Inténtalo de nuevo.",0xe05252), ephemeral: true };
-      if (interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(() => {});
-      else await interaction.reply(payload).catch(() => {});
+      if (interaction.deferred || interaction.replied) await interaction.editReply(ticketReply("⚠️ Error de Tickets","No se pudo cargar el panel de Tickets. Inténtalo de nuevo.",0xe05252)).catch(() => {});
+      else await interaction.reply({ ...ticketReply("⚠️ Error de Tickets","No se pudo cargar el panel de Tickets. Inténtalo de nuevo.",0xe05252), ephemeral: true }).catch(() => {});
     }
     return;
   }
