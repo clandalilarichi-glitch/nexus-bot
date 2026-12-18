@@ -14,6 +14,7 @@ import {
 
 function buildComponents(panel) {
   const options = Array.isArray(panel.role_options) ? panel.role_options : [];
+  if (panel.panel_type === "reactions") return [];
   if (panel.panel_type === "menu") {
     const menu = new StringSelectMenuBuilder()
       .setCustomId("nexus:community:roles:select")
@@ -154,6 +155,21 @@ export async function publishCommunityRolePanel(client, guildId, panelId) {
       }
       const { disableCommunityRolePanel } = await import("../database/community-role-panels.js");
       await disableCommunityRolePanel(previousMessageId);
+    }
+  }
+
+  // Los paneles por reacciones usan reacciones reales de Discord en lugar de componentes.
+  // Se retiran primero las reacciones del propio bot para que los cambios de emoji no acumulen controles antiguos.
+  for (const existingReaction of message.reactions.cache.values()) {
+    if (existingReaction.me) {
+      await existingReaction.users.remove(client.user.id).catch(() => {});
+    }
+  }
+  if (panel.panel_type === "reactions") {
+    for (const option of options) {
+      const configuredEmoji = String(option.emoji || "").trim();
+      const customEmoji = configuredEmoji.match(/^<a?:[a-zA-Z0-9_]+:(\\d{17,20})>$/);
+      await message.react(customEmoji ? customEmoji[1] : configuredEmoji);
     }
   }
 
