@@ -28,6 +28,10 @@ function ticketEmbed(title, description, color = 0x397de8) {
   return new EmbedBuilder().setColor(color).setTitle(title).setDescription(description).setFooter({ text: "NEXUS TICKETS" });
 }
 
+function ticketReply(title, description, color = 0x397de8) {
+  return { embeds: [ticketEmbed(title, description, color)] };
+}
+
 function isStaff(member, roleIds = []) {
   if (!member || !Array.isArray(roleIds) || roleIds.length === 0) return false;
   return roleIds.some(id => member.roles.cache.has(id));
@@ -39,7 +43,7 @@ async function logTicketEvent(client, guildId, content) {
     if (!settings?.log_channel_id) return;
     const channel = await client.channels.fetch(settings.log_channel_id).catch(() => null);
     if (channel?.isTextBased() && !channel.isDMBased()) {
-      await channel.send({ content, allowedMentions: { parse: [] } });
+      await channel.send({ embeds: [ticketEmbed("📋 Registro de Tickets", content)], allowedMentions: { parse: [] } });
     }
   } catch (error) {
     console.error("[TICKETS] No se pudo publicar el registro:", error);
@@ -113,7 +117,7 @@ async function openTicket(interaction, type) {
   const settings = settingsResult.rows[0];
   const flag = { support: "support_enabled", reports: "reports_enabled", questions: "questions_enabled" }[type];
   if (!settings?.enabled || !settings[flag]) {
-    await interaction.editReply({ content: "Este tipo de ticket no está disponible ahora mismo.", ephemeral: true });
+    await interaction.editReply(ticketReply("⚠️ Ticket no disponible", "Este tipo de ticket no está disponible ahora mismo.", 0xe0a12b));
     return;
   }
   const existing = await pool.query(
@@ -121,7 +125,7 @@ async function openTicket(interaction, type) {
     [interaction.guildId, interaction.user.id]
   );
   if (existing.rowCount) {
-    await interaction.editReply({ content: "Ya tienes una solicitud abierta: <#" + existing.rows[0].channel_id + ">.", ephemeral: true });
+    await interaction.editReply(ticketReply("🎫 Ya tienes un ticket abierto", "Continúa tu solicitud aquí: <#" + existing.rows[0].channel_id + ">."));
     return;
   }
   const guild = interaction.guild;
@@ -149,7 +153,7 @@ async function openTicket(interaction, type) {
   } catch (error) {
     await channel.delete("No se pudo registrar el ticket en la base de datos").catch(() => {});
     if (error?.code === "23505") {
-      await interaction.editReply({ content: "Ya tienes otro ticket abierto. Comprueba tus canales privados.", ephemeral: true });
+      await interaction.editReply(ticketReply("🎫 Ticket existente", "Ya tienes otro ticket abierto. Comprueba tus canales privados.", 0xe0a12b));
       return;
     }
     throw error;
@@ -164,7 +168,7 @@ async function openTicket(interaction, type) {
   }
   const openNoticeChannel = settings.open_channel_id ? await guild.channels.fetch(settings.open_channel_id).catch(() => null) : null;
   if (openNoticeChannel?.isTextBased() && !openNoticeChannel.isDMBased()) {
-    await openNoticeChannel.send({content: `🎫 **Nuevo ticket #${ticketId}** · ${TYPE_LABELS[type]} · <@${interaction.user.id}> · <#${channel.id}>`, allowedMentions: { users: [interaction.user.id] }}).catch(error => console.error("[TICKETS] No se pudo publicar el aviso de apertura:", error));
+    await openNoticeChannel.send({embeds:[ticketEmbed("🎫 Nuevo ticket #"+ticketId,`**Tipo:** ${TYPE_LABELS[type]}\n**Solicitante:** <@${interaction.user.id}>\n**Canal:** <#${channel.id}>`)], allowedMentions: { users: [interaction.user.id] }}).catch(error => console.error("[TICKETS] No se pudo publicar el aviso de apertura:", error));
   }
   await logTicketEvent(interaction.client, guild.id, "🎫 Ticket #" + ticketId + " abierto · " + TYPE_LABELS[type] + " · <#" + channel.id + ">");
   const embed = new EmbedBuilder().setColor(0x397de8).setTitle(`${TYPE_EMOJIS[type]} ${TYPE_LABELS[type]}`)
@@ -178,19 +182,19 @@ async function openTicket(interaction, type) {
     await channel.delete("No se pudo publicar el panel inicial del ticket").catch(()=>{});
     throw error;
   }
-  await interaction.editReply({content:`Tu ticket está listo: <#${channel.id}>`,ephemeral:true});
+  await interaction.editReply(ticketReply("✅ Ticket creado", "Tu ticket está listo: <#" + channel.id + ">."));
 }
 
 async function claimTicket(interaction, ticketId) {
   await interaction.deferReply({ephemeral:true});
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND guild_id=$2 AND status='open'",[ticketId,interaction.guildId]);
   const ticket=result.rows[0];
-  if(!ticket){await interaction.editReply({content:"Este ticket ya no está disponible."});return;}
+  if(!ticket){await interaction.editReply(ticketReply("⚠️ Ticket no disponible","Este ticket ya no está disponible.",0xe0a12b));return;}
   const cfg=(await pool.query("SELECT * FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
   const roles=getTicketRoleIds(cfg,ticket.ticket_type);
   const member=await getInteractionMember(interaction);
-  if(!isStaff(member,roles)){await interaction.editReply({content:"Solo el staff puede reclamar este ticket."});return;}
-  if(ticket.claimed_by && ticket.claimed_by!==interaction.user.id){await interaction.editReply({content:`Este ticket ya lo está atendiendo <@${ticket.claimed_by}>.`});return;}
+  if(!isStaff(member,roles)){await interaction.editReply(ticketReply("🔒 Acceso restringido","Solo el staff configurado para esta categoría puede reclamar este ticket.",0xe05252));return;}
+  if(ticket.claimed_by && ticket.claimed_by!==interaction.user.id){await interaction.editReply(ticketReply("🧑‍💼 Ticket asignado",`Este ticket ya lo está atendiendo <@${ticket.claimed_by}>.`,0xe0a12b));return;}
   // Reclamo y evento se guardan juntos: evita asignaciones sin historial.
   const db=await pool.connect();
   let claimed;
@@ -212,11 +216,11 @@ async function claimTicket(interaction, ticketId) {
   }
   if(!claimed.rowCount){
     const current=(await pool.query("SELECT claimed_by FROM tickets WHERE id=$1",[ticketId])).rows[0];
-    await interaction.editReply({content:current?.claimed_by? `Este ticket ya lo está atendiendo <@${current.claimed_by}>.` : "Este ticket ya no está disponible."});
+    await interaction.editReply(ticketReply("⚠️ No se pudo reclamar",current?.claimed_by? `Este ticket ya lo está atendiendo <@${current.claimed_by}>.` : "Este ticket ya no está disponible.",0xe0a12b));
     return;
   }
   await logTicketEvent(interaction.client, interaction.guildId, "🧑‍💼 Ticket #" + ticketId + " asignado a " + interaction.user.tag + " · <#" + ticket.channel_id + ">");
-  await interaction.editReply({content:`<@${interaction.user.id}> se ha hecho cargo de este ticket.`});
+  await interaction.editReply(ticketReply("🧑‍💼 Ticket reclamado",`<@${interaction.user.id}> se ha hecho cargo de este ticket.`));
 }
 
 async function beginClose(client, ticket, actorId, channel, automatic=false) {
@@ -273,25 +277,25 @@ async function closeTicket(interaction,ticketId) {
   await interaction.deferReply({ephemeral:true});
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND guild_id=$2 AND status='open'",[ticketId,interaction.guildId]);
   const ticket=result.rows[0];
-  if(!ticket){await interaction.editReply({content:"Este ticket ya está cerrado."});return;}
+  if(!ticket){await interaction.editReply(ticketReply("🔒 Ticket cerrado","Este ticket ya está cerrado.",0xe0a12b));return;}
   const cfg=(await pool.query("SELECT * FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
   const roles=getTicketRoleIds(cfg,ticket.ticket_type);
   const member=await getInteractionMember(interaction);
-  if(!isStaff(member,roles)){await interaction.editReply({content:"Solo el staff configurado puede cerrar este ticket."});return;}
-  await interaction.editReply({content:"Cerrando el ticket y solicitando la valoración…"});
+  if(!isStaff(member,roles)){await interaction.editReply(ticketReply("🔒 Acceso restringido","Solo el staff configurado para esta categoría puede cerrar este ticket.",0xe05252));return;}
+  await interaction.editReply(ticketReply("🔒 Cerrando ticket","Se está cerrando el ticket y preparando la solicitud de valoración…"));
   await beginClose(interaction.client,ticket,interaction.user.id,interaction.channel,false);
 }
 
 async function rateTicket(interaction,ticketId,rating) {
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-    await interaction.reply({content:"La valoración debe estar entre 1 y 5 estrellas.",ephemeral:true});
+    await interaction.reply(ticketReply("⭐ Valoración no válida","La valoración debe estar entre 1 y 5 estrellas.",0xe05252));
     return;
   }
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND status='awaiting_rating'",[ticketId]);
   const ticket=result.rows[0];
-  if(!ticket){await interaction.reply({content:"Esta valoración ya no está disponible.",ephemeral:true});return;}
-  if(interaction.user.id!==ticket.user_id){await interaction.reply({content:"Solo la persona que abrió el ticket puede valorarlo.",ephemeral:true});return;}
-  if(interaction.channelId!==ticket.channel_id){await interaction.reply({content:"La valoración solo se puede enviar desde el canal original del ticket.",ephemeral:true});return;}
+  if(!ticket){await interaction.reply(ticketReply("⭐ Valoración no disponible","Esta valoración ya no está disponible.",0xe0a12b));return;}
+  if(interaction.user.id!==ticket.user_id){await interaction.reply(ticketReply("🔒 Acción no permitida","Solo la persona que abrió el ticket puede valorarlo.",0xe05252));return;}
+  if(interaction.channelId!==ticket.channel_id){await interaction.reply(ticketReply("⭐ Canal incorrecto","La valoración solo se puede enviar desde el canal original del ticket.",0xe05252));return;}
   const modal=new ModalBuilder().setCustomId(`nexus_ticket_rating_comment:${ticketId}:${rating}`).setTitle("Valora la atención recibida");
   const comment=new TextInputBuilder().setCustomId("comment").setLabel("Comentario (opcional)").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500);
   modal.addComponents(new ActionRowBuilder().addComponents(comment));
@@ -301,13 +305,13 @@ async function rateTicket(interaction,ticketId,rating) {
 async function submitTicketRating(interaction,ticketId,rating) {
   await interaction.deferReply({ephemeral:true});
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-    await interaction.editReply({content:"La valoración debe estar entre 1 y 5 estrellas."});
+    await interaction.editReply(ticketReply("⭐ Valoración no válida","La valoración debe estar entre 1 y 5 estrellas.",0xe05252));
     return;
   }
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND status='awaiting_rating'",[ticketId]);
   const ticket=result.rows[0];
-  if(!ticket||interaction.user.id!==ticket.user_id){await interaction.editReply({content:"Esta valoración ya no está disponible."});return;}
-  if(interaction.channelId!==ticket.channel_id){await interaction.editReply({content:"La valoración solo se puede enviar desde el canal original del ticket."});return;}
+  if(!ticket||interaction.user.id!==ticket.user_id){await interaction.editReply(ticketReply("⭐ Valoración no disponible","Esta valoración ya no está disponible.",0xe0a12b));return;}
+  if(interaction.channelId!==ticket.channel_id){await interaction.editReply(ticketReply("⭐ Canal incorrecto","La valoración solo se puede enviar desde el canal original del ticket.",0xe05252));return;}
   const comment=interaction.fields.getTextInputValue("comment")?.trim()||null;
   const db = await pool.connect();
   let saved;
@@ -324,8 +328,8 @@ async function submitTicketRating(interaction,ticketId,rating) {
   } finally {
     db.release();
   }
-  if(!saved.rowCount){await interaction.editReply({content:"Esta valoración ya fue registrada."});return;}
-  await interaction.editReply({content:`¡Gracias por valorar la atención con ${rating}/5 estrellas!`});
+  if(!saved.rowCount){await interaction.editReply(ticketReply("⭐ Valoración registrada","Esta valoración ya fue registrada.",0xe0a12b));return;}
+  await interaction.editReply(ticketReply("⭐ ¡Gracias por tu valoración!",`Has valorado la atención con ${rating}/5 estrellas.`));
   const guild=await interaction.client.guilds.fetch(ticket.guild_id).catch(()=>null);
   const channel=guild?await guild.channels.fetch(ticket.channel_id).catch(()=>null):null;
   const closedSettings=(await pool.query("SELECT closed_channel_id,log_channel_id FROM tickets_settings WHERE guild_id=$1",[ticket.guild_id])).rows[0];
@@ -363,7 +367,7 @@ async function handleTicketsCommand(interaction) {
   const roles=getAllTicketStaffRoleIds(settings);
   const member=await getInteractionMember(interaction);
   if(!isStaff(member,roles)){
-    await interaction.editReply({content:"Este panel está reservado al equipo de staff."});
+    await interaction.editReply(ticketReply("🔒 Acceso restringido","Este panel está reservado al equipo de staff.",0xe05252));
     return;
   }
   const [open,stats]=await Promise.all([
@@ -388,7 +392,7 @@ export async function handleTicketsInteraction(interaction) {
     try { await handleTicketsCommand(interaction); }
     catch (error) {
       console.error("[TICKETS] Error en panel staff:", error);
-      const payload = { content: "No se pudo cargar el panel de Tickets.", ephemeral: true };
+      const payload = ticketReply("⚠️ Error de Tickets","No se pudo cargar el panel de Tickets. Inténtalo de nuevo.",0xe05252);
       if (interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(() => {});
       else await interaction.reply(payload).catch(() => {});
     }
@@ -413,7 +417,7 @@ export async function handleTicketsInteraction(interaction) {
     }
   } catch (error) {
     console.error("[TICKETS] Error procesando interacción:", error);
-    const payload = { content: "No se pudo completar esta acción de ticket. Inténtalo de nuevo.", ephemeral: true };
+    const payload = ticketReply("⚠️ No se pudo completar la acción","No se pudo completar esta acción de ticket. Inténtalo de nuevo.",0xe05252);
     if (interaction.deferred || interaction.replied) await interaction.followUp(payload).catch(() => {});
     else await interaction.reply(payload).catch(() => {});
   }
