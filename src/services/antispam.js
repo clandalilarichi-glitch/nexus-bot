@@ -12,9 +12,10 @@ const premiumCache = new Map();
 const PREMIUM_CACHE_TTL_MS = 60_000;
 let lastPruneAt = 0;
 
-export function getModerationLogsChannelId(guildId) {
+export function getModerationLogsChannelId(guildId, category = "moderation") {
   const config = configurations.get(guildId);
-  return config?.enabled === true ? config.logsChannelId : null;
+  if (config?.enabled !== true || config.logs?.[category] === false) return null;
+  return config.logsChannelId;
 }
 
 export function setModerationConfig(guildId, config, updatedAt) {
@@ -48,6 +49,13 @@ export function setModerationConfig(guildId, config, updatedAt) {
       premium_mention_limit: Number.isInteger(antispam.premium_mention_limit) ? Math.min(50, Math.max(2, antispam.premium_mention_limit)) : null
     },
     logsChannelId: typeof config.logs_channel_id === "string" ? config.logs_channel_id : null,
+    logs: {
+      moderation: config.logs?.moderation !== false,
+      member_events: config.logs?.member_events !== false,
+      message_events: config.logs?.message_events === true,
+      role_events: config.logs?.role_events === true,
+      security_events: config.logs?.security_events === true
+    },
     warningsDmEnabled: config.warnings_dm_enabled === true
   });
   setAntiRaidConfig(guildId, config, updatedAt);
