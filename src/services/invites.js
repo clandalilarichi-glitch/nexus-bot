@@ -1,6 +1,7 @@
 import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 import { getGuildSettings } from "../database/guilds.js";
+import { grantReachedMilestones } from "./community-rewards.js";
 import {
   cacheGuildInvites,
   getInvitesSettings,
@@ -208,7 +209,7 @@ function welcomeText(template, member, inviter) {
     .replaceAll("{user}", "<@" + member.id + ">")
     .replaceAll("{username}", member.user.username)
     .replaceAll("{server}", member.guild.name)
-    .replaceAll("{inviter}", inviter ? "<@" + inviter + ">" : "una invitación desconocida")
+    .replaceAll("{inviter}", inviter ? "<@" + inviter + ">" : "Invitador no identificado")
     .replaceAll("{invites}", "—")
     .slice(0, 1900);
 }
@@ -318,6 +319,39 @@ export async function syncInviteRewardRoles(guild, inviterId = null, forceRemove
   if (add.length) await member.roles.add(add, "Recompensa PREMIUM por invitaciones válidas");
 }
 
+export async function refreshInviteMilestoneRewards(client) {
+  for (const guild of client.guilds.cache.values()) {
+    try {
+      const settings = await getInvitesSettings(guild.id);
+      if (!settings?.enabled || !Array.isArray(settings.invite_milestones) || !settings.invite_milestones.length) continue;
+      const inviters = await pool.query(
+        `SELECT DISTINCT inviter_id FROM invite_uses
+         WHERE guild_id = $1 AND invite_type = 'regular' AND inviter_id IS NOT NULL`,
+        [guild.id]
+      );
+      for (const row of inviters.rows) {
+        const total = await getActiveRegularInvites(guild.id, row.inviter_id);
+        const rewards = await grantReachedMilestones({
+          guildId: guild.id,
+          userId: row.inviter_id,
+          source: "invite",
+          total,
+          milestones: settings.invite_milestones
+        });
+        if (rewards.length) {
+          const coins = rewards.reduce((sum, item) => sum + item.coins, 0);
+          const xp = rewards.reduce((sum, item) => sum + item.xp, 0);
+          await logInvite(guild, settings, "Recompensa por invitaciones", "<@" + row.inviter_id + "> ha recibido **+" +
+            coins.toLocaleString("es-ES") + " monedas** y **+" + xp.toLocaleString("es-ES") +
+            " XP** por alcanzar un hito de invitaciones válidas.", 0x57f287);
+        }
+      }
+    } catch (error) {
+      console.error("[INVITACIONES] Error procesando hitos de invitaciones en " + guild.id + ":", error);
+    }
+  }
+}
+
 export async function handleInviteMemberAdd(member) {
   try {
     const settings = await getInvitesSettings(member.guild.id);
@@ -328,7 +362,8 @@ export async function handleInviteMemberAdd(member) {
       userId: member.id,
       inviteCode: attribution.code,
       inviterId: attribution.inviterId,
-      inviteType: attribution.type
+      inviteType: attribution.type,
+      accountCreatedAt: member.user.createdAt
     });
     if (recorded?.invite_type === "regular" && recorded?.inviter_id) {
       await syncInviteRewardRoles(member.guild, recorded.inviter_id).catch(error =>
