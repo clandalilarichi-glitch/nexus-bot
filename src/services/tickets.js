@@ -30,7 +30,7 @@ function ticketEmbed(title, description, color = 0x397de8) {
 }
 
 function ticketReply(title, description, color = 0x397de8) {
-  return { embeds: [ticketEmbed(title, description, color)], ephemeral: true };
+  return { embeds: [ticketEmbed(title, description, color)] };
 }
 
 function isStaff(member, roleIds = []) {
@@ -289,14 +289,14 @@ async function closeTicket(interaction,ticketId) {
 
 async function rateTicket(interaction,ticketId,rating) {
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-    await interaction.reply(ticketReply("⭐ Valoración no válida","La valoración debe estar entre 1 y 5 estrellas.",0xe05252));
+    await interaction.reply({ ...ticketReply("⭐ Valoración no válida","La valoración debe estar entre 1 y 5 estrellas.",0xe05252), ephemeral: true });
     return;
   }
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND status='awaiting_rating'",[ticketId]);
   const ticket=result.rows[0];
-  if(!ticket){await interaction.reply(ticketReply("⭐ Valoración no disponible","Esta valoración ya no está disponible.",0xe0a12b));return;}
-  if(interaction.user.id!==ticket.user_id){await interaction.reply(ticketReply("🔒 Acción no permitida","Solo la persona que abrió el ticket puede valorarlo.",0xe05252));return;}
-  if(interaction.channelId!==ticket.channel_id){await interaction.reply(ticketReply("⭐ Canal incorrecto","La valoración solo se puede enviar desde el canal original del ticket.",0xe05252));return;}
+  if(!ticket){await interaction.reply({ ...ticketReply("⭐ Valoración no disponible","Esta valoración ya no está disponible.",0xe0a12b), ephemeral: true });return;}
+  if(interaction.user.id!==ticket.user_id){await interaction.reply({ ...ticketReply("🔒 Acción no permitida","Solo la persona que abrió el ticket puede valorarlo.",0xe05252), ephemeral: true });return;}
+  if(interaction.channelId!==ticket.channel_id){await interaction.reply({ ...ticketReply("⭐ Canal incorrecto","La valoración solo se puede enviar desde el canal original del ticket.",0xe05252), ephemeral: true });return;}
   const modal=new ModalBuilder().setCustomId(`nexus_ticket_rating_comment:${ticketId}:${rating}`).setTitle("Valora la atención recibida");
   const comment=new TextInputBuilder().setCustomId("comment").setLabel("Comentario (opcional)").setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500);
   modal.addComponents(new ActionRowBuilder().addComponents(comment));
@@ -393,7 +393,7 @@ export async function handleTicketsInteraction(interaction) {
     try { await handleTicketsCommand(interaction); }
     catch (error) {
       console.error("[TICKETS] Error en panel staff:", error);
-      const payload = ticketReply("⚠️ Error de Tickets","No se pudo cargar el panel de Tickets. Inténtalo de nuevo.",0xe05252);
+      const payload = { ...ticketReply("⚠️ Error de Tickets","No se pudo cargar el panel de Tickets. Inténtalo de nuevo.",0xe05252), ephemeral: true };
       if (interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(() => {});
       else await interaction.reply(payload).catch(() => {});
     }
@@ -418,7 +418,7 @@ export async function handleTicketsInteraction(interaction) {
     }
   } catch (error) {
     console.error("[TICKETS] Error procesando interacción:", error);
-    const payload = ticketReply("⚠️ No se pudo completar la acción","No se pudo completar esta acción de ticket. Inténtalo de nuevo.",0xe05252);
+    const payload = { ...ticketReply("⚠️ No se pudo completar la acción","No se pudo completar esta acción de ticket. Inténtalo de nuevo.",0xe05252), ephemeral: true };
     if (interaction.deferred || interaction.replied) await interaction.followUp(payload).catch(() => {});
     else await interaction.reply(payload).catch(() => {});
   }
