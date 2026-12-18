@@ -7,13 +7,14 @@ export async function applyInvitesControlConfig(guildId, config, updatedAt) {
     const result = await client.query(
       `INSERT INTO invites_settings (
          guild_id, enabled, vanity_enabled, vanity_levels, welcome_image_url,
-         welcome_channel_id, log_channel_id, welcome_message, control_updated_at, updated_at
-       ) VALUES ($1,$2,$3,$4::JSONB,$5,$6,$7,$8,$9,NOW())
+         welcome_channel_id, log_channel_id, welcome_message, reward_milestones, control_updated_at, updated_at
+       ) VALUES ($1,$2,$3,$4::JSONB,$5,$6,$7,$8,$9::JSONB,$10,NOW())
        ON CONFLICT (guild_id) DO UPDATE SET
          enabled = EXCLUDED.enabled, vanity_enabled = EXCLUDED.vanity_enabled,
          vanity_levels = EXCLUDED.vanity_levels, welcome_image_url = EXCLUDED.welcome_image_url,
          welcome_channel_id = EXCLUDED.welcome_channel_id, log_channel_id = EXCLUDED.log_channel_id,
-         welcome_message = EXCLUDED.welcome_message, control_updated_at = EXCLUDED.control_updated_at, updated_at = NOW()
+         welcome_message = EXCLUDED.welcome_message, reward_milestones = EXCLUDED.reward_milestones,
+         control_updated_at = EXCLUDED.control_updated_at, updated_at = NOW()
        WHERE invites_settings.control_updated_at IS NULL OR invites_settings.control_updated_at < EXCLUDED.control_updated_at
        RETURNING guild_id`,
       [guildId, config.invites_enabled === true, config.vanity_enabled === true,
@@ -22,6 +23,7 @@ export async function applyInvitesControlConfig(guildId, config, updatedAt) {
         /^\d{17,20}$/.test(config.welcome_channel_id || "") ? config.welcome_channel_id : null,
         /^\d{17,20}$/.test(config.log_channel_id || "") ? config.log_channel_id : null,
         typeof config.welcome_message === "string" ? config.welcome_message.slice(0, 1000) : "¡Bienvenido/a {user}! Invitado por {inviter}.",
+        JSON.stringify(Array.isArray(config.invite_milestones) ? config.invite_milestones : []),
         new Date(updatedAt)]
     );
     if (result.rowCount) {
