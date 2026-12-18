@@ -110,8 +110,8 @@ function buildModerationEmbed({ action, target, moderator, reason, durationMinut
   return embed;
 }
 
-async function publishModerationLog(guild, embed) {
-  const channelId = getModerationLogsChannelId(guild.id);
+async function publishModerationLog(guild, embed, category = "moderation") {
+  const channelId = getModerationLogsChannelId(guild.id, category);
   if (!channelId) return;
   const channel = await guild.channels.fetch(channelId).catch(() => null);
   const botMember = guild.members.me;
@@ -133,7 +133,7 @@ export async function logModerationMemberEvent(member, joined) {
     .setDescription((joined ? "Se ha unido " : "Ha salido ") + member.user.tag + " (" + member.id + ").")
     .addFields({ name: "Cuenta creada", value: "<t:" + Math.floor(member.user.createdTimestamp / 1000) + ":R>", inline: true })
     .setTimestamp();
-  await publishModerationLog(member.guild, embed);
+  await publishModerationLog(member.guild, embed, "member_events");
 }
 
 async function handleModerationCommand(interaction) {
