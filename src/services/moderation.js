@@ -451,8 +451,75 @@ async function handleModerationCommand(interaction) {
   }
 }
 
+async function handleWarningsCommand(interaction) {
+  if (!interaction.inGuild()) {
+    await interaction.reply({ content: "Este comando solo se puede utilizar dentro de un servidor.", ephemeral: true });
+    return;
+  }
+  const allowed = interaction.user.id === interaction.guild.ownerId ||
+    interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
+    interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers);
+  if (!allowed) {
+    await interaction.reply({ content: "Necesitas el permiso Moderar miembros para consultar los avisos.", ephemeral: true });
+    return;
+  }
+  const user = interaction.options.getUser("usuario", true);
+  const [count, history] = await Promise.all([
+    pool.query("SELECT COUNT(*)::INTEGER AS total FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn'", [interaction.guildId,user.id]),
+    pool.query("SELECT reason,moderator_tag,created_at FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn' ORDER BY created_at DESC LIMIT 5", [interaction.guildId,user.id])
+  ]);
+  const total = Number(count.rows[0]?.total || 0);
+  const lines = history.rows.map(row => "• " + new Date(row.created_at).toLocaleString("es-ES") + " — " + String(row.reason).slice(0,180) + " · " + String(row.moderator_tag || "Moderador").slice(0,80));
+  const embed = new EmbedBuilder()
+    .setColor(0xFEE75C)
+    .setTitle("NEXUS BOT · Contador de avisos")
+    .setDescription("Miembro: " + user.tag + "\nAvisos acumulados: **" + total + "**\n\n" + (lines.join("\n") || "No hay avisos registrados."))
+    .setTimestamp();
+  await interaction.reply({ embeds: [embed], ephemeral: true });
+}
+
+export async function processExpiredTemporaryBans(discordClient) {
+  const due = await pool.query(
+    "SELECT guild_id,user_id,user_tag,reason,moderator_id,moderator_tag FROM moderation_temporary_bans WHERE status='active' AND expires_at<=NOW() ORDER BY expires_at LIMIT 100"
+  );
+  let processed = 0;
+  for (const record of due.rows) {
+    const guild = discordClient.guilds.cache.get(record.guild_id);
+    if (!guild) continue;
+    try {
+      const ban = await guild.bans.fetch(record.user_id).catch(() => null);
+      if (ban) {
+        await guild.members.unban(record.user_id, "NEXUS BOT: ha vencido el baneo temporal.");
+        const reason = "Baneo temporal finalizado automáticamente. Motivo original: " + record.reason;
+        await saveModerationAction({
+          guildId: record.guild_id, action: "unban", targetId: record.user_id,
+          targetTag: record.user_tag || ban.user.tag, moderatorId: discordClient.user.id,
+          moderatorTag: discordClient.user.tag, reason
+        });
+        await publishModerationLog(guild, buildModerationEmbed({
+          action: "unban", target: (record.user_tag || ban.user.tag) + " (" + record.user_id + ")",
+          moderator: discordClient.user.tag, reason, guildName: guild.name
+        }));
+      }
+      await pool.query(
+        "UPDATE moderation_temporary_bans SET status='expired',unbanned_at=NOW() WHERE guild_id=$1 AND user_id=$2 AND status='active'",
+        [record.guild_id,record.user_id]
+      );
+      processed += 1;
+    } catch (error) {
+      console.error("[MODERACIÓN] No se pudo finalizar el baneo temporal de " + record.user_id + " en " + record.guild_id + ":", error);
+    }
+  }
+  if (processed) console.log("[MODERACIÓN] Baneos temporales finalizados: " + processed + ".");
+  return { processed };
+}
+
 export async function handleModerationInteraction(interaction) {
   if (!interaction.isChatInputCommand()) return;
-  if (!["warn", "kick", "timeout", "ban", "unban"].includes(interaction.commandName)) return;
+  if (interaction.commandName === "warnings") {
+    await handleWarningsCommand(interaction);
+    return;
+  }
+  if (!["warn", "kick", "timeout", "ban", "tempban", "unban"].includes(interaction.commandName)) return;
   await handleModerationCommand(interaction);
 }
