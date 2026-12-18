@@ -15,7 +15,8 @@ async function getInteractionMember(interaction) {
 function getTicketRoleIds(settings, type) {
   const key = { support: "support_role_ids", reports: "reports_role_ids", questions: "questions_role_ids" }[type];
   const selected = key && Array.isArray(settings?.[key]) ? settings[key] : [];
-  return [...new Set(selected.length ? selected : (Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : []))];
+  if (settings?.category_roles_configured === true) return [...new Set(selected)];
+  return [...new Set(Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : [])];
 }
 
 function getAllTicketStaffRoleIds(settings) {
