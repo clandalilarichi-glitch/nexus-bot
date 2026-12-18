@@ -15,13 +15,13 @@ export const moderationCommandDefinitions = [
   new SlashCommandBuilder()
     .setName("warn")
     .setDescription("Advertir a un miembro del servidor.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator | PermissionFlagsBits.ModerateMembers)
+    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
     .addUserOption(option => option.setName("usuario").setDescription("Usuario que recibirá la advertencia.").setRequired(true))
     .addStringOption(option => option.setName("motivo").setDescription("Motivo de la advertencia.").setRequired(true).setMaxLength(1000)),
   new SlashCommandBuilder()
     .setName("kick")
     .setDescription("Expulsar a un miembro del servidor.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator | PermissionFlagsBits.KickMembers)
+    .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers)
     .addUserOption(option => option.setName("usuario").setDescription("Usuario que será expulsado.").setRequired(true))
     .addStringOption(option => option.setName("motivo").setDescription("Motivo de la expulsión.").setRequired(true).setMaxLength(1000)),
   new SlashCommandBuilder()
@@ -34,7 +34,7 @@ export const moderationCommandDefinitions = [
   new SlashCommandBuilder()
     .setName("ban")
     .setDescription("Banear a un usuario del servidor.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator | PermissionFlagsBits.BanMembers)
+    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
     .addUserOption(option => option.setName("usuario").setDescription("Usuario que será baneado.").setRequired(true))
     .addStringOption(option => option.setName("motivo").setDescription("Motivo del baneo.").setRequired(true).setMaxLength(1000)),
   new SlashCommandBuilder()
