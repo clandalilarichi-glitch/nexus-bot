@@ -12,6 +12,11 @@ const premiumCache = new Map();
 const PREMIUM_CACHE_TTL_MS = 60_000;
 let lastPruneAt = 0;
 
+export function getModerationLogsChannelId(guildId) {
+  const config = configurations.get(guildId);
+  return config?.enabled === true ? config.logsChannelId : null;
+}
+
 export function setModerationConfig(guildId, config, updatedAt) {
   const timestamp = new Date(updatedAt);
   if (!Number.isFinite(timestamp.getTime())) return false;
