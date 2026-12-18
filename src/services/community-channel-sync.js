@@ -29,6 +29,9 @@ export async function syncCommunityChannels(client) {
         const channels = await guild.channels.fetch();
         guilds.push({
           guildId: guild.id,
+          roles: [...guild.roles.cache.values()]
+            .filter(role => role.id !== guild.id && !role.managed && role.name !== "@everyone")
+            .map(role => ({ id: role.id, name: role.name, position: role.position ?? 0 })),
           channels: [...channels.values()]
             .filter((channel) => {
               if (!channel || ![0, 4, 5].includes(channel.type)) return false;
