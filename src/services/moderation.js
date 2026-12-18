@@ -91,7 +91,8 @@ function canModerateTarget(interaction, moderatorMember, member, action) {
     warn: PermissionFlagsBits.ModerateMembers,
     kick: PermissionFlagsBits.KickMembers,
     timeout: PermissionFlagsBits.ModerateMembers,
-    ban: PermissionFlagsBits.BanMembers
+    ban: PermissionFlagsBits.BanMembers,
+    tempban: PermissionFlagsBits.BanMembers
   };
   if (action !== "warn" && !botMember.permissions.has(permissionByAction[action])) {
     return "NEXUS BOT no tiene el permiso necesario para realizar esta acción.";
@@ -105,6 +106,7 @@ function buildModerationEmbed({ action, target, moderator, reason, durationMinut
     kick: { title: "Miembro expulsado", color: 0xED4245 },
     timeout: { title: "Timeout aplicado", color: 0x5865F2 },
     ban: { title: "Miembro baneado", color: 0x992D22 },
+    tempban: { title: "Baneo temporal aplicado", color: 0x992D22 },
     unban: { title: "Baneo retirado", color: 0x57F287 }
   }[action];
   const embed = new EmbedBuilder()
@@ -229,6 +231,65 @@ export async function logModerationRolePermissionChange(oldRole, newRole) {
     )
     .setTimestamp();
   await publishModerationLog(newRole.guild, embed, "role_events");
+}
+
+const DEFAULT_PROGRESSIVE_RULES = [
+  { warnings: 3, action: "timeout", duration_minutes: 10 },
+  { warnings: 5, action: "timeout", duration_minutes: 60 },
+  { warnings: 7, action: "timeout", duration_minutes: 1440 }
+];
+
+async function applyProgressiveSanction(guild, member, warningCount) {
+  const settings = getModerationRuntimeConfig(guild.id);
+  if (!settings?.progressiveEnabled) return null;
+  const premium = await isPermanentPremium(guild.id);
+  const rules = premium && settings.progressiveRules.length
+    ? settings.progressiveRules
+    : DEFAULT_PROGRESSIVE_RULES;
+  const rule = rules.find(item => Number(item.warnings) === warningCount);
+  if (!rule) return null;
+
+  const botMember = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+  if (!botMember) return null;
+  const reason = "Sanción progresiva automática tras acumular " + warningCount + " avisos.";
+  let actionApplied = false;
+  let durationMinutes = null;
+  try {
+    if (rule.action === "timeout") {
+      durationMinutes = Math.max(1, Math.min(MAX_TIMEOUT_MINUTES, Number(rule.duration_minutes) || 10));
+      if (!botMember.permissions.has(PermissionFlagsBits.ModerateMembers) ||
+          botMember.roles.highest.comparePositionTo(member.roles.highest) <= 0 || !member.moderatable) return null;
+      await member.timeout(durationMinutes * 60 * 1000, reason);
+      actionApplied = true;
+    } else if (rule.action === "kick") {
+      if (!botMember.permissions.has(PermissionFlagsBits.KickMembers) ||
+          botMember.roles.highest.comparePositionTo(member.roles.highest) <= 0 || !member.kickable) return null;
+      await member.kick(reason);
+      actionApplied = true;
+    } else if (rule.action === "ban") {
+      if (!botMember.permissions.has(PermissionFlagsBits.BanMembers) ||
+          botMember.roles.highest.comparePositionTo(member.roles.highest) <= 0 || !member.bannable) return null;
+      await guild.members.ban(member.id, { reason });
+      actionApplied = true;
+    }
+    if (!actionApplied) return null;
+    await saveModerationAction({
+      guildId: guild.id, action: rule.action, targetId: member.id, targetTag: member.user.tag,
+      moderatorId: botMember.id, moderatorTag: botMember.user.tag, reason, durationMinutes
+    });
+    const embed = buildModerationEmbed({
+      action: rule.action, target: member.user.tag + " (" + member.id + ")",
+      moderator: botMember.user.tag, reason, durationMinutes, guildName: guild.name
+    });
+    await publishModerationLog(guild, embed);
+    if (settings.sanctionsDmEnabled) {
+      await member.send("Se ha aplicado una sanción automática en **" + guild.name + "**. Motivo: " + reason).catch(() => {});
+    }
+    return { action: rule.action, durationMinutes };
+  } catch (error) {
+    console.error("[MODERACIÓN] No se pudo aplicar la sanción progresiva:", error);
+    return null;
+  }
 }
 
 async function handleModerationCommand(interaction) {
