@@ -308,7 +308,7 @@ export async function initializeDatabase() {
 
     -- Corrige instalaciones antiguas donde control_updated_at quedó como JSONB.
     -- Conserva fechas ISO válidas y convierte valores numéricos Unix; otros valores pasan a NULL.
-    DO $
+    DO $$
     DECLARE
       existing_type TEXT;
     BEGIN
@@ -331,7 +331,7 @@ export async function initializeDatabase() {
             ELSE NULL
           END;
       END IF;
-    END $;
+    END $$;
 
     CREATE TABLE IF NOT EXISTS levels_members (
       guild_id VARCHAR(20) NOT NULL
