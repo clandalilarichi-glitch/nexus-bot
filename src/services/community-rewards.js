@@ -1,4 +1,5 @@
 import { pool } from "../database/database.js";
+import { applyLevelRoleRewards } from "./levels.js";
 
 const SOURCES = new Set(["bump", "invite"]);
 
@@ -78,20 +79,36 @@ export async function grantCommunityMilestone({ guildId, userId, source, thresho
       );
     }
 
+    let previousLevel = 0;
+    let currentLevel = 0;
+    let configuredLevelRewards = [];
     if (safeXp) {
-      await client.query(
+      const before = await client.query(
+        "SELECT total_xp FROM levels_members WHERE guild_id=$1 AND user_id=$2 FOR UPDATE",
+        [guildId,userId]
+      );
+      const levelSettings = await client.query(
+        "SELECT role_rewards FROM levels_settings WHERE guild_id=$1",
+        [guildId]
+      );
+      const previousXp = Number(before.rows[0]?.total_xp || 0);
+      previousLevel = Math.floor(Math.sqrt(Math.max(0, previousXp) / 100));
+      const updated = await client.query(
         `INSERT INTO levels_members (guild_id,user_id,total_xp,current_level)
          VALUES ($1,$2,$3,FLOOR(SQRT($3::NUMERIC/100))::INTEGER)
          ON CONFLICT (guild_id,user_id) DO UPDATE SET
            total_xp=levels_members.total_xp+EXCLUDED.total_xp,
            current_level=FLOOR(SQRT((levels_members.total_xp+EXCLUDED.total_xp)::NUMERIC/100))::INTEGER,
-           updated_at=NOW()`,
+           updated_at=NOW()
+         RETURNING total_xp`,
         [guildId,userId,safeXp]
       );
+      currentLevel = Math.floor(Math.sqrt(Math.max(0, Number(updated.rows[0]?.total_xp || 0)) / 100));
+      configuredLevelRewards = levelSettings.rows[0]?.role_rewards || [];
     }
 
     await client.query("COMMIT");
-    return { granted: true, coins: safeCoins, xp: safeXp };
+    return { granted: true, coins: safeCoins, xp: safeXp, previousLevel, currentLevel, configuredLevelRewards };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
@@ -100,7 +117,7 @@ export async function grantCommunityMilestone({ guildId, userId, source, thresho
   }
 }
 
-export async function grantReachedMilestones({ guildId, userId, source, total, milestones }) {
+export async function grantReachedMilestones({ guildId, userId, source, total, milestones, guild = null }) {
   const configured = normalizeRewardMilestones(milestones);
   const results = [];
   for (const milestone of configured) {
@@ -109,7 +126,12 @@ export async function grantReachedMilestones({ guildId, userId, source, total, m
       guildId, userId, source, threshold: milestone.threshold,
       coins: milestone.coins, xp: milestone.xp
     });
-    if (result.granted) results.push({ threshold: milestone.threshold, coins: result.coins, xp: result.xp });
+    if (result.granted) {
+      if (guild && result.xp > 0 && result.currentLevel > result.previousLevel) {
+        await applyLevelRoleRewards(guild, userId, result.previousLevel, result.currentLevel, result.configuredLevelRewards);
+      }
+      results.push({ threshold: milestone.threshold, coins: result.coins, xp: result.xp });
+    }
   }
   return results;
 }
