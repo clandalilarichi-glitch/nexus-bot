@@ -7,7 +7,7 @@ import {
 } from "discord.js";
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
-import { getModerationLogsChannelId } from "./antispam.js";
+import { getModerationLogsChannelId, getModerationRuntimeConfig, isPermanentPremium } from "./antispam.js";
 
 const MAX_TIMEOUT_MINUTES = 40320;
 
@@ -27,7 +27,7 @@ export const moderationCommandDefinitions = [
   new SlashCommandBuilder()
     .setName("timeout")
     .setDescription("Suspender temporalmente a un miembro.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator | PermissionFlagsBits.ModerateMembers)
+    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
     .addUserOption(option => option.setName("usuario").setDescription("Usuario que recibirá el timeout.").setRequired(true))
     .addIntegerOption(option => option.setName("duracion").setDescription("Duración en minutos (1 a 40320).").setRequired(true).setMinValue(1).setMaxValue(MAX_TIMEOUT_MINUTES))
     .addStringOption(option => option.setName("motivo").setDescription("Motivo del timeout.").setRequired(true).setMaxLength(1000)),
@@ -40,7 +40,7 @@ export const moderationCommandDefinitions = [
   new SlashCommandBuilder()
     .setName("unban")
     .setDescription("Retirar el baneo de un usuario.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator | PermissionFlagsBits.BanMembers)
+    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
     .addStringOption(option => option.setName("usuario_id").setDescription("ID de Discord del usuario baneado.").setRequired(true).setMinLength(17).setMaxLength(20))
     .addStringOption(option => option.setName("motivo").setDescription("Motivo para retirar el baneo.").setRequired(true).setMaxLength(1000))
 ].map(command => command.toJSON());
