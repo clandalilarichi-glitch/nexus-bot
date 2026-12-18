@@ -31,7 +31,7 @@ export async function applyLevelsControlConfig(guildId, config, updatedAt) {
        enabled = $2, xp_min = $3, xp_max = $4, message_cooldown_seconds = $5,
        level_up_channel_id = $6, level_up_message = $7, level_up_image_url = $8, role_rewards = $9::JSONB,
        control_updated_at = $10, updated_at = NOW()
-     WHERE guild_id = $1 AND (control_updated_at IS NULL OR control_updated_at < $9)
+     WHERE guild_id = $1 AND (control_updated_at IS NULL OR control_updated_at < $10)
      RETURNING guild_id`,
     [guildId, settings.enabled, settings.xp_min, settings.xp_max, settings.message_cooldown_seconds,
       settings.level_up_channel_id, settings.level_up_message, settings.level_up_image_url, JSON.stringify(settings.role_rewards), settings.control_updated_at]
