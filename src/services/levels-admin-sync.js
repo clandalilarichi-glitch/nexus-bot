@@ -78,7 +78,10 @@ export async function processLevelsAdminActions(discordClient) {
       headers: { Authorization: `Bearer ${env.botStatsSecret}` },
       signal: AbortSignal.timeout(15000)
     });
-    if (!response.ok) throw new Error("NEXUS CONTROL respondió HTTP " + response.status);
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error("NEXUS CONTROL respondió HTTP " + response.status + (detail ? ": " + detail.slice(0, 400) : ""));
+    }
     const payload = await response.json();
     if (!Array.isArray(payload.actions)) throw new Error("La cola de XP no devolvió una lista válida.");
     let completed = 0;
