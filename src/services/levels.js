@@ -179,6 +179,41 @@ export async function applyLevelRoleRewards(guild, userId, previousLevel, curren
   }
 }
 
+export async function syncLevelRoleRewards(guild, userId, currentLevel, configuredRewards) {
+  if (!Array.isArray(configuredRewards) || configuredRewards.length === 0) return;
+  const rewards = configuredRewards.filter(reward =>
+    reward && Number.isInteger(Number(reward.level)) && typeof reward.roleId === "string"
+  );
+  if (!rewards.length) return;
+  const member = await guild.members.fetch(userId).catch(() => null);
+  if (!member) return;
+  const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+  if (!me?.permissions.has("ManageRoles")) {
+    console.warn("[NIVELES] Falta ManageRoles en " + guild.id + "; no se sincronizaron los roles de nivel.");
+    return;
+  }
+  const desiredRoleIds = new Set(rewards.filter(reward => Number(reward.level) <= currentLevel).map(reward => reward.roleId));
+  const allRoleIds = new Set(rewards.map(reward => reward.roleId));
+  for (const roleId of allRoleIds) {
+    const role = await guild.roles.fetch(roleId).catch(() => null);
+    if (!role || role.managed || role.id === guild.id || role.position >= me.roles.highest.position) {
+      console.warn("[NIVELES] Rol de nivel no válido o fuera de jerarquía: " + roleId);
+      continue;
+    }
+    const shouldHave = desiredRoleIds.has(roleId);
+    const hasRole = member.roles.cache.has(roleId);
+    if (shouldHave && !hasRole) {
+      await member.roles.add(role, "Sincronización de recompensas por nivel").catch(error => {
+        console.error("[NIVELES] No se pudo asignar el rol " + roleId + ":", error);
+      });
+    } else if (!shouldHave && hasRole) {
+      await member.roles.remove(role, "Retirada de recompensa tras cambiar el nivel").catch(error => {
+        console.error("[NIVELES] No se pudo retirar el rol " + roleId + ":", error);
+      });
+    }
+  }
+}
+
 export async function awardMessageXp(message) {
   if (!message.guild || message.author.bot || message.webhookId || message.system) return;
   if (message.content.trim().length < 3) return;
