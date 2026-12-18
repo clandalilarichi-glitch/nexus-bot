@@ -32,7 +32,7 @@ import {
 import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
 import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleCommunityRoleReactionRemove } from "./services/community-role-interactions.js";
-import { handleModerationInteraction, registerModerationCommands } from "./services/moderation.js";
+import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
 import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
@@ -358,6 +358,7 @@ client.on("voiceStateUpdate", (oldState, newState) => {
 });
 
 client.on("guildMemberAdd", (member) => {
+  void logModerationMemberEvent(member, true);
   void handleInviteMemberAdd(member);
   void handleCommunityMemberAdd(member);
   void handleVerificationMemberAdd(member);
@@ -386,6 +387,7 @@ client.on("guildMemberUpdate", (oldMember, newMember) => {
 });
 
 client.on("guildMemberRemove", (member) => {
+  void logModerationMemberEvent(member, false);
   void handleInviteMemberRemove(member);
   void handleCommunityMemberRemove(member);
   void (async () => {
