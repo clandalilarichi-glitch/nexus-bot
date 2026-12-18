@@ -372,7 +372,8 @@ export async function handleAntiRaidMemberAdd(member) {
     if (oldestGuildId) joinActivity.delete(oldestGuildId);
   }
 
-  if (state.joins.length < effectiveJoinLimit) return;
+  // El límite es el máximo permitido: la alerta se activa al superarlo.
+  if (state.joins.length <= effectiveJoinLimit) return;
   if (now - state.lastAlertAt < ALERT_COOLDOWN_MS) return;
 
   state.lastAlertAt = now;

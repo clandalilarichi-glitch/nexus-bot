@@ -175,7 +175,7 @@ export async function handleAntiSpamMessage(message) {
   const effectiveMentionLimit = premium ? (settings.premium_mention_limit ?? settings.mention_limit) : settings.mention_limit;
   const intervalMs = effectiveIntervalSeconds * 1000;
   state.messages = state.messages.filter((entry) => now - entry.at <= intervalMs);
-  state.messages.push({ at: now, content });
+  state.messages.push({ at: now, content, message });
   if (state.messages.length > 30) state.messages.shift();
 
   let reason = null;
@@ -194,8 +194,24 @@ export async function handleAntiSpamMessage(message) {
   if (!reason || now - state.lastActionAt < ACTION_COOLDOWN_MS) return;
 
   state.lastActionAt = now;
-  if (settings.delete_messages && message.deletable) {
-    await message.delete().catch(() => {});
+  if (settings.delete_messages) {
+    // Al detectar repetición o flood, elimina el grupo reciente del mismo usuario.
+    const groupToDelete = reason === "mensajes repetidos"
+      ? state.messages.filter((entry) => entry.content === content)
+      : reason.startsWith("exceso de mensajes")
+        ? [...state.messages]
+        : [{ message }];
+    const uniqueMessages = [...new Map(
+      groupToDelete
+        .map((entry) => entry.message)
+        .filter((item) => item?.deletable)
+        .map((item) => [item.id, item])
+    ).values()];
+    await Promise.allSettled(uniqueMessages.map((item) => item.delete()));
+    const deletedIds = new Set(uniqueMessages.map((item) => item.id));
+    if (deletedIds.size) {
+      state.messages = state.messages.filter((entry) => !deletedIds.has(entry.message?.id));
+    }
   }
   if (config.warningsEnabled && settings.automatic_warnings) {
     try {

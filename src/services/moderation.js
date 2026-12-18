@@ -2,7 +2,8 @@ import {
   PermissionFlagsBits,
   REST,
   Routes,
-  SlashCommandBuilder
+  SlashCommandBuilder,
+  EmbedBuilder
 } from "discord.js";
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
@@ -85,6 +86,29 @@ function canModerateTarget(interaction, moderatorMember, member, action) {
   return null;
 }
 
+function buildModerationEmbed({ action, target, moderator, reason, durationMinutes, guildName }) {
+  const details = {
+    warn: { title: "Advertencia registrada", color: 0xFEE75C },
+    kick: { title: "Miembro expulsado", color: 0xED4245 },
+    timeout: { title: "Timeout aplicado", color: 0x5865F2 },
+    ban: { title: "Miembro baneado", color: 0x992D22 },
+    unban: { title: "Baneo retirado", color: 0x57F287 }
+  }[action];
+  const embed = new EmbedBuilder()
+    .setColor(details.color)
+    .setTitle("NEXUS BOT · " + details.title)
+    .setDescription("La acción de moderación se ha completado correctamente.")
+    .addFields(
+      { name: "Usuario", value: String(target).slice(0, 1024), inline: true },
+      { name: "Moderador", value: String(moderator).slice(0, 1024), inline: true },
+      { name: "Motivo", value: String(reason).slice(0, 1024), inline: false }
+    )
+    .setFooter({ text: guildName })
+    .setTimestamp();
+  if (durationMinutes) embed.addFields({ name: "Duración", value: durationMinutes + " minutos", inline: true });
+  return embed;
+}
+
 async function handleModerationCommand(interaction) {
   if (!interaction.inGuild()) {
     await interaction.reply({ content: "Este comando solo se puede utilizar dentro de un servidor.", ephemeral: true });
@@ -136,7 +160,13 @@ async function handleModerationCommand(interaction) {
         guildId: interaction.guildId, action, targetId: userId, targetTag: ban.user.tag,
         moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason
       });
-      await interaction.editReply("Se ha retirado el baneo de " + ban.user.tag + ". Motivo: " + reason);
+      await interaction.editReply({
+        content: null,
+        embeds: [buildModerationEmbed({
+          action, target: ban.user.tag + " (" + userId + ")", moderator: interaction.user.tag,
+          reason, guildName: interaction.guild.name
+        })]
+      });
       return;
     }
 
@@ -162,14 +192,13 @@ async function handleModerationCommand(interaction) {
       guildId: interaction.guildId, action, targetId: user.id, targetTag: user.tag,
       moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason, durationMinutes
     });
-    const actionText = {
-      warn: "Advertencia registrada para",
-      kick: "Expulsado",
-      timeout: "Timeout aplicado a",
-      ban: "Baneado"
-    }[action];
-    const durationText = durationMinutes ? " Duración: " + durationMinutes + " minutos." : "";
-    await interaction.editReply(actionText + " " + user.tag + "." + durationText + " Motivo: " + reason);
+    await interaction.editReply({
+      content: null,
+      embeds: [buildModerationEmbed({
+        action, target: user.tag + " (" + user.id + ")", moderator: interaction.user.tag,
+        reason, durationMinutes, guildName: interaction.guild.name
+      })]
+    });
   } catch (error) {
     console.error("[MODERACIÓN] Error en /" + action + ":", error);
     if (actionApplied) {
