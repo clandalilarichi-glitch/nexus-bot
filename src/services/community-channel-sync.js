@@ -36,6 +36,8 @@ export async function syncCommunityChannels(client) {
             .filter((channel) => {
               if (!channel || ![0, 4, 5].includes(channel.type)) return false;
               const permissions = channel.permissionsFor(client.user);
+              // Las categorías no admiten mensajes; basta con que el bot pueda verlas.
+              if (channel.type === 4) return Boolean(permissions?.has("ViewChannel"));
               return Boolean(permissions?.has(["ViewChannel", "SendMessages"]));
             })
             .map((channel) => ({
