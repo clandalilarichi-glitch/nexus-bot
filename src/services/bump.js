@@ -1,6 +1,7 @@
 import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { getGuildSettings } from "../database/guilds.js";
 import { pool } from "../database/database.js";
+import { grantReachedMilestones } from "./community-rewards.js";
 
 const DISBOARD_BOT_ID = "302050872383242240";
 const SUCCESS_PATTERNS = [
@@ -183,6 +184,29 @@ async function publishBump(interaction, settings) {
     console.warn("[BUMP] No se pudo asignar la recompensa Premium:", error?.message || error);
   }
 
+  try {
+    const totalResult = await pool.query(
+      `SELECT COUNT(*)::INTEGER AS total FROM bump_events
+       WHERE guild_id = $1 AND user_id = $2 AND source = 'nexus'`,
+      [interaction.guildId, interaction.user.id]
+    );
+    const rewards = await grantReachedMilestones({
+      guildId: interaction.guildId,
+      userId: interaction.user.id,
+      source: "bump",
+      total: Number(totalResult.rows[0]?.total || 0),
+      guild: interaction.guild,
+      milestones: settings.reward_milestones
+    });
+    if (rewards.length) {
+      const coins = rewards.reduce((sum, item) => sum + item.coins, 0);
+      const xp = rewards.reduce((sum, item) => sum + item.xp, 0);
+      rewardMessage += " Recompensa por hito: **+" + coins.toLocaleString("es-ES") + " monedas** y **+" + xp.toLocaleString("es-ES") + " XP**.";
+    }
+  } catch (error) {
+    console.warn("[BUMP] No se pudieron entregar recompensas por hitos:", error?.message || error);
+  }
+
   await interaction.editReply(
     "¡Bump publicado! Se ha enviado a " + (networkPublished + 1) +
     " canal(es) de la red NEXUS. El enfriamiento de este servidor ya está activo." + rewardMessage
@@ -269,6 +293,44 @@ async function showTop(interaction) {
     "**" + (index + 1) + ".** <@" + row.user_id + "> — " + row.total + " bumps"
   );
   await interaction.editReply("**🏆 Ranking de Bump · " + interaction.guild.name + "**\n" + lines.join("\n"));
+}
+
+export async function refreshBumpMilestoneRewards(client) {
+  for (const guild of client.guilds.cache.values()) {
+    try {
+      const settings = await getSettings(guild.id);
+      if (!settings?.enabled || !Array.isArray(settings.reward_milestones) || !settings.reward_milestones.length) continue;
+      const participants = await pool.query(
+        `SELECT user_id, COUNT(*)::INTEGER AS total
+         FROM bump_events
+         WHERE guild_id = $1 AND source = 'nexus' AND user_id IS NOT NULL
+         GROUP BY user_id`,
+        [guild.id]
+      );
+      for (const row of participants.rows) {
+        const rewards = await grantReachedMilestones({
+          guildId: guild.id,
+          userId: row.user_id,
+          source: "bump",
+          total: Number(row.total),
+          guild,
+          milestones: settings.reward_milestones
+        });
+        if (!rewards.length || !settings.bump_channel_id) continue;
+        const channel = await guild.channels.fetch(settings.bump_channel_id).catch(() => null);
+        if (!channel?.isTextBased() || typeof channel.send !== "function") continue;
+        const coins = rewards.reduce((sum, item) => sum + item.coins, 0);
+        const xp = rewards.reduce((sum, item) => sum + item.xp, 0);
+        await channel.send({
+          content: "<@" + row.user_id + "> ha recibido **+" + coins.toLocaleString("es-ES") +
+            " monedas** y **+" + xp.toLocaleString("es-ES") + " XP** por sus hitos de Bump.",
+          allowedMentions: { users: [row.user_id] }
+        }).catch(error => console.warn("[BUMP] No se pudo avisar de la recompensa pendiente:", error.message));
+      }
+    } catch (error) {
+      console.error("[BUMP] Error revisando hitos pendientes en " + guild.id + ":", error);
+    }
+  }
 }
 
 export async function handleBumpInteraction(interaction) {

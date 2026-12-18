@@ -412,6 +412,9 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS reward_every INTEGER NOT NULL DEFAULT 5
       CHECK (reward_every BETWEEN 2 AND 100);
 
+    ALTER TABLE bump_settings
+      ADD COLUMN IF NOT EXISTS reward_milestones JSONB NOT NULL DEFAULT '[]'::JSONB;
+
     CREATE TABLE IF NOT EXISTS bump_events (
       id BIGSERIAL PRIMARY KEY,
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
@@ -435,9 +438,13 @@ export async function initializeDatabase() {
       welcome_channel_id VARCHAR(20),
       log_channel_id VARCHAR(20),
       welcome_message TEXT NOT NULL DEFAULT '¡Bienvenido/a {user}! Invitado por {inviter}.',
+      invite_milestones JSONB NOT NULL DEFAULT '[]'::JSONB,
       control_updated_at TIMESTAMPTZ,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE invites_settings
+      ADD COLUMN IF NOT EXISTS invite_milestones JSONB NOT NULL DEFAULT '[]'::JSONB;
 
     CREATE TABLE IF NOT EXISTS guild_invites (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
@@ -460,6 +467,7 @@ export async function initializeDatabase() {
       invite_type VARCHAR(12) NOT NULL DEFAULT 'regular'
         CHECK (invite_type IN ('regular', 'vanity', 'unknown')),
       joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      account_created_at TIMESTAMPTZ,
       left_at TIMESTAMPTZ,
       rejoin_count INTEGER NOT NULL DEFAULT 0,
       UNIQUE (guild_id, invited_user_id, joined_at)
@@ -469,6 +477,23 @@ export async function initializeDatabase() {
       ON invite_uses(guild_id, inviter_id, joined_at DESC);
     CREATE INDEX IF NOT EXISTS idx_invite_uses_member
       ON invite_uses(guild_id, invited_user_id, joined_at DESC);
+
+    ALTER TABLE invite_uses ADD COLUMN IF NOT EXISTS account_created_at TIMESTAMPTZ;
+
+    CREATE TABLE IF NOT EXISTS community_reward_claims (
+      id BIGSERIAL PRIMARY KEY,
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      source VARCHAR(12) NOT NULL CHECK (source IN ('bump','invite')),
+      user_id VARCHAR(20) NOT NULL,
+      threshold INTEGER NOT NULL CHECK (threshold > 0),
+      coins BIGINT NOT NULL DEFAULT 0 CHECK (coins >= 0),
+      xp BIGINT NOT NULL DEFAULT 0 CHECK (xp >= 0),
+      claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (guild_id, source, user_id, threshold)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_community_reward_claims_user
+      ON community_reward_claims(guild_id, user_id, claimed_at DESC);
 
     CREATE TABLE IF NOT EXISTS invite_reward_role_history (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,

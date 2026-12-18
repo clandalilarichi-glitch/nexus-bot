@@ -7,13 +7,14 @@ export async function applyInvitesControlConfig(guildId, config, updatedAt) {
     const result = await client.query(
       `INSERT INTO invites_settings (
          guild_id, enabled, vanity_enabled, vanity_levels, welcome_image_url,
-         welcome_channel_id, log_channel_id, welcome_message, control_updated_at, updated_at
-       ) VALUES ($1,$2,$3,$4::JSONB,$5,$6,$7,$8,$9,NOW())
+         welcome_channel_id, log_channel_id, welcome_message, invite_milestones, control_updated_at, updated_at
+       ) VALUES ($1,$2,$3,$4::JSONB,$5,$6,$7,$8,$9::JSONB,$10,NOW())
        ON CONFLICT (guild_id) DO UPDATE SET
          enabled = EXCLUDED.enabled, vanity_enabled = EXCLUDED.vanity_enabled,
          vanity_levels = EXCLUDED.vanity_levels, welcome_image_url = EXCLUDED.welcome_image_url,
          welcome_channel_id = EXCLUDED.welcome_channel_id, log_channel_id = EXCLUDED.log_channel_id,
-         welcome_message = EXCLUDED.welcome_message, control_updated_at = EXCLUDED.control_updated_at, updated_at = NOW()
+         welcome_message = EXCLUDED.welcome_message, invite_milestones = EXCLUDED.invite_milestones,
+         control_updated_at = EXCLUDED.control_updated_at, updated_at = NOW()
        WHERE invites_settings.control_updated_at IS NULL OR invites_settings.control_updated_at < EXCLUDED.control_updated_at
        RETURNING guild_id`,
       [guildId, config.invites_enabled === true, config.vanity_enabled === true,
@@ -22,6 +23,14 @@ export async function applyInvitesControlConfig(guildId, config, updatedAt) {
         /^\d{17,20}$/.test(config.welcome_channel_id || "") ? config.welcome_channel_id : null,
         /^\d{17,20}$/.test(config.log_channel_id || "") ? config.log_channel_id : null,
         typeof config.welcome_message === "string" ? config.welcome_message.slice(0, 1000) : "¡Bienvenido/a {user}! Invitado por {inviter}.",
+        JSON.stringify(Array.isArray(config.invite_milestones) ? config.invite_milestones : [
+          { threshold: 3, coins: 300, xp: 150, enabled: true },
+          { threshold: 5, coins: 600, xp: 300, enabled: true },
+          { threshold: 10, coins: 1500, xp: 750, enabled: true },
+          { threshold: 25, coins: 4000, xp: 2000, enabled: true },
+          { threshold: 50, coins: 9000, xp: 4500, enabled: true },
+          { threshold: 100, coins: 20000, xp: 10000, enabled: true }
+        ]),
         new Date(updatedAt)]
     );
     if (result.rowCount) {
@@ -93,7 +102,7 @@ export async function getCachedGuildInvites(guildId) {
   return result.rows;
 }
 
-export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId, inviteType }) {
+export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId, inviteType, accountCreatedAt }) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -110,12 +119,14 @@ export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId,
       const existing = previous.rows[0];
       if (existing.left_at) {
         const updated = await client.query(
-          `UPDATE invite_uses SET left_at = NULL, rejoin_count = rejoin_count + 1,
-             invite_code = $2, inviter_id = COALESCE(inviter_id, $3),
+          `UPDATE invite_uses SET left_at = NULL, joined_at = NOW(), account_created_at = $5,
+             rejoin_count = rejoin_count + 1, invite_code = $2,
+             inviter_id = COALESCE(inviter_id, $3),
              invite_type = CASE WHEN $4 = 'unknown' THEN invite_type ELSE $4 END
            WHERE id = $1 RETURNING id, rejoin_count, inviter_id, invite_type`,
           [existing.id, inviteCode ?? "unknown", inviterId ?? null,
-            ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown"]
+            ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown",
+            accountCreatedAt ? new Date(accountCreatedAt) : null]
         );
         row = updated.rows[0];
       } else {
@@ -124,11 +135,12 @@ export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId,
     } else {
       const inserted = await client.query(
         `INSERT INTO invite_uses
-           (guild_id, invite_code, inviter_id, invited_user_id, invite_type)
-         VALUES ($1,$2,$3,$4,$5)
+           (guild_id, invite_code, inviter_id, invited_user_id, invite_type, account_created_at)
+         VALUES ($1,$2,$3,$4,$5,$6)
          RETURNING id, rejoin_count, inviter_id, invite_type`,
         [guildId, inviteCode ?? "unknown", inviterId ?? null, userId,
-          ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown"]
+          ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown",
+          accountCreatedAt ? new Date(accountCreatedAt) : null]
       );
       row = inserted.rows[0];
     }
@@ -168,6 +180,14 @@ export async function recordInviteLeave(guildId, userId) {
 
 export async function getInvitesSettings(guildId) {
   const result = await pool.query("SELECT * FROM invites_settings WHERE guild_id = $1", [guildId]);
+  return result.rows[0] ?? null;
+}
+
+export async function getVanityProgress(guildId) {
+  const result = await pool.query(
+    "SELECT vanity_code, total_uses, current_level, last_verified_at FROM vanity_progress WHERE guild_id = $1",
+    [guildId]
+  );
   return result.rows[0] ?? null;
 }
 
@@ -238,7 +258,10 @@ export async function getActiveRegularInvites(guildId, inviterId) {
     `SELECT COUNT(*)::INTEGER AS count
      FROM invite_uses
      WHERE guild_id = $1 AND inviter_id = $2
-       AND invite_type = 'regular' AND left_at IS NULL`,
+       AND invite_type = 'regular' AND left_at IS NULL
+       AND account_created_at IS NOT NULL
+       AND account_created_at <= joined_at - INTERVAL '7 days'
+       AND joined_at <= NOW() - INTERVAL '7 days'`,
     [guildId, inviterId]
   );
   return Number(result.rows[0]?.count || 0);
