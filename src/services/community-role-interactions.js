@@ -158,7 +158,7 @@ export async function handleCommunityRoleInteraction(interaction) {
 
 function normalizedReactionEmoji(value) {
   const raw = String(value || "").trim();
-  const custom = raw.match(/^<a?:[a-zA-Z0-9_]+:(\\d{17,20})>$/);
+  const custom = raw.match(/^<a?:[a-zA-Z0-9_]+:(\d{17,20})>$/);
   return custom ? custom[1] : raw;
 }
 
@@ -173,7 +173,7 @@ async function resolveReactionPanel(reaction, user) {
   const emojiKey = normalizedReactionEmoji(reaction.emoji.id || reaction.emoji.name);
   const option = (Array.isArray(panel.role_options) ? panel.role_options : [])
     .find(item => normalizedReactionEmoji(item.emoji) === emojiKey);
-  if (!option || !/^\\d{17,20}$/.test(option.roleId || "")) return null;
+  if (!option || !/^\d{17,20}$/.test(option.roleId || "")) return null;
   return { message, panel, option, user };
 }
 
