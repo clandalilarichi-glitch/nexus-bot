@@ -183,6 +183,14 @@ export async function getInvitesSettings(guildId) {
   return result.rows[0] ?? null;
 }
 
+export async function getVanityProgress(guildId) {
+  const result = await pool.query(
+    "SELECT vanity_code, total_uses, current_level, last_verified_at FROM vanity_progress WHERE guild_id = $1",
+    [guildId]
+  );
+  return result.rows[0] ?? null;
+}
+
 export async function getVanityCurrentLevel(guildId) {
   const result = await pool.query("SELECT current_level FROM vanity_progress WHERE guild_id = $1", [guildId]);
   return Number(result.rows[0]?.current_level || 0);
