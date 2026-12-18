@@ -46,6 +46,11 @@ export function setAntiRaidConfig(guildId, config, updatedAt) {
     automaticAction: ["none", "kick", "ban"].includes(settings.automatic_action) ? settings.automatic_action : "none",
     logsChannelId: typeof config.logs_channel_id === "string"
       ? config.logs_channel_id
+      : null,
+    securityLogsEnabled: config.logs?.security_events === true,
+    securityLogsChannelId: typeof config.logs?.channels?.security_events === "string" &&
+      /^\d{17,20}$/.test(config.logs.channels.security_events)
+      ? config.logs.channels.security_events
       : null
   });
 
@@ -281,14 +286,21 @@ async function applyAutomaticRaidAction(guild, joiners, config) {
 async function sendRaidAlert(member, config, joinCount, effectiveJoinLimit, verificationResult, joinLockResult, automaticActionResult) {
   if (!config.alertStaff) return;
 
-  if (!config.logsChannelId) {
+  let targetChannelId = config.logsChannelId;
+  if (config.securityLogsEnabled && config.securityLogsChannelId) {
+    const premiumSettings = await getGuildSettings(member.guild.id).catch(() => null);
+    if (premiumSettings?.premium_status === "premium_permanent") {
+      targetChannelId = config.securityLogsChannelId;
+    }
+  }
+  if (!targetChannelId) {
     console.warn(
       `[ANTI-RAID] Oleada detectada en ${member.guild.name} (${member.guild.id}): ${joinCount} entradas en ${config.intervalSeconds}s. No hay canal de registros configurado.`
     );
     return;
   }
 
-  const channel = await member.guild.channels.fetch(config.logsChannelId).catch(() => null);
+  const channel = await member.guild.channels.fetch(targetChannelId).catch(() => null);
   const botMember = member.guild.members.me;
 
   if (
