@@ -146,8 +146,10 @@ async function applyAutomaticSanction(message, config, reason) {
 }
 
 async function logDetection(message, config, reason) {
-  if (!config.logsChannelId) return;
-  const channel = await message.guild.channels.fetch(config.logsChannelId).catch(() => null);
+  const configuredChannelId = await getModerationLogsChannelId(message.guild.id, "security_events");
+  const channelId = configuredChannelId || config.logsChannelId;
+  if (!channelId) return;
+  const channel = await message.guild.channels.fetch(channelId).catch(() => null);
   const botMember = message.guild.members.me;
   if (!channel?.isTextBased() || !botMember || !channel.permissionsFor(botMember)?.has("SendMessages")) return;
   await channel.send({
