@@ -583,6 +583,35 @@ export async function initializeDatabase() {
       control_updated_at TIMESTAMPTZ,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS partners_settings (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE, request_channel_id VARCHAR(20), ticket_category_id VARCHAR(20), partner_category_id VARCHAR(20),
+      staff_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB, mention_everyone BOOLEAN NOT NULL DEFAULT TRUE,
+      interval_days SMALLINT NOT NULL DEFAULT 7 CHECK(interval_days BETWEEN 1 AND 30), control_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS partner_applications (
+      id BIGSERIAL PRIMARY KEY, guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      requester_id VARCHAR(20) NOT NULL, server_name VARCHAR(100) NOT NULL, template TEXT NOT NULL, representative_user_id VARCHAR(20) NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','failed')),
+      ticket_channel_id VARCHAR(20), public_channel_id VARCHAR(20), approved_by VARCHAR(20),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_partner_applications_pending ON partner_applications(guild_id,status,created_at DESC);
+    CREATE TABLE IF NOT EXISTS partners (
+      id BIGSERIAL PRIMARY KEY, guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      application_id BIGINT UNIQUE REFERENCES partner_applications(id) ON DELETE SET NULL, server_name VARCHAR(100) NOT NULL,
+      template TEXT NOT NULL, representative_user_id VARCHAR(20) NOT NULL, public_channel_id VARCHAR(20) NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK(status IN ('active','paused','ended')),
+      next_reminder_at TIMESTAMPTZ NOT NULL, last_reminder_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_partners_due ON partners(status,next_reminder_at);
+    CREATE TABLE IF NOT EXISTS partner_events (
+      id BIGSERIAL PRIMARY KEY, partner_id BIGINT NOT NULL REFERENCES partners(id) ON DELETE CASCADE,
+      actor_id VARCHAR(20), event_type VARCHAR(40) NOT NULL, details JSONB NOT NULL DEFAULT '{}'::JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_partner_events_history ON partner_events(partner_id,created_at DESC);
+
     CREATE TABLE IF NOT EXISTS vanity_change_logs (
       id BIGSERIAL PRIMARY KEY,
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
