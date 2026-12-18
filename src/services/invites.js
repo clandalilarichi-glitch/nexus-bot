@@ -208,7 +208,7 @@ function welcomeText(template, member, inviter) {
     .replaceAll("{user}", "<@" + member.id + ">")
     .replaceAll("{username}", member.user.username)
     .replaceAll("{server}", member.guild.name)
-    .replaceAll("{inviter}", inviter ? "<@" + inviter + ">" : "una invitación desconocida")
+    .replaceAll("{inviter}", inviter ? "<@" + inviter + ">" : "Invitador no identificado")
     .replaceAll("{invites}", "—")
     .slice(0, 1900);
 }
