@@ -195,6 +195,7 @@ async function publishBump(interaction, settings) {
       userId: interaction.user.id,
       source: "bump",
       total: Number(totalResult.rows[0]?.total || 0),
+      guild: interaction.guild,
       milestones: settings.reward_milestones
     });
     if (rewards.length) {
@@ -312,6 +313,7 @@ export async function refreshBumpMilestoneRewards(client) {
           userId: row.user_id,
           source: "bump",
           total: Number(row.total),
+          guild,
           milestones: settings.reward_milestones
         });
         if (!rewards.length || !settings.bump_channel_id) continue;
