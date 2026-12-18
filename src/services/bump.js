@@ -1,6 +1,7 @@
 import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { getGuildSettings } from "../database/guilds.js";
 import { pool } from "../database/database.js";
+import { grantReachedMilestones } from "./community-rewards.js";
 
 const DISBOARD_BOT_ID = "302050872383242240";
 const SUCCESS_PATTERNS = [
@@ -181,6 +182,28 @@ async function publishBump(interaction, settings) {
     rewardMessage = await grantPremiumBumpReward(interaction, settings) || "";
   } catch (error) {
     console.warn("[BUMP] No se pudo asignar la recompensa Premium:", error?.message || error);
+  }
+
+  try {
+    const totalResult = await pool.query(
+      `SELECT COUNT(*)::INTEGER AS total FROM bump_events
+       WHERE guild_id = $1 AND user_id = $2 AND source = 'nexus'`,
+      [interaction.guildId, interaction.user.id]
+    );
+    const rewards = await grantReachedMilestones({
+      guildId: interaction.guildId,
+      userId: interaction.user.id,
+      source: "bump",
+      total: Number(totalResult.rows[0]?.total || 0),
+      milestones: settings.reward_milestones
+    });
+    if (rewards.length) {
+      const coins = rewards.reduce((sum, item) => sum + item.coins, 0);
+      const xp = rewards.reduce((sum, item) => sum + item.xp, 0);
+      rewardMessage += " Recompensa por hito: **+" + coins.toLocaleString("es-ES") + " monedas** y **+" + xp.toLocaleString("es-ES") + " XP**.";
+    }
+  } catch (error) {
+    console.warn("[BUMP] No se pudieron entregar recompensas por hitos:", error?.message || error);
   }
 
   await interaction.editReply(
