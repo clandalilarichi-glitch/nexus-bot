@@ -355,7 +355,8 @@ export async function refreshInviteMilestoneRewards(client) {
           userId: row.inviter_id,
           source: "invite",
           total,
-          milestones: settings.invite_milestones
+          milestones: settings.invite_milestones,
+          guild
         });
         if (rewards.length) {
           const coins = rewards.reduce((sum, item) => sum + item.coins, 0);
