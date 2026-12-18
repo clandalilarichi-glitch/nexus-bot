@@ -49,7 +49,7 @@ import { handleVerificationInteraction, handleVerificationMemberAdd } from "./se
 import { handleInviteMemberAdd, handleInviteMemberRemove, handleInvitesInteraction, initializeInviteTracking, refreshVanityProgress, refreshInviteMilestoneRewards, invitesCommandDefinitions } from "./services/invites.js";
 import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCleanup, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
-import { bumpCommandDefinitions, handleBumpInteraction, handleBumpMessage } from "./services/bump.js";
+import { bumpCommandDefinitions, handleBumpInteraction, handleBumpMessage, refreshBumpMilestoneRewards } from "./services/bump.js";
 import { syncBumpConfigurations } from "./services/bump-config-sync.js";
 import { processVoteEvents } from "./services/votes-sync.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
@@ -212,7 +212,7 @@ client.once("ready", async (readyClient) => {
   if (voiceActivityTimer) clearInterval(voiceActivityTimer);
   if (roleSalaryTimer) clearInterval(roleSalaryTimer);
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
-  vanityRefreshTimer = setInterval(() => { void refreshVanityProgress(client); void refreshInviteMilestoneRewards(client); }, 5 * 60 * 1000);
+  vanityRefreshTimer = setInterval(() => { void refreshVanityProgress(client); void refreshInviteMilestoneRewards(client); void refreshBumpMilestoneRewards(client); }, 5 * 60 * 1000);
   vanityRefreshTimer.unref?.();
   invitesSyncTimer = setInterval(() => { void syncInvitesConfigurations(client, true); }, 60 * 1000);
   if (economySyncTimer) clearInterval(economySyncTimer);
