@@ -35,7 +35,10 @@ export async function processLevelsDataRequests(client) {
   running = true;
   try {
     const response = await fetch(url,{headers:{Authorization:`Bearer ${env.botStatsSecret}`},signal:AbortSignal.timeout(15000)});
-    if (!response.ok) throw new Error("NEXUS CONTROL HTTP "+response.status);
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error("NEXUS CONTROL HTTP " + response.status + (detail ? ": " + detail.slice(0, 400) : ""));
+    }
     const payload = await response.json();
     if (!Array.isArray(payload.requests)) throw new Error("Cola de consultas no válida.");
     for (const item of payload.requests) {
