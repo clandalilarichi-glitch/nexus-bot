@@ -97,7 +97,7 @@ export async function initializeDatabase() {
       channel_id VARCHAR(20) NOT NULL,
       message_id VARCHAR(20) NOT NULL UNIQUE,
       panel_type VARCHAR(10) NOT NULL DEFAULT 'buttons'
-        CHECK (panel_type IN ('buttons', 'menu')),
+        CHECK (panel_type IN ('buttons', 'menu', 'reactions')),
       selection_mode VARCHAR(10) NOT NULL DEFAULT 'single'
         CHECK (selection_mode IN ('single', 'multiple')),
       role_options JSONB NOT NULL DEFAULT '[]'::JSONB,
@@ -120,7 +120,7 @@ export async function initializeDatabase() {
       channel_id VARCHAR(20) NOT NULL,
       title VARCHAR(80) NOT NULL DEFAULT 'Elige tus roles',
       panel_type VARCHAR(10) NOT NULL DEFAULT 'buttons'
-        CHECK (panel_type IN ('buttons', 'menu')),
+        CHECK (panel_type IN ('buttons', 'menu', 'reactions')),
       selection_mode VARCHAR(10) NOT NULL DEFAULT 'single'
         CHECK (selection_mode IN ('single', 'multiple')),
       role_options JSONB NOT NULL DEFAULT '[]'::JSONB,
@@ -142,7 +142,7 @@ export async function initializeDatabase() {
       panel_id VARCHAR(40) NOT NULL,
       channel_id VARCHAR(20),
       title VARCHAR(80) NOT NULL DEFAULT 'Elige tus roles',
-      panel_type VARCHAR(10) NOT NULL DEFAULT 'buttons' CHECK (panel_type IN ('buttons','menu')),
+      panel_type VARCHAR(10) NOT NULL DEFAULT 'buttons' CHECK (panel_type IN ('buttons','menu','reactions')),
       selection_mode VARCHAR(10) NOT NULL DEFAULT 'single' CHECK (selection_mode IN ('single','multiple')),
       role_options JSONB NOT NULL DEFAULT '[]'::JSONB,
       image_url TEXT,
@@ -158,6 +158,25 @@ export async function initializeDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_community_role_panel_configs_v2_guild
       ON community_role_panel_configs_v2(guild_id, enabled);
+
+    -- Compatibilidad con paneles de roles mediante reacciones.
+    ALTER TABLE community_role_panels
+      DROP CONSTRAINT IF EXISTS community_role_panels_panel_type_check;
+    ALTER TABLE community_role_panels
+      ADD CONSTRAINT community_role_panels_panel_type_check
+      CHECK (panel_type IN ('buttons', 'menu', 'reactions'));
+
+    ALTER TABLE community_role_panel_configs
+      DROP CONSTRAINT IF EXISTS community_role_panel_configs_panel_type_check;
+    ALTER TABLE community_role_panel_configs
+      ADD CONSTRAINT community_role_panel_configs_panel_type_check
+      CHECK (panel_type IN ('buttons', 'menu', 'reactions'));
+
+    ALTER TABLE community_role_panel_configs_v2
+      DROP CONSTRAINT IF EXISTS community_role_panel_configs_v2_panel_type_check;
+    ALTER TABLE community_role_panel_configs_v2
+      ADD CONSTRAINT community_role_panel_configs_v2_panel_type_check
+      CHECK (panel_type IN ('buttons', 'menu', 'reactions'));
 
     INSERT INTO community_role_panel_configs_v2
       (guild_id,panel_id,channel_id,title,panel_type,selection_mode,role_options,image_url,
