@@ -443,6 +443,9 @@ export async function initializeDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    ALTER TABLE invites_settings
+      ADD COLUMN IF NOT EXISTS invite_milestones JSONB NOT NULL DEFAULT '[]'::JSONB;
+
     CREATE TABLE IF NOT EXISTS guild_invites (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
       invite_code VARCHAR(32) NOT NULL,
