@@ -36,8 +36,10 @@ export async function syncCommunityChannels(client) {
             .filter((channel) => {
               if (!channel || ![0, 4, 5].includes(channel.type)) return false;
               const permissions = channel.permissionsFor(client.user);
-              // Las categorías no admiten mensajes; basta con que el bot pueda verlas.
-              if (channel.type === 4) return Boolean(permissions?.has("ViewChannel"));
+              // Incluir todas las categorías del servidor en los selectores de CONTROL,
+              // incluso si el bot no puede ver su contenido. Discord permite listar
+              // la estructura de canales del servidor aunque existan overwrites privados.
+              if (channel.type === 4) return true;
               return Boolean(permissions?.has(["ViewChannel", "SendMessages"]));
             })
             .map((channel) => ({
