@@ -306,6 +306,33 @@ export async function initializeDatabase() {
 
     ALTER TABLE levels_settings ADD COLUMN IF NOT EXISTS level_up_image_url TEXT NOT NULL DEFAULT '';
 
+    -- Corrige instalaciones antiguas donde control_updated_at quedó como JSONB.
+    -- Conserva fechas ISO válidas y convierte valores numéricos Unix; otros valores pasan a NULL.
+    DO $
+    DECLARE
+      existing_type TEXT;
+    BEGIN
+      SELECT data_type INTO existing_type
+      FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND table_name = 'levels_settings'
+        AND column_name = 'control_updated_at';
+
+      IF existing_type = 'jsonb' THEN
+        ALTER TABLE levels_settings
+          ALTER COLUMN control_updated_at TYPE TIMESTAMPTZ
+          USING CASE
+            WHEN control_updated_at IS NULL THEN NULL
+            WHEN jsonb_typeof(control_updated_at) = 'string'
+              AND (control_updated_at #>> '{}') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
+              THEN (control_updated_at #>> '{}')::TIMESTAMPTZ
+            WHEN jsonb_typeof(control_updated_at) = 'number'
+              THEN to_timestamp((control_updated_at #>> '{}')::DOUBLE PRECISION)
+            ELSE NULL
+          END;
+      END IF;
+    END $;
+
     CREATE TABLE IF NOT EXISTS levels_members (
       guild_id VARCHAR(20) NOT NULL
         REFERENCES guilds(id) ON DELETE CASCADE,
