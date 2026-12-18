@@ -42,6 +42,8 @@ import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
 import { processLevelsAdminActions } from "./services/levels-admin-sync.js";
 import { processLevelsDataRequests } from "./services/levels-data-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
+import { syncPartnersConfigurations } from "./services/partners-config-sync.js";
+import { handlePartnerMessage, handlePartnersInteraction, processPartnerRenewals } from "./services/partners.js";
 import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
 import { syncEconomyConfigurations } from "./services/economy-config-sync.js";
 import { syncVerificationConfigurations } from "./services/verification-config-sync.js";
@@ -75,6 +77,8 @@ let levelsDataTimer = null;
 let ticketsSyncTimer = null;
 let ticketsSweepTimer = null;
 let ticketsCleanupTimer = null;
+let partnersSyncTimer = null;
+let partnersRenewalTimer = null;
 let invitesSyncTimer = null;
 let economySyncTimer = null;
 let verificationSyncTimer = null;
@@ -166,6 +170,8 @@ client.once("ready", async (readyClient) => {
   await processLevelsAdminActions(readyClient);
   await processLevelsDataRequests(readyClient);
   await syncTicketsConfigurations(readyClient);
+  await syncPartnersConfigurations();
+  await processPartnerRenewals(readyClient);
   await syncInvitesConfigurations(readyClient, false, true);
   await syncEconomyConfigurations(readyClient);
   await syncVerificationConfigurations(readyClient);
@@ -196,11 +202,19 @@ client.once("ready", async (readyClient) => {
   communityChannelsSyncTimer.unref?.();
 
   if (ticketsSyncTimer) clearInterval(ticketsSyncTimer);
+  if (partnersSyncTimer) clearInterval(partnersSyncTimer);
+  partnersSyncTimer = setInterval(() => { void syncPartnersConfigurations(); }, 60000);
+  partnersSyncTimer.unref?.();
+  if (partnersRenewalTimer) clearInterval(partnersRenewalTimer);
+  partnersRenewalTimer = setInterval(() => { void processPartnerRenewals(client).catch(error => console.error("[SOCIOS] Error revisando renovaciones:", error)); }, 60000);
+  partnersRenewalTimer.unref?.();
   ticketsSyncTimer = setInterval(() => { void syncTicketsConfigurations(client); }, 60 * 1000);
   ticketsSyncTimer.unref?.();
 
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
+  if (partnersSyncTimer) clearInterval(partnersSyncTimer);
+  if (partnersRenewalTimer) clearInterval(partnersRenewalTimer);
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
   if (economySyncTimer) clearInterval(economySyncTimer);
   ticketsSweepTimer = setInterval(() => { void processInactiveTickets(client).catch(error => console.error("[TICKETS] Error revisando inactividad:", error)); }, 60 * 1000);
@@ -286,6 +300,7 @@ client.on("interactionCreate", (interaction) => {
   void handleVerificationInteraction(interaction);
   void handleLevelsInteraction(interaction);
   void handleTicketsInteraction(interaction);
+  void handlePartnersInteraction(interaction);
   void handleInvitesInteraction(interaction);
   void handleBumpInteraction(interaction);
   void handleEconomyInteraction(interaction);
@@ -313,6 +328,7 @@ client.on("interactionCreate", (interaction) => {
 client.on("messageCreate", (message) => {
   void awardMessageXp(message);
   void recordTicketActivity(message);
+  void handlePartnerMessage(message).catch(error => console.error("[SOCIOS] Error procesando solicitud:", error));
   void handleBumpMessage(message);
   void handleAntiSpamMessage(message).catch(error => console.error("[ANTI-SPAM] Error procesando mensaje:", error));
   void rewardChatActivity(message);
