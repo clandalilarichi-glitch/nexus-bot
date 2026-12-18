@@ -386,7 +386,6 @@ export async function handleInviteMemberAdd(member) {
       inviteCode: safeAttribution.code,
       inviterId: safeAttribution.inviterId,
       inviteType: safeAttribution.type,
-      accountCreatedAt: member.user.createdAt,
       accountCreatedAt: member.user.createdAt
     });
     if (recorded?.invite_type === "regular" && recorded?.inviter_id) {
