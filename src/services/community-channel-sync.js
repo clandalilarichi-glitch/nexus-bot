@@ -26,12 +26,20 @@ export async function syncCommunityChannels(client) {
     const guilds = [];
     for (const guild of client.guilds.cache.values()) {
       try {
-        const channels = await guild.channels.fetch();
+        const [channels, fetchedRoles] = await Promise.all([
+          guild.channels.fetch(),
+          guild.roles.fetch().catch(error => {
+            console.error("[COMUNIDAD] No se pudieron consultar los roles de " + guild.id + "; se usará la caché:", error);
+            return guild.roles.cache;
+          })
+        ]);
+        const roles = [...(fetchedRoles?.values?.() ?? [])]
+          .filter(role => role.id !== guild.id && !role.managed && role.name !== "@everyone")
+          .map(role => ({ id: role.id, name: role.name, position: role.position ?? 0 }));
+
         guilds.push({
           guildId: guild.id,
-          roles: [...guild.roles.cache.values()]
-            .filter(role => role.id !== guild.id && !role.managed && role.name !== "@everyone")
-            .map(role => ({ id: role.id, name: role.name, position: role.position ?? 0 })),
+          roles,
           channels: [...channels.values()]
             .filter((channel) => {
               if (!channel || ![0, 4, 5].includes(channel.type)) return false;
@@ -49,6 +57,7 @@ export async function syncCommunityChannels(client) {
               position: channel.position ?? 0
             }))
         });
+        console.log(`[COMUNIDAD] Servidor ${guild.name}: ${roles.length} roles y ${channels.size} canales recopilados.`);
       } catch (error) {
         console.error("[COMUNIDAD] No se pudieron consultar los canales de " + guild.id + ":", error);
       }
@@ -68,10 +77,10 @@ export async function syncCommunityChannels(client) {
       throw new Error(`NEXUS CONTROL respondió HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
     }
     const result = await response.json();
-    console.log(`[COMUNIDAD] Canales sincronizados en NEXUS CONTROL: ${result.guildsUpdated ?? 0} servidor(es).`);
+    console.log(`[COMUNIDAD] Canales y roles sincronizados en NEXUS CONTROL: ${result.guildsUpdated ?? 0} servidor(es).`);
     return { success: true, guildsUpdated: result.guildsUpdated ?? 0 };
   } catch (error) {
-    console.error("[COMUNIDAD] No se pudieron sincronizar los canales:", error);
+    console.error("[COMUNIDAD] No se pudieron sincronizar los canales y roles:", error);
     return { success: false, error };
   } finally {
     syncInProgress = false;
