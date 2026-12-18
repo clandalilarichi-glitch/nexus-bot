@@ -438,7 +438,7 @@ export async function initializeDatabase() {
       welcome_channel_id VARCHAR(20),
       log_channel_id VARCHAR(20),
       welcome_message TEXT NOT NULL DEFAULT '¡Bienvenido/a {user}! Invitado por {inviter}.',
-      reward_milestones JSONB NOT NULL DEFAULT '[]'::JSONB,
+      invite_milestones JSONB NOT NULL DEFAULT '[]'::JSONB,
       control_updated_at TIMESTAMPTZ,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
