@@ -10,6 +10,7 @@ import {
   updateVanityProgress,
   getInviteLeaderboard,
   getInviteRewardLevels,
+  getVanityProgress,
   getManagedInviteRewardRoleIds,
   getActiveRegularInvites
 } from "../database/invites.js";
@@ -25,6 +26,7 @@ export const invitesCommandDefinitions = [
     .addSubcommand(sub => sub.setName("stats").setDescription("Muestra el resumen de invitaciones.")
       .addUserOption(option => option.setName("usuario").setDescription("Miembro que quieres consultar.").setRequired(false)))
     .addSubcommand(sub => sub.setName("top").setDescription("Muestra el ranking de invitadores."))
+    .addSubcommand(sub => sub.setName("vanity").setDescription("Muestra el nivel y la insignia Vanity del servidor."))
     .toJSON()
 ];
 
@@ -174,7 +176,7 @@ export async function refreshVanityProgress(client) {
       } else if (progress.currentLevel !== progress.previousLevel) {
         await syncVanityCommunityRoles(guild, settings, progress.currentLevel);
         const title = progress.currentLevel > progress.previousLevel ? "Nuevo nivel Vanity alcanzado" : "Nivel Vanity actualizado";
-        await logInvite(guild, settings, title, "La comunidad ahora está en el nivel **" + progress.currentLevel + "** con **" + progress.totalUses + "** usos. Los roles comunitarios se han actualizado.", 0x57f287);
+        await logInvite(guild, settings, title, "La comunidad ha alcanzado " + getVanityBadge(settings.vanity_levels, progress.currentLevel) + " (nivel **" + progress.currentLevel + "**) con **" + progress.totalUses + "** usos. Los roles comunitarios se han actualizado.", 0x57f287);
       } else if (progress.delta > 0) {
         await logInvite(guild, settings, "Progreso Vanity actualizado", "Se han registrado **" + progress.delta + "** usos nuevos. Total de temporada: **" + progress.totalUses + "** usos.", 0x57f287);
       }
@@ -182,6 +184,12 @@ export async function refreshVanityProgress(client) {
       console.error("[VANITY] Error actualizando progreso en " + guild.id + ":", error);
     }
   }
+}
+
+function getVanityBadge(levels, level) {
+  const item = Array.isArray(levels) ? levels.find(entry => Number(entry.level) === Number(level)) : null;
+  if (!item || Number(level) < 1) return "Sin insignia todavía";
+  return (item.badgeEmoji || ["🥉","🥈","🥇"][Number(level)-1] || "🏅") + " **" + (item.badgeName || ["Bronce","Plata","Oro"][Number(level)-1]) + "**";
 }
 
 function getSafeInviteImageUrl(value) {
@@ -452,6 +460,26 @@ async function handleInviteStats(interaction) {
   await interaction.reply({ embeds: [embed], ephemeral: false });
 }
 
+async function handleInviteVanity(interaction) {
+  const settings = await getInvitesSettings(interaction.guildId);
+  const progress = await getVanityProgress(interaction.guildId);
+  const level = Number(progress?.current_level || 0);
+  const current = Array.isArray(settings?.vanity_levels) ? settings.vanity_levels.find(item => Number(item.level) === level) : null;
+  const next = Array.isArray(settings?.vanity_levels) ? settings.vanity_levels.find(item => Number(item.level) === level + 1) : null;
+  const badge = getVanityBadge(settings?.vanity_levels, level);
+  const fields = [
+    { name: "Insignia del servidor", value: badge, inline: true },
+    { name: "Nivel Vanity", value: String(level) + " / 3", inline: true },
+    { name: "Usos de temporada", value: String(Number(progress?.total_uses || 0)), inline: true }
+  ];
+  if (next) fields.push({ name: "Siguiente nivel", value: (next.badgeEmoji || "🏅") + " " + next.badgeName + " · " + Number(next.requiredUses) + " usos", inline: false });
+  else if (current) fields.push({ name: "Máximo alcanzado", value: "¡El servidor ha conseguido la insignia más alta!", inline: false });
+  const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("Insignia Vanity · " + interaction.guild.name)
+    .setDescription(settings?.vanity_enabled ? "Distintivo colectivo del crecimiento de este servidor." : "La progresión Vanity está desactivada en este servidor.")
+    .addFields(fields);
+  await interaction.reply({ embeds: [embed], ephemeral: false });
+}
+
 async function handleInviteTop(interaction) {
   const rows = await getInviteLeaderboard(interaction.guildId, 10);
   if (!rows.length) {
@@ -469,6 +497,7 @@ export async function handleInvitesInteraction(interaction) {
   if (!interaction.isChatInputCommand() || !interaction.inGuild() || interaction.commandName !== "invites") return;
   try {
     if (interaction.options.getSubcommand() === "top") await handleInviteTop(interaction);
+    else if (interaction.options.getSubcommand() === "vanity") await handleInviteVanity(interaction);
     else await handleInviteStats(interaction);
   } catch (error) {
     console.error("[INVITACIONES] Error en /invites:", error);
