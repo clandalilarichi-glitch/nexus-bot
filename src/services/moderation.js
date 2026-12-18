@@ -241,7 +241,7 @@ const DEFAULT_PROGRESSIVE_RULES = [
 
 async function applyProgressiveSanction(guild, member, warningCount) {
   const settings = getModerationRuntimeConfig(guild.id);
-  if (!settings?.progressiveEnabled) return null;
+  if (settings?.enabled !== true || !settings.progressiveEnabled) return null;
   const premium = await isPermanentPremium(guild.id);
   const rules = premium && settings.progressiveRules.length
     ? settings.progressiveRules
