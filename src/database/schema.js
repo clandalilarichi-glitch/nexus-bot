@@ -344,6 +344,11 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS open_channel_id VARCHAR(20),
       ADD COLUMN IF NOT EXISTS closed_channel_id VARCHAR(20);
 
+    ALTER TABLE tickets_settings
+      ADD COLUMN IF NOT EXISTS support_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
+      ADD COLUMN IF NOT EXISTS reports_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
+      ADD COLUMN IF NOT EXISTS questions_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB;
+
     CREATE TABLE IF NOT EXISTS tickets (
       id BIGSERIAL PRIMARY KEY,
       guild_id VARCHAR(20) NOT NULL
