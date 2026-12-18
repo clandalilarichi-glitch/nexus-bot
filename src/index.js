@@ -32,7 +32,7 @@ import {
 import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
 import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleCommunityRoleReactionRemove } from "./services/community-role-interactions.js";
-import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange } from "./services/moderation.js";
+import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, processExpiredTemporaryBans } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
 import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
@@ -86,6 +86,7 @@ let verificationSyncTimer = null;
 let bumpSyncTimer = null;
 let votesSyncTimer = null;
 let moderationSyncTimer = null;
+let temporaryBanTimer = null;
 let voiceActivityTimer = null;
 let roleSalaryTimer = null;
 let marketAuctionTimer = null;
@@ -177,6 +178,7 @@ client.once("ready", async (readyClient) => {
   await syncEconomyConfigurations(readyClient);
   await syncVerificationConfigurations(readyClient);
   await syncModerationConfigurations(readyClient);
+  await processExpiredTemporaryBans(readyClient).catch(error => console.error("[MODERACIÓN] Error revisando baneos temporales:", error));
   await initializeAntiRaidLocks(readyClient);
   await syncBumpConfigurations();
   await syncVotesConfigurations();
@@ -236,8 +238,14 @@ client.once("ready", async (readyClient) => {
   verificationSyncTimer = setInterval(() => { void syncVerificationConfigurations(client); }, 60 * 1000);
   verificationSyncTimer.unref?.();
   if (moderationSyncTimer) clearInterval(moderationSyncTimer);
+  if (temporaryBanTimer) clearInterval(temporaryBanTimer);
   moderationSyncTimer = setInterval(() => { void syncModerationConfigurations(client); }, 60 * 1000);
   moderationSyncTimer.unref?.();
+  if (temporaryBanTimer) clearInterval(temporaryBanTimer);
+  temporaryBanTimer = setInterval(() => {
+    void processExpiredTemporaryBans(client).catch(error => console.error("[MODERACIÓN] Error revisando baneos temporales:", error));
+  }, 60 * 1000);
+  temporaryBanTimer.unref?.();
   if (bumpSyncTimer) clearInterval(bumpSyncTimer);
   bumpSyncTimer = setInterval(() => { void syncBumpConfigurations(); }, 60 * 1000);
   bumpSyncTimer.unref?.();
