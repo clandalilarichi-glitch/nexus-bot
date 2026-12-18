@@ -108,6 +108,10 @@ export async function initializeInviteTracking(client) {
             }
           }
           console.warn("[VANITY] El enlace Vanity cambió en " + guild.id + "; se inició una nueva temporada y se limpiaron las recompensas anteriores.");
+        } else if (progress) {
+          await syncVanityCommunityRoles(guild, settings, progress.currentLevel).catch(error =>
+            console.warn("[VANITY] No se pudieron restaurar los roles del nivel actual en " + guild.id + ":", error.message)
+          );
         }
       }
     }
