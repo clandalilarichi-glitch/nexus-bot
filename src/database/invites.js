@@ -95,7 +95,7 @@ export async function getCachedGuildInvites(guildId) {
   return result.rows;
 }
 
-export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId, inviteType }) {
+export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId, inviteType, accountCreatedAt }) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -112,12 +112,14 @@ export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId,
       const existing = previous.rows[0];
       if (existing.left_at) {
         const updated = await client.query(
-          `UPDATE invite_uses SET left_at = NULL, rejoin_count = rejoin_count + 1,
-             invite_code = $2, inviter_id = COALESCE(inviter_id, $3),
+          `UPDATE invite_uses SET left_at = NULL, joined_at = NOW(), account_created_at = $5,
+             rejoin_count = rejoin_count + 1, invite_code = $2,
+             inviter_id = COALESCE(inviter_id, $3),
              invite_type = CASE WHEN $4 = 'unknown' THEN invite_type ELSE $4 END
            WHERE id = $1 RETURNING id, rejoin_count, inviter_id, invite_type`,
           [existing.id, inviteCode ?? "unknown", inviterId ?? null,
-            ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown"]
+            ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown",
+            accountCreatedAt ? new Date(accountCreatedAt) : null]
         );
         row = updated.rows[0];
       } else {
@@ -126,11 +128,12 @@ export async function recordInviteJoin({ guildId, userId, inviteCode, inviterId,
     } else {
       const inserted = await client.query(
         `INSERT INTO invite_uses
-           (guild_id, invite_code, inviter_id, invited_user_id, invite_type)
-         VALUES ($1,$2,$3,$4,$5)
+           (guild_id, invite_code, inviter_id, invited_user_id, invite_type, account_created_at)
+         VALUES ($1,$2,$3,$4,$5,$6)
          RETURNING id, rejoin_count, inviter_id, invite_type`,
         [guildId, inviteCode ?? "unknown", inviterId ?? null, userId,
-          ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown"]
+          ["regular", "vanity"].includes(inviteType) ? inviteType : "unknown",
+          accountCreatedAt ? new Date(accountCreatedAt) : null]
       );
       row = inserted.rows[0];
     }
@@ -240,7 +243,10 @@ export async function getActiveRegularInvites(guildId, inviterId) {
     `SELECT COUNT(*)::INTEGER AS count
      FROM invite_uses
      WHERE guild_id = $1 AND inviter_id = $2
-       AND invite_type = 'regular' AND left_at IS NULL`,
+       AND invite_type = 'regular' AND left_at IS NULL
+       AND account_created_at IS NOT NULL
+       AND account_created_at <= joined_at - INTERVAL '7 days'
+       AND joined_at <= NOW() - INTERVAL '7 days'`,
     [guildId, inviterId]
   );
   return Number(result.rows[0]?.count || 0);
