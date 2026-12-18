@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits } from "discord.js";
+import { Client, GatewayIntentBits, Partials } from "discord.js";
 import { env } from "./config/env.js";
 import {
   closeDatabase,
@@ -31,7 +31,7 @@ import {
 } from "./database/guilds.js";
 import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
-import { handleCommunityRoleInteraction } from "./services/community-role-interactions.js";
+import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleCommunityRoleReactionRemove } from "./services/community-role-interactions.js";
 import { handleModerationInteraction, registerModerationCommands } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
@@ -62,7 +62,8 @@ import {
 } from "./services/community-events.js";
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildVoiceStates]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildVoiceStates],
+  partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User]
 });
 
 const STATS_SYNC_INTERVAL = 15 * 60 * 1000;
@@ -322,6 +323,18 @@ client.on("interactionCreate", (interaction) => {
   });
   void handleModerationInteraction(interaction).catch((error) => {
     console.error("[MODERACIÓN] Error procesando comando:", error);
+  });
+});
+
+client.on("messageReactionAdd", (reaction, user) => {
+  void handleCommunityRoleReactionAdd(reaction, user).catch(error => {
+    console.error("[COMUNIDAD] Error asignando un rol por reacción:", error);
+  });
+});
+
+client.on("messageReactionRemove", (reaction, user) => {
+  void handleCommunityRoleReactionRemove(reaction, user).catch(error => {
+    console.error("[COMUNIDAD] Error retirando un rol por reacción:", error);
   });
 });
 
