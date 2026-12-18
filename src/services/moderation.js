@@ -335,7 +335,7 @@ async function handleModerationCommand(interaction) {
 
   const runtimeConfig = getModerationRuntimeConfig(interaction.guildId);
   if (action === "tempban") {
-    if (!runtimeConfig?.temporaryBansEnabled) {
+    if (runtimeConfig?.enabled !== true || !runtimeConfig.temporaryBansEnabled) {
       await interaction.editReply("Activa los baneos temporales en NEXUS CONTROL para utilizar esta función.");
       return;
     }
