@@ -1,5 +1,6 @@
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
+import { syncLevelRoleRewards } from "./levels.js";
 
 let running = false;
 
@@ -90,6 +91,15 @@ export async function processLevelsAdminActions(discordClient) {
         const member = await guild.members.fetch(action.targetUserId).catch(() => null);
         if (!member) throw new Error("El usuario no pertenece al servidor.");
         result = await applyAction(action);
+        const current = await pool.query(
+          "SELECT current_level FROM levels_members WHERE guild_id=$1 AND user_id=$2",
+          [action.guildId, action.targetUserId]
+        );
+        const settings = await pool.query(
+          "SELECT role_rewards FROM levels_settings WHERE guild_id=$1",
+          [action.guildId]
+        );
+        await syncLevelRoleRewards(guild, action.targetUserId, Number(current.rows[0]?.current_level || 0), settings.rows[0]?.role_rewards || []);
       } catch (cause) {
         error = String(cause?.message || "No se pudo aplicar la operación.").slice(0, 300);
       }
