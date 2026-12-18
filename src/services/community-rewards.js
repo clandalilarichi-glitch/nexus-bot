@@ -88,7 +88,7 @@ export async function grantCommunityMilestone({ guildId, userId, source, thresho
         [guildId,userId]
       );
       const levelSettings = await client.query(
-        "SELECT role_rewards FROM levels_settings WHERE guild_id=$1",
+        "SELECT enabled, role_rewards FROM levels_settings WHERE guild_id=$1",
         [guildId]
       );
       const previousXp = Number(before.rows[0]?.total_xp || 0);
@@ -104,7 +104,7 @@ export async function grantCommunityMilestone({ guildId, userId, source, thresho
         [guildId,userId,safeXp]
       );
       currentLevel = Math.floor(Math.sqrt(Math.max(0, Number(updated.rows[0]?.total_xp || 0)) / 100));
-      configuredLevelRewards = levelSettings.rows[0]?.role_rewards || [];
+      configuredLevelRewards = levelSettings.rows[0]?.enabled ? (levelSettings.rows[0]?.role_rewards || []) : [];
     }
 
     await client.query("COMMIT");
