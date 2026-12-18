@@ -10,6 +10,9 @@ export async function applyTicketsControlConfig(guildId, config, updatedAt) {
     open_channel_id: config.open_channel_id || null,
     closed_channel_id: config.closed_channel_id || null,
     staff_role_ids: Array.isArray(config.staff_role_ids) ? config.staff_role_ids : [],
+    support_role_ids: Array.isArray(config.support_role_ids) ? config.support_role_ids : [],
+    reports_role_ids: Array.isArray(config.reports_role_ids) ? config.reports_role_ids : [],
+    questions_role_ids: Array.isArray(config.questions_role_ids) ? config.questions_role_ids : [],
     log_channel_id: config.log_channel_id || null,
     image_url: typeof config.image_url === "string" ? config.image_url : "",
     panel_title: typeof config.panel_title === "string" ? config.panel_title : "Centro de tickets",
@@ -33,13 +36,15 @@ export async function applyTicketsControlConfig(guildId, config, updatedAt) {
     `UPDATE tickets_settings SET enabled=$2,panel_channel_id=$3,category_id=$4,
       open_channel_id=$5,closed_channel_id=$6,staff_role_ids=$7::JSONB,log_channel_id=$8,image_url=$9,panel_title=$10,
       panel_description=$11,support_enabled=$12,reports_enabled=$13,questions_enabled=$14,
-      control_updated_at=$15,updated_at=NOW()
-     WHERE guild_id=$1 AND (control_updated_at IS NULL OR control_updated_at < $13)
+      support_role_ids=$15::JSONB,reports_role_ids=$16::JSONB,questions_role_ids=$17::JSONB,
+      control_updated_at=$18,updated_at=NOW()
+     WHERE guild_id=$1 AND (control_updated_at IS NULL OR control_updated_at < $18)
      RETURNING guild_id`,
     [guildId,settings.enabled,settings.panel_channel_id,settings.category_id,
      settings.open_channel_id,settings.closed_channel_id,JSON.stringify(settings.staff_role_ids),settings.log_channel_id,settings.image_url,
      settings.panel_title,settings.panel_description,settings.support_enabled,
-     settings.reports_enabled,settings.questions_enabled,timestamp.toISOString()]
+     settings.reports_enabled,settings.questions_enabled,JSON.stringify(settings.support_role_ids),
+     JSON.stringify(settings.reports_role_ids),JSON.stringify(settings.questions_role_ids),timestamp.toISOString()]
   );
   return result.rowCount > 0;
 }
