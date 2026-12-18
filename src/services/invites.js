@@ -372,16 +372,21 @@ export async function refreshInviteMilestoneRewards(client) {
 }
 
 export async function handleInviteMemberAdd(member) {
+  if (member.user.bot) return;
   try {
     const settings = await getInvitesSettings(member.guild.id);
     if (!settings) return;
     const attribution = await getJoinAttribution(member.guild);
+    const safeAttribution = attribution.inviterId === member.id
+      ? { type: "unknown", code: "unknown", inviterId: null }
+      : attribution;
     const recorded = await recordInviteJoin({
       guildId: member.guild.id,
       userId: member.id,
-      inviteCode: attribution.code,
-      inviterId: attribution.inviterId,
-      inviteType: attribution.type,
+      inviteCode: safeAttribution.code,
+      inviterId: safeAttribution.inviterId,
+      inviteType: safeAttribution.type,
+      accountCreatedAt: member.user.createdAt,
       accountCreatedAt: member.user.createdAt
     });
     if (recorded?.invite_type === "regular" && recorded?.inviter_id) {
@@ -393,13 +398,13 @@ export async function handleInviteMemberAdd(member) {
       await sendConfiguredMessage(
         member.guild,
         settings.welcome_channel_id,
-        welcomeText(settings.welcome_message, member, attribution.inviterId),
+        welcomeText(settings.welcome_message, member, safeAttribution.inviterId),
         settings.welcome_image_url
       ).catch(error => console.error("[INVITACIONES] No se pudo enviar la bienvenida:", error));
     }
-    const source = attribution.type === "regular"
-      ? "Invitación de <@" + attribution.inviterId + "> (código " + attribution.code + ")."
-      : attribution.type === "vanity" ? "Enlace Vanity del servidor." : "No se pudo identificar la invitación utilizada.";
+    const source = safeAttribution.type === "regular"
+      ? "Invitación de <@" + safeAttribution.inviterId + "> (código " + safeAttribution.code + ")."
+      : safeAttribution.type === "vanity" ? "Enlace Vanity del servidor." : "No se pudo identificar la invitación utilizada.";
     await logInvite(member.guild, settings, "Nuevo miembro", "<@" + member.id + "> se ha unido.\n" + source, 0x57f287);
   } catch (error) {
     console.error("[INVITACIONES] Error registrando entrada en " + member.guild.id + ":", error);
