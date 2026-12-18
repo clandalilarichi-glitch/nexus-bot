@@ -29,7 +29,7 @@ function ticketEmbed(title, description, color = 0x397de8) {
 }
 
 function ticketReply(title, description, color = 0x397de8) {
-  return { embeds: [ticketEmbed(title, description, color)] };
+  return { embeds: [ticketEmbed(title, description, color)], ephemeral: true };
 }
 
 function isStaff(member, roleIds = []) {
