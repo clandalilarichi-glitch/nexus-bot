@@ -261,6 +261,25 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_moderation_actions_guild_created
       ON moderation_actions(guild_id, created_at DESC);
 
+    CREATE TABLE IF NOT EXISTS moderation_temporary_bans (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      user_id VARCHAR(20) NOT NULL,
+      user_tag VARCHAR(100),
+      moderator_id VARCHAR(20) NOT NULL,
+      moderator_tag VARCHAR(100),
+      reason TEXT NOT NULL,
+      duration_minutes INTEGER NOT NULL CHECK (duration_minutes BETWEEN 1 AND 40320),
+      expires_at TIMESTAMPTZ NOT NULL,
+      status VARCHAR(12) NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'expired', 'cancelled')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      unbanned_at TIMESTAMPTZ,
+      PRIMARY KEY (guild_id, user_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_moderation_temporary_bans_due
+      ON moderation_temporary_bans(status, expires_at);
+
     CREATE TABLE IF NOT EXISTS community_presentations (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
       user_id VARCHAR(20) NOT NULL,
