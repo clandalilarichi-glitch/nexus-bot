@@ -310,6 +310,7 @@ async function handleModerationCommand(interaction) {
     kick: PermissionFlagsBits.KickMembers,
     timeout: PermissionFlagsBits.ModerateMembers,
     ban: PermissionFlagsBits.BanMembers,
+    tempban: PermissionFlagsBits.BanMembers,
     unban: PermissionFlagsBits.BanMembers
   };
 
@@ -320,6 +321,18 @@ async function handleModerationCommand(interaction) {
   if (!isServerOwner && !isAdministrator && !hasSpecificPermission) {
     await interaction.editReply("Solo un moderador con el permiso correspondiente, un administrador o el dueño del servidor puede utilizar este comando.");
     return;
+  }
+
+  const runtimeConfig = getModerationRuntimeConfig(interaction.guildId);
+  if (action === "tempban") {
+    if (!runtimeConfig?.temporaryBansEnabled) {
+      await interaction.editReply("Activa los baneos temporales en NEXUS CONTROL para utilizar esta función.");
+      return;
+    }
+    if (!(await isPermanentPremium(interaction.guildId))) {
+      await interaction.editReply("Los baneos temporales requieren NEXUS BOT PREMIUM permanente.");
+      return;
+    }
   }
 
   let actionApplied = false;
@@ -339,6 +352,10 @@ async function handleModerationCommand(interaction) {
       }
       await interaction.guild.members.unban(userId, reason);
       actionApplied = true;
+      await pool.query(
+        "UPDATE moderation_temporary_bans SET status='cancelled',unbanned_at=NOW() WHERE guild_id=$1 AND user_id=$2 AND status='active'",
+        [interaction.guildId, userId]
+      );
       await saveModerationAction({
         guildId: interaction.guildId, action, targetId: userId, targetTag: ban.user.tag,
         moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason
@@ -366,6 +383,13 @@ async function handleModerationCommand(interaction) {
       return;
     }
 
+    if (action === "warn" && runtimeConfig?.warningsDmEnabled) {
+      await user.send("Has recibido un aviso en **" + interaction.guild.name + "**. Motivo: " + reason).catch(() => {});
+    } else if (["kick", "timeout", "ban", "tempban"].includes(action) && runtimeConfig?.sanctionsDmEnabled) {
+      const durationText = action === "tempban" ? " Duración: " + interaction.options.getInteger("duracion", true) + " minutos." : "";
+      await user.send("Se va a aplicar una sanción en **" + interaction.guild.name + "**. Motivo: " + reason + durationText).catch(() => {});
+    }
+
     let durationMinutes = null;
     if (action === "kick") await member.kick(reason);
     if (action === "timeout") {
@@ -373,12 +397,39 @@ async function handleModerationCommand(interaction) {
       await member.timeout(durationMinutes * 60 * 1000, reason);
     }
     if (action === "ban") await interaction.guild.members.ban(user.id, { reason });
+    if (action === "tempban") {
+      durationMinutes = interaction.options.getInteger("duracion", true);
+      await interaction.guild.members.ban(user.id, { reason: "NEXUS BOT baneo temporal: " + reason });
+      try {
+        await pool.query(
+          `INSERT INTO moderation_temporary_bans
+           (guild_id,user_id,user_tag,moderator_id,moderator_tag,reason,duration_minutes,expires_at,status)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,NOW()+($7::integer * INTERVAL '1 minute'),'active')
+           ON CONFLICT (guild_id,user_id) DO UPDATE SET
+             user_tag=EXCLUDED.user_tag,moderator_id=EXCLUDED.moderator_id,moderator_tag=EXCLUDED.moderator_tag,
+             reason=EXCLUDED.reason,duration_minutes=EXCLUDED.duration_minutes,expires_at=EXCLUDED.expires_at,
+             status='active',created_at=NOW(),unbanned_at=NULL`,
+          [interaction.guildId,user.id,user.tag,interaction.user.id,interaction.user.tag,reason,durationMinutes]
+        );
+      } catch (error) {
+        await interaction.guild.members.unban(user.id, "No se pudo programar el vencimiento del baneo temporal.").catch(() => {});
+        throw error;
+      }
+    }
     actionApplied = true;
 
     await saveModerationAction({
-      guildId: interaction.guildId, action, targetId: user.id, targetTag: user.tag,
+      guildId: interaction.guildId, action: action === "tempban" ? "ban" : action, targetId: user.id, targetTag: user.tag,
       moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason, durationMinutes
     });
+    if (action === "warn") {
+      const count = await pool.query(
+        "SELECT COUNT(*)::INTEGER AS total FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn'",
+        [interaction.guildId,user.id]
+      );
+      const progressive = await applyProgressiveSanction(interaction.guild, member, Number(count.rows[0]?.total || 0));
+      if (progressive) console.log("[MODERACIÓN] Sanción progresiva aplicada a " + user.tag + ": " + progressive.action + ".");
+    }
     await publishModerationLog(interaction.guild, buildModerationEmbed({
       action, target: user.tag + " (" + user.id + ")", moderator: interaction.user.tag,
       reason, durationMinutes, guildName: interaction.guild.name
