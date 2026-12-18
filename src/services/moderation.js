@@ -7,6 +7,7 @@ import {
 } from "discord.js";
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
+import { getModerationLogsChannelId } from "./antispam.js";
 
 const MAX_TIMEOUT_MINUTES = 40320;
 
@@ -109,6 +110,32 @@ function buildModerationEmbed({ action, target, moderator, reason, durationMinut
   return embed;
 }
 
+async function publishModerationLog(guild, embed) {
+  const channelId = getModerationLogsChannelId(guild.id);
+  if (!channelId) return;
+  const channel = await guild.channels.fetch(channelId).catch(() => null);
+  const botMember = guild.members.me;
+  if (!channel?.isTextBased() || !channel.send || !botMember ||
+      !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)) {
+    console.warn("[MODERACIÓN] No se pudo enviar el registro: revisa el canal y los permisos de NEXUS BOT.");
+    return;
+  }
+  await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(error => {
+    console.error("[MODERACIÓN] No se pudo publicar el registro:", error);
+  });
+}
+
+export async function logModerationMemberEvent(member, joined) {
+  if (!member?.guild || !member.user) return;
+  const embed = new EmbedBuilder()
+    .setColor(joined ? 0x57F287 : 0xED4245)
+    .setTitle(joined ? "NEXUS BOT · Miembro nuevo" : "NEXUS BOT · Miembro salió")
+    .setDescription((joined ? "Se ha unido " : "Ha salido ") + member.user.tag + " (" + member.id + ").")
+    .addFields({ name: "Cuenta creada", value: "<t:" + Math.floor(member.user.createdTimestamp / 1000) + ":R>", inline: true })
+    .setTimestamp();
+  await publishModerationLog(member.guild, embed);
+}
+
 async function handleModerationCommand(interaction) {
   if (!interaction.inGuild()) {
     await interaction.reply({ content: "Este comando solo se puede utilizar dentro de un servidor.", ephemeral: true });
@@ -160,6 +187,10 @@ async function handleModerationCommand(interaction) {
         guildId: interaction.guildId, action, targetId: userId, targetTag: ban.user.tag,
         moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason
       });
+      await publishModerationLog(interaction.guild, buildModerationEmbed({
+        action, target: ban.user.tag + " (" + userId + ")", moderator: interaction.user.tag,
+        reason, guildName: interaction.guild.name
+      }));
       await interaction.editReply({
         content: null,
         embeds: [buildModerationEmbed({
@@ -192,6 +223,10 @@ async function handleModerationCommand(interaction) {
       guildId: interaction.guildId, action, targetId: user.id, targetTag: user.tag,
       moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason, durationMinutes
     });
+    await publishModerationLog(interaction.guild, buildModerationEmbed({
+      action, target: user.tag + " (" + user.id + ")", moderator: interaction.user.tag,
+      reason, durationMinutes, guildName: interaction.guild.name
+    }));
     await interaction.editReply({
       content: null,
       embeds: [buildModerationEmbed({
