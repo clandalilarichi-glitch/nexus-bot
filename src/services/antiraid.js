@@ -40,6 +40,10 @@ export function setAntiRaidConfig(guildId, config, updatedAt) {
     joinLockDurationMinutes: Number.isInteger(settings.join_lock_duration_minutes)
       ? Math.min(60, Math.max(1, settings.join_lock_duration_minutes))
       : 10,
+    excludedRoleIds: Array.isArray(settings.excluded_role_ids) ? settings.excluded_role_ids.filter((id) => /^\d{17,20}$/.test(id)) : [],
+    excludedUserIds: Array.isArray(settings.excluded_user_ids) ? settings.excluded_user_ids.filter((id) => /^\d{17,20}$/.test(id)) : [],
+    protectionLevel: ["standard", "high", "strict"].includes(settings.protection_level) ? settings.protection_level : "standard",
+    automaticAction: ["none", "kick", "ban"].includes(settings.automatic_action) ? settings.automatic_action : "none",
     logsChannelId: typeof config.logs_channel_id === "string"
       ? config.logs_channel_id
       : null
@@ -89,6 +93,8 @@ async function applyAdditionalVerification(guild, joiners, config) {
       if (
         !member ||
         member.user.bot ||
+        config.excludedUserIds.includes(member.id) ||
+        config.excludedRoleIds.some((roleId) => member.roles.cache.has(roleId)) ||
         member.roles.cache.has(restrictedRole.id) ||
         member.roles.cache.has(verification.verified_role_id)
       ) continue;
@@ -245,7 +251,34 @@ async function applyTemporaryJoinLock(guild, config, client) {
   }
 }
 
-async function sendRaidAlert(member, config, joinCount, verificationResult, joinLockResult) {
+async function applyAutomaticRaidAction(guild, joiners, config) {
+  if (config.automaticAction === "none") return { applied: 0, reason: "disabled" };
+  const settings = await getGuildSettings(guild.id).catch(() => null);
+  if (settings?.premium_status !== "premium_permanent") return { applied: 0, reason: "premium_required" };
+  let applied = 0;
+  for (const joiner of joiners) {
+    if (config.excludedUserIds.includes(joiner.userId)) continue;
+    const member = await guild.members.fetch(joiner.userId).catch(() => null);
+    if (!member || member.user.bot || config.excludedRoleIds.some((id) => member.roles.cache.has(id))) continue;
+    try {
+      if (config.automaticAction === "kick" && member.kickable) {
+        await member.kick("NEXUS BOT Anti-raid PREMIUM: oleada de incorporaciones detectada");
+        applied += 1;
+      } else if (config.automaticAction === "ban" && guild.members.me?.permissions.has("BanMembers")) {
+        await guild.members.ban(member.id, {
+          reason: "NEXUS BOT Anti-raid PREMIUM: oleada de incorporaciones detectada",
+          deleteMessageSeconds: 0
+        });
+        applied += 1;
+      }
+    } catch (error) {
+      console.warn("[ANTI-RAID] No se pudo aplicar la medida automática a " + joiner.userId + ":", error);
+    }
+  }
+  return { applied, reason: "applied" };
+}
+
+async function sendRaidAlert(member, config, joinCount, effectiveJoinLimit, verificationResult, joinLockResult, automaticActionResult) {
   if (!config.alertStaff) return;
 
   if (!config.logsChannelId) {
@@ -286,12 +319,18 @@ async function sendRaidAlert(member, config, joinCount, verificationResult, join
         : joinLockResult?.reason === "already_locked"
           ? "\n⛔ Ya hay un bloqueo temporal activo en este servidor."
           : "";
+  const automaticActionLine = automaticActionResult?.applied
+    ? `\n⚠️ Medida automática PREMIUM aplicada a **${automaticActionResult.applied}** miembro(s): ${config.automaticAction}.`
+    : automaticActionResult?.reason === "premium_required"
+      ? "\n🔒 Las medidas automáticas requieren Premium permanente."
+      : "";
+
 
   await channel.send({
     content:
       `🛡️ **NEXUS BOT · ALERTA ANTI-RAID**\n` +
       `Se han detectado **${joinCount} incorporaciones** en los últimos **${config.intervalSeconds} segundos**.\n` +
-      `Umbral configurado: ${config.joinLimit} incorporaciones.${verificationLine}${joinLockLine}\n` +
+      `Umbral efectivo: ${effectiveJoinLimit} incorporaciones.${verificationLine}${joinLockLine}${automaticActionLine}\n` +
       `Revisa las incorporaciones recientes y las medidas de seguridad del servidor.`,
     allowedMentions: { parse: [] }
   }).catch(error => {
@@ -315,6 +354,12 @@ export async function handleAntiRaidMemberAdd(member) {
   }
 
   state.lastSeenAt = now;
+  const guildSettings = config.protectionLevel !== "standard" ? await getGuildSettings(member.guild.id).catch(() => null) : null;
+  const premiumProtection = guildSettings?.premium_status === "premium_permanent";
+  const protectionMultiplier = premiumProtection
+    ? (config.protectionLevel === "strict" ? 0.75 : config.protectionLevel === "high" ? 0.9 : 1)
+    : 1;
+  const effectiveJoinLimit = Math.max(3, Math.ceil(config.joinLimit * protectionMultiplier));
   const intervalMs = config.intervalSeconds * 1000;
   state.joins = state.joins.filter(entry => now - entry.at <= intervalMs);
   state.joins.push({ at: now, userId: member.id });
@@ -327,13 +372,14 @@ export async function handleAntiRaidMemberAdd(member) {
     if (oldestGuildId) joinActivity.delete(oldestGuildId);
   }
 
-  if (state.joins.length < config.joinLimit) return;
+  if (state.joins.length < effectiveJoinLimit) return;
   if (now - state.lastAlertAt < ALERT_COOLDOWN_MS) return;
 
   state.lastAlertAt = now;
-  const [verificationResult, joinLockResult] = await Promise.all([
+  const [verificationResult, joinLockResult, automaticActionResult] = await Promise.all([
     applyAdditionalVerification(member.guild, state.joins, config),
-    applyTemporaryJoinLock(member.guild, config, member.client)
+    applyTemporaryJoinLock(member.guild, config, member.client),
+    applyAutomaticRaidAction(member.guild, state.joins, config)
   ]);
-  await sendRaidAlert(member, config, state.joins.length, verificationResult, joinLockResult);
+  await sendRaidAlert(member, config, state.joins.length, effectiveJoinLimit, verificationResult, joinLockResult, automaticActionResult);
 }
