@@ -22,7 +22,8 @@ export async function applyTicketsControlConfig(guildId, config, updatedAt) {
     reports_enabled: config.reports_enabled !== false,
     questions_enabled: config.questions_enabled !== false
   };
-  if (settings.staff_role_ids.length > 20 || settings.staff_role_ids.some(id => !/^\d{17,20}$/.test(id))) {
+  const roleLists = [settings.staff_role_ids, settings.support_role_ids, settings.reports_role_ids, settings.questions_role_ids];
+  if (roleLists.some(list => list.length > 20 || list.some(id => !/^\d{17,20}$/.test(id)) || new Set(list).size !== list.length)) {
     throw new TypeError("Los roles de staff de Tickets no son válidos.");
   }
   const current = await pool.query(
