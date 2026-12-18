@@ -246,7 +246,17 @@ async function applyProgressiveSanction(guild, member, warningCount) {
   const rules = premium && settings.progressiveRules.length
     ? settings.progressiveRules
     : DEFAULT_PROGRESSIVE_RULES;
-  const rule = rules.find(item => Number(item.warnings) === warningCount);
+  const appliedResult = await pool.query(
+    "SELECT reason FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND reason LIKE 'Sanción progresiva automática tras acumular % avisos.'",
+    [guild.id,member.id]
+  );
+  const appliedThresholds = new Set(appliedResult.rows.map(row => {
+    const match = String(row.reason).match(/acumular (\\d+) avisos/);
+    return match ? Number(match[1]) : 0;
+  }));
+  const rule = rules
+    .filter(item => Number(item.warnings) <= warningCount && !appliedThresholds.has(Number(item.warnings)))
+    .sort((left,right) => Number(right.warnings) - Number(left.warnings))[0];
   if (!rule) return null;
 
   const botMember = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
