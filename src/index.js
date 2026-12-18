@@ -182,9 +182,11 @@ client.once("ready", async (readyClient) => {
 
   if (communitySyncTimer) clearInterval(communitySyncTimer);
   if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
+  // Revisa cambios de Comunidad con frecuencia para publicar anuncios y paneles
+  // pocos segundos después de guardarlos en NEXUS CONTROL.
   communitySyncTimer = setInterval(() => {
     void syncCommunityConfigurations(client);
-  }, 60 * 1000);
+  }, 5 * 1000);
   communitySyncTimer.unref?.();
 
   if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
