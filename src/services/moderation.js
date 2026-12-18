@@ -437,8 +437,12 @@ async function handleModerationCommand(interaction) {
         "SELECT COUNT(*)::INTEGER AS total FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn'",
         [interaction.guildId,user.id]
       );
-      const progressive = await applyProgressiveSanction(interaction.guild, member, Number(count.rows[0]?.total || 0));
-      if (progressive) console.log("[MODERACIÓN] Sanción progresiva aplicada a " + user.tag + ": " + progressive.action + ".");
+      try {
+        const progressive = await applyProgressiveSanction(interaction.guild, member, Number(count.rows[0]?.total || 0));
+        if (progressive) console.log("[MODERACIÓN] Sanción progresiva aplicada a " + user.tag + ": " + progressive.action + ".");
+      } catch (error) {
+        console.error("[MODERACIÓN] No se pudo evaluar la sanción progresiva:", error);
+      }
     }
     await publishModerationLog(interaction.guild, buildModerationEmbed({
       action, target: user.tag + " (" + user.id + ")", moderator: interaction.user.tag,
