@@ -19,7 +19,7 @@ async function makeTicket(g,c,user,title,body,components=[]){
  await ch.send({embeds:[new EmbedBuilder().setColor(color).setTitle(title).setDescription(body)],components,allowedMentions:{parse:[]}});return ch;
 }
 export async function handlePartnerMessage(m){
- if(!m.guild||m.author.bot)return;const c=await getConfig(m.guildId);
+ if(!m.guild||m.author.bot||!/^solicito\s+socio\b/i.test(m.content.trim()))return;const c=await getConfig(m.guildId);
  if(!c?.enabled||m.channelId!==c.request_channel_id||!/^solicito\s+socio\b/i.test(m.content.trim()))return;
  await m.reply({embeds:[new EmbedBuilder().setColor(color).setTitle("🤝 Solicitud de socio").setDescription("Pulsa el botón y completa la Plantilla del Servidor y el Representante. El equipo revisará la solicitud mediante un ticket.")],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("nexus_partner_apply").setLabel("Enviar solicitud de socio").setStyle(ButtonStyle.Primary))],allowedMentions:{repliedUser:false}});
 }
@@ -66,7 +66,7 @@ export async function processPartnerRenewals(client){
  for(const p of due.rows){const c=await getConfig(p.guild_id),g=await client.guilds.fetch(p.guild_id).catch(()=>null),ch=g?await g.channels.fetch(p.public_channel_id).catch(()=>null):null,all=c?.mention_everyone!==false;
   if(ch?.isTextBased())await ch.send({content:all?"@everyone":"",embeds:[new EmbedBuilder().setColor(color).setTitle("🔄 Renovación semanal · "+p.server_name).setDescription("Recordatorio de renovación. El representante puede abrir un ticket para gestionarla.")],components:buttons(p.id,true),allowedMentions:{parse:all?["everyone"]:[],users:[p.representative_user_id]}}).catch(console.error);
   const rep=await client.users.fetch(p.representative_user_id).catch(()=>null);await rep?.send("Recordatorio de renovación de socio: "+p.server_name+". Gestiona la renovación mediante el botón del canal público.").catch(()=>{});
-  await pool.query("UPDATE partners SET next_reminder_at=next_reminder_at+(($2)::text||' days')::interval,last_reminder_at=NOW(),updated_at=NOW() WHERE id=$1 AND next_reminder_at<=NOW()",[p.id,c?.interval_days||7]);
+  await pool.query("UPDATE partners SET next_reminder_at=NOW()+(($2)::text||' days')::interval,last_reminder_at=NOW(),updated_at=NOW() WHERE id=$1 AND next_reminder_at<=NOW()",[p.id,c?.interval_days||7]);
   await pool.query("INSERT INTO partner_events(partner_id,event_type,details) VALUES($1,'reminder_sent',$2::jsonb)",[p.id,JSON.stringify({publicPosted:!!ch?.isTextBased(),dmAttempted:true})]);
  }
 }
