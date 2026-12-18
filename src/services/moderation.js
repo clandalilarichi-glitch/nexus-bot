@@ -251,7 +251,7 @@ async function applyProgressiveSanction(guild, member, warningCount) {
     [guild.id,member.id]
   );
   const appliedThresholds = new Set(appliedResult.rows.map(row => {
-    const match = String(row.reason).match(/acumular (\\d+) avisos/);
+    const match = String(row.reason).match(/acumular (\d+) avisos/);
     return match ? Number(match[1]) : 0;
   }));
   const rule = rules
