@@ -32,7 +32,7 @@ import {
 import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
 import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleCommunityRoleReactionRemove } from "./services/community-role-interactions.js";
-import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent } from "./services/moderation.js";
+import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
 import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
@@ -338,6 +338,18 @@ client.on("messageReactionRemove", (reaction, user) => {
   });
 });
 
+client.on("messageUpdate", (oldMessage, newMessage) => {
+  void logModerationMessageUpdate(oldMessage, newMessage).catch(error => {
+    console.error("[MODERACIÓN] Error registrando mensaje editado:", error);
+  });
+});
+
+client.on("messageDelete", (message) => {
+  void logModerationMessageDelete(message).catch(error => {
+    console.error("[MODERACIÓN] Error registrando mensaje eliminado:", error);
+  });
+});
+
 client.on("messageCreate", (message) => {
   void awardMessageXp(message);
   void recordTicketActivity(message);
@@ -374,6 +386,7 @@ client.on("guildMemberAdd", (member) => {
 });
 
 client.on("guildMemberUpdate", (oldMember, newMember) => {
+  void logModerationRoleChange(oldMember, newMember).catch(error => console.error("[MODERACIÓN] Error registrando cambios de roles:", error));
   const oldFlags = oldMember.flags?.bitfield ?? 0;
   const newFlags = newMember.flags?.bitfield ?? 0;
   const onboardingChanged =
@@ -384,6 +397,12 @@ client.on("guildMemberUpdate", (oldMember, newMember) => {
   if (onboardingChanged) {
     void handleCommunityPresentation(newMember);
   }
+});
+
+client.on("roleUpdate", (oldRole, newRole) => {
+  void logModerationRolePermissionChange(oldRole, newRole).catch(error => {
+    console.error("[MODERACIÓN] Error registrando cambios de permisos de rol:", error);
+  });
 });
 
 client.on("guildMemberRemove", (member) => {
