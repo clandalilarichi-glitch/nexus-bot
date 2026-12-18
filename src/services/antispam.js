@@ -23,6 +23,14 @@ export async function getModerationLogsChannelId(guildId, category = "moderation
     : config.logsChannelId;
 }
 
+export function getModerationRuntimeConfig(guildId) {
+  return configurations.get(guildId) || null;
+}
+
+export async function isPermanentPremium(guildId) {
+  return hasPermanentPremium(guildId);
+}
+
 export function setModerationConfig(guildId, config, updatedAt) {
   const timestamp = new Date(updatedAt);
   if (!Number.isFinite(timestamp.getTime())) return false;
@@ -65,7 +73,18 @@ export function setModerationConfig(guildId, config, updatedAt) {
         return [category, typeof value === "string" && /^\d{17,20}$/.test(value) ? value : null];
       }))
     },
-    warningsDmEnabled: config.warnings_dm_enabled === true
+    warningsDmEnabled: config.warnings_dm_enabled === true,
+    sanctionsDmEnabled: config.sanctions_dm_enabled === true,
+    warningsLimit: Number.isInteger(config.warnings_limit) ? Math.min(100, Math.max(1, config.warnings_limit)) : 3,
+    progressiveEnabled: config.progressive_enabled === true,
+    progressiveRules: Array.isArray(config.progressive_rules) ? config.progressive_rules
+      .filter(rule => rule && Number.isInteger(rule.warnings) && rule.warnings > 0 &&
+        ["timeout", "kick", "ban"].includes(rule.action) && Number.isInteger(rule.duration_minutes))
+      .slice(0, 50) : [],
+    temporaryBansEnabled: config.temporary_bans_enabled === true,
+    temporaryBanDurationMinutes: Number.isInteger(config.temporary_ban_duration_minutes)
+      ? Math.min(40320, Math.max(1, config.temporary_ban_duration_minutes)) : 1440,
+    sanctionTemplate: typeof config.sanction_template === "string" ? config.sanction_template.slice(0, 500) : ""
   });
   setAntiRaidConfig(guildId, config, updatedAt);
   return true;
