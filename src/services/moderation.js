@@ -42,7 +42,7 @@ export const moderationCommandDefinitions = [
     .setDescription("Aplicar un baneo temporal (PREMIUM).")
     .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
     .addUserOption(option => option.setName("usuario").setDescription("Usuario que será baneado temporalmente.").setRequired(true))
-    .addIntegerOption(option => option.setName("duracion").setDescription("Duración en minutos (1 a 40320).").setRequired(true).setMinValue(1).setMaxValue(MAX_TIMEOUT_MINUTES))
+    .addIntegerOption(option => option.setName("duracion").setDescription("Duración en minutos (opcional; usa el valor configurado).").setRequired(false).setMinValue(1).setMaxValue(MAX_TIMEOUT_MINUTES))
     .addStringOption(option => option.setName("motivo").setDescription("Motivo del baneo temporal.").setRequired(true).setMaxLength(1000)),
   new SlashCommandBuilder()
     .setName("warnings")
@@ -396,7 +396,7 @@ async function handleModerationCommand(interaction) {
     if (action === "warn" && runtimeConfig?.warningsDmEnabled) {
       await user.send("Has recibido un aviso en **" + interaction.guild.name + "**. Motivo: " + reason).catch(() => {});
     } else if (["kick", "timeout", "ban", "tempban"].includes(action) && runtimeConfig?.sanctionsDmEnabled) {
-      const durationText = action === "tempban" ? " Duración: " + interaction.options.getInteger("duracion", true) + " minutos." : "";
+      const durationText = action === "tempban" ? " Duración: " + (interaction.options.getInteger("duracion") || runtimeConfig?.temporaryBanDurationMinutes || 1440) + " minutos." : "";
       await user.send("Se va a aplicar una sanción en **" + interaction.guild.name + "**. Motivo: " + reason + durationText).catch(() => {});
     }
 
@@ -408,7 +408,7 @@ async function handleModerationCommand(interaction) {
     }
     if (action === "ban") await interaction.guild.members.ban(user.id, { reason });
     if (action === "tempban") {
-      durationMinutes = interaction.options.getInteger("duracion", true);
+      durationMinutes = interaction.options.getInteger("duracion") || runtimeConfig?.temporaryBanDurationMinutes || 1440;
       await interaction.guild.members.ban(user.id, { reason: "NEXUS BOT baneo temporal: " + reason });
       try {
         await pool.query(
