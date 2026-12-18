@@ -319,6 +319,25 @@ export async function syncInviteRewardRoles(guild, inviterId = null, forceRemove
   if (add.length) await member.roles.add(add, "Recompensa PREMIUM por invitaciones válidas");
 }
 
+export async function refreshInviteRewardRoles(client) {
+  for (const guild of client.guilds.cache.values()) {
+    try {
+      const inviters = await pool.query(
+        `SELECT DISTINCT inviter_id FROM invite_uses
+         WHERE guild_id = $1 AND invite_type = 'regular' AND inviter_id IS NOT NULL`,
+        [guild.id]
+      );
+      for (const row of inviters.rows) {
+        await syncInviteRewardRoles(guild, row.inviter_id).catch(error =>
+          console.warn("[INVITACIONES] No se pudieron revisar roles de recompensa de " + row.inviter_id + ":", error.message)
+        );
+      }
+    } catch (error) {
+      console.error("[INVITACIONES] Error revisando roles por permanencia en " + guild.id + ":", error);
+    }
+  }
+}
+
 export async function refreshInviteMilestoneRewards(client) {
   for (const guild of client.guilds.cache.values()) {
     try {
