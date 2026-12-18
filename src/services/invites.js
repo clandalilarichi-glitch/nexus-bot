@@ -208,7 +208,7 @@ function welcomeText(template, member, inviter) {
     .replaceAll("{user}", "<@" + member.id + ">")
     .replaceAll("{username}", member.user.username)
     .replaceAll("{server}", member.guild.name)
-    .replaceAll("{inviter}", inviter ? "<@" + inviter + ">" : "una invitación desconocida")
+    .replaceAll("{inviter}", inviter ? "<@" + inviter + ">" : "Invitador no identificado")
     .replaceAll("{invites}", "—")
     .slice(0, 1900);
 }
@@ -318,6 +318,26 @@ export async function syncInviteRewardRoles(guild, inviterId = null, forceRemove
   if (add.length) await member.roles.add(add, "Recompensa PREMIUM por invitaciones válidas");
 }
 
+export async function refreshInviteRewardRoles(client) {
+  for (const guild of client.guilds.cache.values()) {
+    try {
+      const result = await pool.query(
+        `SELECT DISTINCT inviter_id
+         FROM invite_uses
+         WHERE guild_id = $1 AND invite_type = 'regular' AND inviter_id IS NOT NULL`,
+        [guild.id]
+      );
+      for (const row of result.rows) {
+        await syncInviteRewardRoles(guild, row.inviter_id).catch(error =>
+          console.warn("[INVITACIONES] No se pudieron revisar hitos de permanencia de " + row.inviter_id + ":", error.message)
+        );
+      }
+    } catch (error) {
+      console.error("[INVITACIONES] Error revisando recompensas por permanencia en " + guild.id + ":", error);
+    }
+  }
+}
+
 export async function handleInviteMemberAdd(member) {
   try {
     const settings = await getInvitesSettings(member.guild.id);
@@ -328,7 +348,8 @@ export async function handleInviteMemberAdd(member) {
       userId: member.id,
       inviteCode: attribution.code,
       inviterId: attribution.inviterId,
-      inviteType: attribution.type
+      inviteType: attribution.type,
+      accountCreatedAt: member.user.createdAt
     });
     if (recorded?.invite_type === "regular" && recorded?.inviter_id) {
       await syncInviteRewardRoles(member.guild, recorded.inviter_id).catch(error =>
