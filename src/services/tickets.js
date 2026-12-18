@@ -348,7 +348,7 @@ async function submitTicketRating(interaction,ticketId,rating) {
   if(ticket.claimed_by){
     const settings=(await pool.query("SELECT log_channel_id FROM tickets_settings WHERE guild_id=$1",[ticket.guild_id])).rows[0];
     const logChannel=settings?.log_channel_id?await guild?.channels.fetch(settings.log_channel_id).catch(()=>null):null;
-    if(logChannel?.isTextBased()) await logChannel.send(`⭐ Valoración de ticket #${ticket.id}: **${rating}/5** · Staff: <@${ticket.claimed_by}> · Usuario: <@${ticket.user_id}>.${comment?`\nComentario: ${comment}`:""}`).catch(()=>{});
+    if(logChannel?.isTextBased()) await logChannel.send({embeds:[ticketEmbed("⭐ Valoración del ticket #"+ticket.id,`**Valoración:** ${rating}/5\\n**Staff:** <@${ticket.claimed_by}>\\n**Usuario:** <@${ticket.user_id}>${comment?"\\n**Comentario:** "+comment:""}`)]}).catch(()=>{});
   }
 }
 
