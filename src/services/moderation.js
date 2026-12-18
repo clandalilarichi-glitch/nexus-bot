@@ -111,7 +111,7 @@ function buildModerationEmbed({ action, target, moderator, reason, durationMinut
 }
 
 async function publishModerationLog(guild, embed, category = "moderation") {
-  const channelId = getModerationLogsChannelId(guild.id, category);
+  const channelId = await getModerationLogsChannelId(guild.id, category);
   if (!channelId) return;
   const channel = await guild.channels.fetch(channelId).catch(() => null);
   const botMember = guild.members.me;
