@@ -474,18 +474,23 @@ async function handleWarningsCommand(interaction) {
     return;
   }
   const user = interaction.options.getUser("usuario", true);
-  const [count, history] = await Promise.all([
-    pool.query("SELECT COUNT(*)::INTEGER AS total FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn'", [interaction.guildId,user.id]),
-    pool.query("SELECT reason,moderator_tag,created_at FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn' ORDER BY created_at DESC LIMIT 5", [interaction.guildId,user.id])
-  ]);
-  const total = Number(count.rows[0]?.total || 0);
-  const lines = history.rows.map(row => "• " + new Date(row.created_at).toLocaleString("es-ES") + " — " + String(row.reason).slice(0,180) + " · " + String(row.moderator_tag || "Moderador").slice(0,80));
-  const embed = new EmbedBuilder()
-    .setColor(0xFEE75C)
-    .setTitle("NEXUS BOT · Contador de avisos")
-    .setDescription("Miembro: " + user.tag + "\nAvisos acumulados: **" + total + "**\n\n" + (lines.join("\n") || "No hay avisos registrados."))
-    .setTimestamp();
-  await interaction.reply({ embeds: [embed], ephemeral: true });
+  try {
+    const [count, history] = await Promise.all([
+      pool.query("SELECT COUNT(*)::INTEGER AS total FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn'", [interaction.guildId,user.id]),
+      pool.query("SELECT reason,moderator_tag,created_at FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn' ORDER BY created_at DESC LIMIT 5", [interaction.guildId,user.id])
+    ]);
+    const total = Number(count.rows[0]?.total || 0);
+    const lines = history.rows.map(row => "• " + new Date(row.created_at).toLocaleString("es-ES") + " — " + String(row.reason).slice(0,180) + " · " + String(row.moderator_tag || "Moderador").slice(0,80));
+    const embed = new EmbedBuilder()
+      .setColor(0xFEE75C)
+      .setTitle("NEXUS BOT · Contador de avisos")
+      .setDescription("Miembro: " + user.tag + "\nAvisos acumulados: **" + total + "**\n\n" + (lines.join("\n") || "No hay avisos registrados."))
+      .setTimestamp();
+    await interaction.reply({ embeds: [embed], ephemeral: true });
+  } catch (error) {
+    console.error("[MODERACIÓN] No se pudo consultar el contador de avisos:", error);
+    await interaction.reply({ content: "No se pudo consultar el historial de avisos. Inténtalo de nuevo más tarde.", ephemeral: true }).catch(() => {});
+  }
 }
 
 export async function processExpiredTemporaryBans(discordClient) {
