@@ -12,6 +12,22 @@ async function getInteractionMember(interaction) {
   return interaction.guild?.members.fetch(interaction.user.id).catch(() => null) ?? null;
 }
 
+function getTicketRoleIds(settings, type) {
+  const key = { support: "support_role_ids", reports: "reports_role_ids", questions: "questions_role_ids" }[type];
+  const selected = key && Array.isArray(settings?.[key]) ? settings[key] : [];
+  return [...new Set(selected.length ? selected : (Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : []))];
+}
+
+function getAllTicketStaffRoleIds(settings) {
+  return [...new Set(["support_role_ids", "reports_role_ids", "questions_role_ids"].flatMap(key =>
+    Array.isArray(settings?.[key]) ? settings[key] : []
+  ).concat(Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : []))];
+}
+
+function ticketEmbed(title, description, color = 0x397de8) {
+  return new EmbedBuilder().setColor(color).setTitle(title).setDescription(description).setFooter({ text: "NEXUS TICKETS" });
+}
+
 function isStaff(member, roleIds = []) {
   if (!member || !Array.isArray(roleIds) || roleIds.length === 0) return false;
   return roleIds.some(id => member.roles.cache.has(id));
@@ -109,9 +125,8 @@ async function openTicket(interaction, type) {
     return;
   }
   const guild = interaction.guild;
-  const configuredStaffRoles = Array.isArray(settings.staff_role_ids) ? settings.staff_role_ids : [];
-  // Solo los roles configurados como staff reciben acceso a los tickets privados.
-  const staffRoles = [...new Set(configuredStaffRoles)];
+  // Cada categoría concede acceso únicamente a los roles seleccionados para ella.
+  const staffRoles = getTicketRoleIds(settings, type);
   const overwrites = [
     { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
     { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles] },
@@ -171,8 +186,8 @@ async function claimTicket(interaction, ticketId) {
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND guild_id=$2 AND status='open'",[ticketId,interaction.guildId]);
   const ticket=result.rows[0];
   if(!ticket){await interaction.editReply({content:"Este ticket ya no está disponible."});return;}
-  const cfg=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
-  const roles=Array.isArray(cfg?.staff_role_ids)?cfg.staff_role_ids:[];
+  const cfg=(await pool.query("SELECT * FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
+  const roles=getTicketRoleIds(cfg,ticket.ticket_type);
   const member=await getInteractionMember(interaction);
   if(!isStaff(member,roles)){await interaction.editReply({content:"Solo el staff puede reclamar este ticket."});return;}
   if(ticket.claimed_by && ticket.claimed_by!==interaction.user.id){await interaction.editReply({content:`Este ticket ya lo está atendiendo <@${ticket.claimed_by}>.`});return;}
@@ -259,8 +274,8 @@ async function closeTicket(interaction,ticketId) {
   const result=await pool.query("SELECT * FROM tickets WHERE id=$1 AND guild_id=$2 AND status='open'",[ticketId,interaction.guildId]);
   const ticket=result.rows[0];
   if(!ticket){await interaction.editReply({content:"Este ticket ya está cerrado."});return;}
-  const cfg=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
-  const roles=Array.isArray(cfg?.staff_role_ids)?cfg.staff_role_ids:[];
+  const cfg=(await pool.query("SELECT * FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
+  const roles=getTicketRoleIds(cfg,ticket.ticket_type);
   const member=await getInteractionMember(interaction);
   if(!isStaff(member,roles)){await interaction.editReply({content:"Solo el staff configurado puede cerrar este ticket."});return;}
   await interaction.editReply({content:"Cerrando el ticket y solicitando la valoración…"});
@@ -344,8 +359,8 @@ export const ticketsCommandDefinitions = [
 async function handleTicketsCommand(interaction) {
   if (!interaction.inGuild()) return;
   await interaction.deferReply({ephemeral:true});
-  const settings=(await pool.query("SELECT staff_role_ids FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
-  const roles=Array.isArray(settings?.staff_role_ids)?settings.staff_role_ids:[];
+  const settings=(await pool.query("SELECT * FROM tickets_settings WHERE guild_id=$1",[interaction.guildId])).rows[0];
+  const roles=getAllTicketStaffRoleIds(settings);
   const member=await getInteractionMember(interaction);
   if(!isStaff(member,roles)){
     await interaction.editReply({content:"Este panel está reservado al equipo de staff."});
