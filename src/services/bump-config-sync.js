@@ -58,6 +58,13 @@ export async function syncBumpConfigurations() {
           premium_rewards_enabled: false,
           reward_role_id: null,
           reward_every: 5,
+          reward_milestones: [
+            { threshold: 5, coins: 250, xp: 100, enabled: true },
+            { threshold: 10, coins: 600, xp: 250, enabled: true },
+            { threshold: 25, coins: 1500, xp: 600, enabled: true },
+            { threshold: 50, coins: 3500, xp: 1500, enabled: true },
+            { threshold: 100, coins: 8000, xp: 3500, enabled: true }
+          ],
           ...entry.config
         };
         if (!validateConfig(c)) {
