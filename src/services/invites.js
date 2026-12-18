@@ -239,7 +239,7 @@ async function getJoinAttribution(guild) {
       }
     }
   }
-  if (used) return { type: "regular", code: used.code, inviterId: used.inviter?.id ?? null };
+  if (used) return { type: "regular", code: used.code, inviterId: used.inviter?.bot ? null : (used.inviter?.id ?? null) };
 
   const settings = await getInvitesSettings(guild.id).catch(() => null);
   if (settings?.vanity_enabled) {
