@@ -168,7 +168,7 @@ export async function publishCommunityRolePanel(client, guildId, panelId) {
   if (panel.panel_type === "reactions") {
     for (const option of options) {
       const configuredEmoji = String(option.emoji || "").trim();
-      const customEmoji = configuredEmoji.match(/^<a?:[a-zA-Z0-9_]+:(\\d{17,20})>$/);
+      const customEmoji = configuredEmoji.match(/^<a?:[a-zA-Z0-9_]+:(\d{17,20})>$/);
       await message.react(customEmoji ? customEmoji[1] : configuredEmoji);
     }
   }
