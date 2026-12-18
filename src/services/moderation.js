@@ -38,6 +38,18 @@ export const moderationCommandDefinitions = [
     .addUserOption(option => option.setName("usuario").setDescription("Usuario que será baneado.").setRequired(true))
     .addStringOption(option => option.setName("motivo").setDescription("Motivo del baneo.").setRequired(true).setMaxLength(1000)),
   new SlashCommandBuilder()
+    .setName("tempban")
+    .setDescription("Aplicar un baneo temporal (PREMIUM).")
+    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
+    .addUserOption(option => option.setName("usuario").setDescription("Usuario que será baneado temporalmente.").setRequired(true))
+    .addIntegerOption(option => option.setName("duracion").setDescription("Duración en minutos (1 a 40320).").setRequired(true).setMinValue(1).setMaxValue(MAX_TIMEOUT_MINUTES))
+    .addStringOption(option => option.setName("motivo").setDescription("Motivo del baneo temporal.").setRequired(true).setMaxLength(1000)),
+  new SlashCommandBuilder()
+    .setName("warnings")
+    .setDescription("Consultar el contador de avisos de un miembro.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
+    .addUserOption(option => option.setName("usuario").setDescription("Miembro cuyo contador quieres consultar.").setRequired(true)),
+  new SlashCommandBuilder()
     .setName("unban")
     .setDescription("Retirar el baneo de un usuario.")
     .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
