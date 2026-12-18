@@ -16,6 +16,7 @@ export async function getModerationLogsChannelId(guildId, category = "moderation
   const config = configurations.get(guildId);
   if (config?.enabled !== true || config.logs?.[category] === false) return null;
   const premium = await hasPermanentPremium(guildId);
+  if (["message_events", "role_events", "security_events"].includes(category) && !premium) return null;
   const separateChannelId = premium ? config.logs?.channels?.[category] : null;
   return typeof separateChannelId === "string" && /^\d{17,20}$/.test(separateChannelId)
     ? separateChannelId
