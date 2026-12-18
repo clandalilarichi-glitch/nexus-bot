@@ -472,7 +472,7 @@ async function handleInviteVanity(interaction) {
     { name: "Nivel Vanity", value: String(level) + " / 3", inline: true },
     { name: "Usos de temporada", value: String(Number(progress?.total_uses || 0)), inline: true }
   ];
-  if (next) fields.push({ name: "Siguiente nivel", value: (next.badgeEmoji || "🏅") + " " + next.badgeName + " · " + Number(next.requiredUses) + " usos", inline: false });
+  if (next) fields.push({ name: "Siguiente nivel", value: (next.badgeEmoji || "🏅") + " " + (next.badgeName || ["Bronce","Plata","Oro"][Number(next.level)-1] || "Insignia") + " · " + Number(next.requiredUses) + " usos", inline: false });
   else if (current) fields.push({ name: "Máximo alcanzado", value: "¡El servidor ha conseguido la insignia más alta!", inline: false });
   const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("Insignia Vanity · " + interaction.guild.name)
     .setDescription(settings?.vanity_enabled ? "Distintivo colectivo del crecimiento de este servidor." : "La progresión Vanity está desactivada en este servidor.")
