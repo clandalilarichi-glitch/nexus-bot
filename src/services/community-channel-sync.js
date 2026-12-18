@@ -26,21 +26,26 @@ export async function syncCommunityChannels(client) {
     const guilds = [];
     for (const guild of client.guilds.cache.values()) {
       try {
-        const [channels, fetchedRoles] = await Promise.all([
-          guild.channels.fetch(),
+        const [fetchedChannels, fetchedRoles] = await Promise.all([
+          guild.channels.fetch().catch(error => {
+            console.error("[COMUNIDAD] No se pudieron consultar los canales de " + guild.id + "; se usará la caché:", error);
+            return guild.channels.cache;
+          }),
           guild.roles.fetch().catch(error => {
             console.error("[COMUNIDAD] No se pudieron consultar los roles de " + guild.id + "; se usará la caché:", error);
             return guild.roles.cache;
           })
         ]);
-        const roles = [...(fetchedRoles?.values?.() ?? [])]
+        const channels = fetchedChannels ?? guild.channels.cache;
+        const roles = [...(fetchedRoles?.values?.() ?? guild.roles.cache.values())]
           .filter(role => role.id !== guild.id && !role.managed && role.name !== "@everyone")
           .map(role => ({ id: role.id, name: role.name, position: role.position ?? 0 }));
+        const channelList = [...(channels?.values?.() ?? guild.channels.cache.values())];
 
         guilds.push({
           guildId: guild.id,
           roles,
-          channels: [...channels.values()]
+          channels: channelList
             .filter((channel) => {
               if (!channel || ![0, 4, 5].includes(channel.type)) return false;
               const permissions = channel.permissionsFor(client.user);
@@ -57,7 +62,7 @@ export async function syncCommunityChannels(client) {
               position: channel.position ?? 0
             }))
         });
-        console.log(`[COMUNIDAD] Servidor ${guild.name}: ${roles.length} roles y ${channels.size} canales recopilados.`);
+        console.log(`[COMUNIDAD] Servidor ${guild.name} (${guild.id}): ${roles.length} roles y ${channelList.length} canales recopilados; fuente de roles ${fetchedRoles ? "Discord" : "caché"}, fuente de canales ${fetchedChannels ? "Discord" : "caché"}.`);
       } catch (error) {
         console.error("[COMUNIDAD] No se pudieron consultar los canales de " + guild.id + ":", error);
       }
