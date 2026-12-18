@@ -460,6 +460,7 @@ export async function initializeDatabase() {
       invite_type VARCHAR(12) NOT NULL DEFAULT 'regular'
         CHECK (invite_type IN ('regular', 'vanity', 'unknown')),
       joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      account_created_at TIMESTAMPTZ,
       left_at TIMESTAMPTZ,
       rejoin_count INTEGER NOT NULL DEFAULT 0,
       UNIQUE (guild_id, invited_user_id, joined_at)
@@ -467,6 +468,13 @@ export async function initializeDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_invite_uses_inviter
       ON invite_uses(guild_id, inviter_id, joined_at DESC);
+    ALTER TABLE invite_uses
+      ADD COLUMN IF NOT EXISTS account_created_at TIMESTAMPTZ;
+
+    CREATE INDEX IF NOT EXISTS idx_invite_uses_eligible
+      ON invite_uses(guild_id, inviter_id, joined_at)
+      WHERE invite_type = 'regular' AND left_at IS NULL;
+
     CREATE INDEX IF NOT EXISTS idx_invite_uses_member
       ON invite_uses(guild_id, invited_user_id, joined_at DESC);
 
