@@ -23,7 +23,14 @@ export async function applyInvitesControlConfig(guildId, config, updatedAt) {
         /^\d{17,20}$/.test(config.welcome_channel_id || "") ? config.welcome_channel_id : null,
         /^\d{17,20}$/.test(config.log_channel_id || "") ? config.log_channel_id : null,
         typeof config.welcome_message === "string" ? config.welcome_message.slice(0, 1000) : "¡Bienvenido/a {user}! Invitado por {inviter}.",
-        JSON.stringify(Array.isArray(config.invite_milestones) ? config.invite_milestones : [\n          { threshold: 3, coins: 300, xp: 150, enabled: true },\n          { threshold: 5, coins: 600, xp: 300, enabled: true },\n          { threshold: 10, coins: 1500, xp: 750, enabled: true },\n          { threshold: 25, coins: 4000, xp: 2000, enabled: true },\n          { threshold: 50, coins: 9000, xp: 4500, enabled: true },\n          { threshold: 100, coins: 20000, xp: 10000, enabled: true }\n        ]),
+        JSON.stringify(Array.isArray(config.invite_milestones) ? config.invite_milestones : [
+          { threshold: 3, coins: 300, xp: 150, enabled: true },
+          { threshold: 5, coins: 600, xp: 300, enabled: true },
+          { threshold: 10, coins: 1500, xp: 750, enabled: true },
+          { threshold: 25, coins: 4000, xp: 2000, enabled: true },
+          { threshold: 50, coins: 9000, xp: 4500, enabled: true },
+          { threshold: 100, coins: 20000, xp: 10000, enabled: true }
+        ]),
         new Date(updatedAt)]
     );
     if (result.rowCount) {
