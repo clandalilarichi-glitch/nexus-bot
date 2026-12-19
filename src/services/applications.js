@@ -344,7 +344,8 @@ async function handlePanelSelection(interaction, config) {
 
 async function handleApplicationStaffButton(interaction, config, premium) {
   if (!canManage(interaction,config)) return interaction.reply({ embeds:[makeEmbed("Acceso restringido","No tienes permisos para gestionar postulaciones.",ALERT)],ephemeral:true });
-  const [,action,id] = interaction.customId.split(":");
+  const [prefix,id] = interaction.customId.split(":");
+  const action = prefix.replace("nexus_application_","");
   const application = await getApplication(interaction.guildId,id);
   if (!application) return interaction.reply({ embeds:[makeEmbed("Postulación no encontrada","No existe ese caso.",ALERT)],ephemeral:true });
   if (action === "claim") return takeApplication(interaction,application,config);
