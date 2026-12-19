@@ -88,6 +88,9 @@ import { syncReportsConfigurations } from "./services/reports-config-sync.js";
 import { initializeApplicationsDatabase } from "./database/applications.js";
 import { applicationsCommandDefinitions, handleApplicationsInteraction, processApplicationInterviewReminders } from "./services/applications.js";
 import { syncApplicationsConfigurations } from "./services/applications-config-sync.js";
+import { initializeSuggestionsDatabase } from "./database/suggestions.js";
+import { suggestionsCommandDefinitions, handleSuggestionsInteraction } from "./services/suggestions.js";
+import { syncSuggestionsConfigurations } from "./services/suggestions-config-sync.js";
 import { processVoteEvents } from "./services/votes-sync.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
@@ -135,6 +138,7 @@ let antiScamSyncTimer = null;
 let reportsSyncTimer = null;
 let applicationsTimer = null;
 let applicationsSyncTimer = null;
+let suggestionsSyncTimer = null;
 let votesSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
@@ -194,7 +198,7 @@ client.once("ready", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -237,6 +241,7 @@ client.once("ready", async (readyClient) => {
   await syncAntiScamConfigurations(readyClient);
   await syncReportsConfigurations(readyClient);
   await syncApplicationsConfigurations(readyClient);
+  await syncSuggestionsConfigurations(readyClient);
   await processApplicationInterviewReminders(readyClient);
   await runAffiliationsAutomations(readyClient).catch(error => console.error('[AFILIACIONES] Error en automatizaciones:', error));
   await processPartnerRenewals(readyClient);
@@ -356,6 +361,9 @@ client.once("ready", async (readyClient) => {
   if (applicationsSyncTimer) clearInterval(applicationsSyncTimer);
   applicationsSyncTimer = setInterval(() => { void syncApplicationsConfigurations(client); }, 60 * 1000);
   applicationsSyncTimer.unref?.();
+  if (suggestionsSyncTimer) clearInterval(suggestionsSyncTimer);
+  suggestionsSyncTimer = setInterval(() => { void syncSuggestionsConfigurations(client); }, 60 * 1000);
+  suggestionsSyncTimer.unref?.();
   if (applicationsTimer) clearInterval(applicationsTimer);
   applicationsTimer = setInterval(() => { void processApplicationInterviewReminders(client).catch(error => console.error("[POSTULACIONES] Error en recordatorios:", error)); }, 60 * 1000);
   applicationsTimer.unref?.();
@@ -441,6 +449,7 @@ client.on("interactionCreate", (interaction) => {
   void handleAntiScamInteraction(interaction).catch(error => console.error("[ANTI-ESTAFAS] Error procesando comando:", error));
   void handleReportsInteraction(interaction).catch(error => console.error("[REPORTES] Error procesando comando:", error));
   void handleApplicationsInteraction(interaction).catch(error => console.error("[POSTULACIONES] Error procesando interacción:", error));
+  void handleSuggestionsInteraction(interaction).catch(error => console.error("[SUGERENCIAS] Error procesando interacción:", error));
   void handleEconomyInteraction(interaction);
   void handleEconomyExtraInteraction(interaction);
   void handleEconomyCasinoInteraction(interaction);
@@ -622,6 +631,7 @@ async function shutdown(signal) {
   if (reportsSyncTimer) clearInterval(reportsSyncTimer);
   if (applicationsSyncTimer) clearInterval(applicationsSyncTimer);
   if (applicationsTimer) clearInterval(applicationsTimer);
+  if (suggestionsSyncTimer) clearInterval(suggestionsSyncTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   closeLavalink();
@@ -653,6 +663,7 @@ async function start() {
     await initializeTemporaryRolesDatabase();
     await initializeReportsDatabase();
     await initializeApplicationsDatabase();
+    await initializeSuggestionsDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
