@@ -103,6 +103,7 @@ import { minigamesCommandDefinitions, handleMinigamesInteraction, processMinigam
 import { syncMinigamesConfigurations } from "./services/minigames-config-sync.js";
 import { processVoteEvents } from "./services/votes-sync.js";
 import { afkCommandDefinitions, handleAfkInteraction, handleAfkMessage } from "./services/afk.js";
+import { syncAfkConfigurations } from "./services/afk-config-sync.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -156,6 +157,7 @@ let confessionsSyncTimer = null;
 let minigamesTimer = null;
 let minigamesSyncTimer = null;
 let votesSyncTimer = null;
+let afkSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
 let voiceActivityTimer = null;
@@ -275,6 +277,7 @@ client.once("ready", async (readyClient) => {
   await syncBumpConfigurations();
   await syncBoostersConfigurations();
   await syncVotesConfigurations();
+  await syncAfkConfigurations(readyClient);
   await processVoteEvents(readyClient);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
@@ -355,6 +358,7 @@ client.once("ready", async (readyClient) => {
   boostersSyncTimer = setInterval(() => { void syncBoostersConfigurations(); }, 60 * 1000);
   boostersSyncTimer.unref?.();
   if (votesSyncTimer) clearInterval(votesSyncTimer);
+  if (afkSyncTimer) clearInterval(afkSyncTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
@@ -407,6 +411,8 @@ client.once("ready", async (readyClient) => {
   calendarTimer.unref?.();
   calendarSyncTimer.unref?.();
   void processCalendarEvents(client).catch(error => console.error("[CALENDARIO] Error en el programador inicial:", error));
+  afkSyncTimer = setInterval(() => { void syncAfkConfigurations(client); }, 60000);
+  afkSyncTimer.unref?.();
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
   votesSyncTimer.unref?.();
   let votesConfigSyncTimer = setInterval(() => { void syncVotesConfigurations(); }, 60000);
