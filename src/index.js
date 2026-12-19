@@ -677,6 +677,7 @@ async function shutdown(signal) {
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
   if (boostersSyncTimer) clearInterval(boostersSyncTimer);
   if (afkSyncTimer) clearInterval(afkSyncTimer);
+  if (aiSyncTimer) clearInterval(aiSyncTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
   if (calendarTimer) clearInterval(calendarTimer);
