@@ -193,8 +193,23 @@ async function activateAlliance(interaction, application, config) {
       "**Comunidad:** " + application.server_name + "\n**Invitación:** " + application.invite_url +
       "\n\n" + application.description, config.embed_config || DEFAULT_EMBED)] });
   }
+  let targetChannel = null;
+  if (application.target_bot_installed && application.target_guild_id) {
+    const targetGuild = await interaction.client.guilds.fetch(application.target_guild_id).catch(() => null);
+    const targetConfig = targetGuild ? await getConfig(targetGuild.id) : null;
+    targetChannel = targetConfig?.announcement_channel_id
+      ? await targetGuild.channels.fetch(targetConfig.announcement_channel_id).catch(() => null) : null;
+    if (targetChannel?.isTextBased() && !targetChannel.isDMBased()) {
+      await targetChannel.send({ embeds: [makeEmbed("🤝 Nueva alianza: " + interaction.guild.name,
+        "**Comunidad aliada:** " + interaction.guild.name + "\n**Invitación:** " + application.invite_url +
+        "\n\n" + application.description, targetConfig.embed_config || DEFAULT_EMBED)] }).catch(error => {
+          console.error("[ALIANZAS] No se pudo publicar el anuncio en el servidor destino:", error);
+          targetChannel = null;
+        });
+    }
+  }
   await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type,details) VALUES($1,$2,'activated',$3::jsonb)",
-    [application.id, interaction.user.id, JSON.stringify({ announcementChannelId: channel?.id || null })]);
+    [application.id, interaction.user.id, JSON.stringify({ announcementChannelId: channel?.id || null, targetAnnouncementChannelId: targetChannel?.id || null })]);
   const applicant = await interaction.client.users.fetch(application.requester_id).catch(() => null);
   await applicant?.send({ embeds: [makeEmbed("✅ Alianza activada", "La propuesta con **" + application.server_name + "** ha sido aceptada por ambas partes en **" + interaction.guild.name + "**.", config.embed_config || DEFAULT_EMBED)] }).catch(() => {});
 }
