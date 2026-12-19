@@ -58,8 +58,9 @@ async function isPremium(guildId) {
 }
 async function isStaff(interaction, config) {
   if(interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)||interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return true;
-  const roles=interaction.member?.roles?.cache;
-  return Array.isArray(config.staff_role_ids)&&config.staff_role_ids.some(id=>roles?.has(id));
+  const roleCache=interaction.member?.roles?.cache;
+  const roleIds=roleCache?.has?roleCache:(Array.isArray(interaction.member?.roles)?new Set(interaction.member.roles):new Set());
+  return Array.isArray(config.staff_role_ids)&&config.staff_role_ids.some(id=>roleIds.has(id));
 }
 async function logEvent(db,tournamentId,actorId,eventType,details={}) {
   await db.query("INSERT INTO tournament_events(tournament_id,actor_id,event_type,details) VALUES($1,$2,$3,$4::jsonb)",
@@ -302,8 +303,8 @@ export async function handleTournamentsInteraction(interaction) {
       const format=interaction.options.getString("formato");
       const max=interaction.options.getInteger("participantes");
       const premium=await isPremium(interaction.guildId);
-      if(format==="round_robin"&&!premium) throw new Error("El formato todos contra todos requiere NEXUS BOT PREMIUM.");
-      if(max>16&&!premium) throw new Error("El límite FREE es de 16 participantes. PREMIUM permite hasta 64.");
+      if(format==="round_robin"&&(!premium||!config.premium_options.round_robin)) throw new Error("El formato todos contra todos requiere NEXUS BOT PREMIUM y estar activado en NEXUS CONTROL.");
+      if(max>16&&(!premium||!config.premium_options.expanded_capacity)) throw new Error("El límite FREE es de 16 participantes. Activa la ampliación PREMIUM en NEXUS CONTROL para permitir hasta 64.");
       if(format==="round_robin"&&max>32) throw new Error("El formato todos contra todos admite hasta 32 participantes.");
       const active=await pool.query("SELECT id FROM tournaments WHERE guild_id=$1 AND status IN ('registration','in_progress') LIMIT 1",[interaction.guildId]);
       if(active.rowCount) throw new Error("Ya hay un torneo abierto o en curso en este servidor.");
@@ -334,7 +335,7 @@ export async function handleTournamentsInteraction(interaction) {
       const tournament=await getTournament(interaction.guildId,id);
       if(!tournament)throw new Error("No se encontró ese torneo.");
       const premium=await isPremium(interaction.guildId);
-      if(tournament.format==="round_robin"&&!premium)throw new Error("El formato todos contra todos requiere NEXUS BOT PREMIUM.");
+      if(tournament.format==="round_robin"&&(!premium||!config.premium_options.round_robin))throw new Error("El formato todos contra todos requiere NEXUS BOT PREMIUM y estar activado en NEXUS CONTROL.");
       await startTournament(interaction.guildId,id,interaction.user.id);
       const channelId=config.announcement_channel_id;
       const channel=channelId?await interaction.client.channels.fetch(channelId).catch(()=>null):interaction.channel;
