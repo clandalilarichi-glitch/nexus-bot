@@ -357,7 +357,7 @@ client.once("ready", async (readyClient) => {
   applicationsSyncTimer = setInterval(() => { void syncApplicationsConfigurations(client); }, 60 * 1000);
   applicationsSyncTimer.unref?.();
   if (applicationsTimer) clearInterval(applicationsTimer);
-  applicationsTimer = setInterval(() => { void processApplicationInterviewReminders(client); }, 60 * 1000);
+  applicationsTimer = setInterval(() => { void processApplicationInterviewReminders(client).catch(error => console.error("[POSTULACIONES] Error en recordatorios:", error)); }, 60 * 1000);
   applicationsTimer.unref?.();
   calendarSyncTimer = setInterval(() => { void syncCalendarConfigurations(client); }, 60000);
   calendarTimer.unref?.();
