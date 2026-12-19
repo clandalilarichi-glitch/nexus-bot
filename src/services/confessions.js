@@ -122,22 +122,23 @@ async function refreshReviewMessage(guild,confession){
   await message.edit({embeds:[makeEmbed("🕵️ Confesión #"+confession.id,description,confession.status==="published"?0x57f287:confession.status==="rejected"?ALERT:COLOR)],components:confession.status==="pending"?[reviewActionRow(confession.id)]:[],allowedMentions:{parse:[]}}).catch(()=>{});
 }
 async function submitConfession(interaction,config,premium){
-  if(!config.enabled) return interaction.reply({embeds:[makeEmbed("Módulo desactivado","Activa Confesiones desde NEXUS CONTROL.",ALERT)],ephemeral:true});
-  if(!config.reviewChannelId||!config.publishChannelId) return interaction.reply({embeds:[makeEmbed("Canales sin configurar","El equipo debe configurar el canal privado de revisión y el canal público de publicación.",ALERT)],ephemeral:true});
+  await interaction.deferReply({ephemeral:true});
+  if(!config.enabled) return interaction.editReply({embeds:[makeEmbed("Módulo desactivado","Activa Confesiones desde NEXUS CONTROL.",ALERT)],ephemeral:true});
+  if(!config.reviewChannelId||!config.publishChannelId) return interaction.editReply({embeds:[makeEmbed("Canales sin configurar","El equipo debe configurar el canal privado de revisión y el canal público de publicación.",ALERT)],ephemeral:true});
   const validation=validateContent(interaction.options.getString("texto",true),config,premium);
-  if(validation.error) return interaction.reply({embeds:[makeEmbed("Confesión no válida",validation.error,ALERT)],ephemeral:true});
+  if(validation.error) return interaction.editReply({embeds:[makeEmbed("Confesión no válida",validation.error,ALERT)],ephemeral:true});
   const cooldown=premium?config.cooldownMinutes:60;
   const recent=await pool.query("SELECT created_at FROM confessions WHERE guild_id=$1 AND author_id=$2 ORDER BY created_at DESC LIMIT 1",[interaction.guildId,interaction.user.id]);
-  if(recent.rowCount&&Date.now()-new Date(recent.rows[0].created_at).getTime()<cooldown*60_000) return interaction.reply({embeds:[makeEmbed("Espera antes de enviar otra confesión","Podrás enviar otra confesión dentro de "+Math.ceil((cooldown*60_000-(Date.now()-new Date(recent.rows[0].created_at).getTime()))/60_000)+" minutos.",ALERT)],ephemeral:true});
+  if(recent.rowCount&&Date.now()-new Date(recent.rows[0].created_at).getTime()<cooldown*60_000) return interaction.editReply({embeds:[makeEmbed("Espera antes de enviar otra confesión","Podrás enviar otra confesión dentro de "+Math.ceil((cooldown*60_000-(Date.now()-new Date(recent.rows[0].created_at).getTime()))/60_000)+" minutos.",ALERT)],ephemeral:true});
   const digest=hashContent(validation.content);
   const duplicate=await pool.query("SELECT id FROM confessions WHERE guild_id=$1 AND content_hash=$2 AND created_at>NOW()-INTERVAL '24 hours' AND status IN ('pending','published') ORDER BY created_at DESC LIMIT 1",[interaction.guildId,digest]);
-  if(duplicate.rowCount) return interaction.reply({embeds:[makeEmbed("Confesión duplicada","Ya existe una confesión igual o muy similar en revisión o publicada: **#"+duplicate.rows[0].id+"**.",ALERT)],ephemeral:true});
+  if(duplicate.rowCount) return interaction.editReply({embeds:[makeEmbed("Confesión duplicada","Ya existe una confesión igual o muy similar en revisión o publicada: **#"+duplicate.rows[0].id+"**.",ALERT)],ephemeral:true});
   const reviewChannel=await interaction.guild.channels.fetch(config.reviewChannelId).catch(()=>null);
   const publishChannel=await interaction.guild.channels.fetch(config.publishChannelId).catch(()=>null);
   const botMember=interaction.guild.members.me;
-  if(!reviewChannel?.isTextBased()||!publishChannel?.isTextBased()||!botMember||!reviewChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!reviewChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)||!publishChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!publishChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) return interaction.reply({embeds:[makeEmbed("Canales no disponibles","El bot necesita permisos para enviar embeds en los canales configurados.",ALERT)],ephemeral:true});
+  if(!reviewChannel?.isTextBased()||!publishChannel?.isTextBased()||!botMember||!reviewChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!reviewChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)||!publishChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!publishChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) return interaction.editReply({embeds:[makeEmbed("Canales no disponibles","El bot necesita permisos para enviar embeds en los canales configurados.",ALERT)],ephemeral:true});
   const everyonePermissions=reviewChannel.permissionsFor(interaction.guild.roles.everyone);
-  if(everyonePermissions?.has(PermissionFlagsBits.ViewChannel)) return interaction.reply({embeds:[makeEmbed("Canal de revisión público","El canal de revisión debe ser privado para proteger la identidad del autor.",ALERT)],ephemeral:true});
+  if(everyonePermissions?.has(PermissionFlagsBits.ViewChannel)) return interaction.editReply({embeds:[makeEmbed("Canal de revisión público","El canal de revisión debe ser privado para proteger la identidad del autor.",ALERT)],ephemeral:true});
   const saved=await pool.query("INSERT INTO confessions(guild_id,author_id,content,content_hash) VALUES($1,$2,$3,$4) RETURNING *",[interaction.guildId,interaction.user.id,validation.content,digest]);
   const confession=saved.rows[0];
   try{
@@ -147,32 +148,34 @@ async function submitConfession(interaction,config,premium){
   }catch(error){
     await pool.query("DELETE FROM confessions WHERE id=$1",[confession.id]).catch(()=>{});
     console.error("[CONFESIONES] No se pudo enviar a revisión:",error);
-    return interaction.reply({embeds:[makeEmbed("No se pudo enviar","No se pudo enviar la confesión al equipo de revisión. Inténtalo más tarde.",ALERT)],ephemeral:true});
+    return interaction.editReply({embeds:[makeEmbed("No se pudo enviar","No se pudo enviar la confesión al equipo de revisión. Inténtalo más tarde.",ALERT)],ephemeral:true});
   }
-  return interaction.reply({embeds:[makeEmbed("Confesión recibida","Tu confesión se ha enviado de forma anónima al equipo. Solo se publicará si el equipo la aprueba.\n**Referencia:** #"+confession.id)],ephemeral:true});
+  return interaction.editReply({embeds:[makeEmbed("Confesión recibida","Tu confesión se ha enviado de forma anónima al equipo. Solo se publicará si el equipo la aprueba.\n**Referencia:** #"+confession.id)],ephemeral:true});
 }
 async function publishConfession(interaction,confession,config){
-  if(confession.status!=="pending") return interaction.reply({embeds:[makeEmbed("Confesión ya revisada","Esta confesión ya ha sido publicada o rechazada.",ALERT)],ephemeral:true});
+  await interaction.deferReply({ephemeral:true});
+  if(confession.status!=="pending") return interaction.editReply({embeds:[makeEmbed("Confesión ya revisada","Esta confesión ya ha sido publicada o rechazada.",ALERT)],ephemeral:true});
   const channel=await interaction.guild.channels.fetch(config.publishChannelId).catch(()=>null);
   const botMember=interaction.guild.members.me;
-  if(!channel?.isTextBased()||!botMember||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) return interaction.reply({embeds:[makeEmbed("Canal no disponible","El bot no puede publicar en el canal público configurado.",ALERT)],ephemeral:true});
+  if(!channel?.isTextBased()||!botMember||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) return interaction.editReply({embeds:[makeEmbed("Canal no disponible","El bot no puede publicar en el canal público configurado.",ALERT)],ephemeral:true});
   const published=await channel.send({embeds:[makeEmbed("💬 Confesión #"+confession.id,confession.content)],allowedMentions:{parse:[]}});
   const updated=await pool.query("UPDATE confessions SET status='published',published_channel_id=$2,published_message_id=$3,published_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *",[confession.id,channel.id,published.id]);
   if(!updated.rowCount){
     await published.delete().catch(()=>{});
-    return interaction.reply({embeds:[makeEmbed("Confesión ya revisada","Otro moderador ha cambiado el estado de esta confesión.",ALERT)],ephemeral:true});
+    return interaction.editReply({embeds:[makeEmbed("Confesión ya revisada","Otro moderador ha cambiado el estado de esta confesión.",ALERT)],ephemeral:true});
   }
   await addEvent(confession.id,interaction.user.id,"published",{channelId:channel.id});
   await refreshReviewMessage(interaction.guild,updated.rows[0]);
-  return interaction.reply({embeds:[makeEmbed("Confesión publicada","La confesión **#"+confession.id+"** se ha publicado de forma anónima en <#"+channel.id+">.")],ephemeral:true});
+  return interaction.editReply({embeds:[makeEmbed("Confesión publicada","La confesión **#"+confession.id+"** se ha publicado de forma anónima en <#"+channel.id+">.")],ephemeral:true});
 }
 async function rejectConfession(interaction,confession,reason){
-  if(confession.status!=="pending") return interaction.reply({embeds:[makeEmbed("Confesión ya revisada","Esta confesión ya no está pendiente.",ALERT)],ephemeral:true});
+  await interaction.deferReply({ephemeral:true});
+  if(confession.status!=="pending") return interaction.editReply({embeds:[makeEmbed("Confesión ya revisada","Esta confesión ya no está pendiente.",ALERT)],ephemeral:true});
   const updated=await pool.query("UPDATE confessions SET status='rejected',rejection_reason=$2,updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *",[confession.id,reason]);
-  if(!updated.rowCount) return interaction.reply({embeds:[makeEmbed("Confesión ya revisada","Otro moderador ha cambiado el estado.",ALERT)],ephemeral:true});
+  if(!updated.rowCount) return interaction.editReply({embeds:[makeEmbed("Confesión ya revisada","Otro moderador ha cambiado el estado.",ALERT)],ephemeral:true});
   await addEvent(confession.id,interaction.user.id,"rejected",{reason});
   await refreshReviewMessage(interaction.guild,updated.rows[0]);
-  return interaction.reply({embeds:[makeEmbed("Confesión rechazada","La confesión **#"+confession.id+"** se ha rechazado.")],ephemeral:true});
+  return interaction.editReply({embeds:[makeEmbed("Confesión rechazada","La confesión **#"+confession.id+"** se ha rechazado.")],ephemeral:true});
 }
 async function staffCommand(interaction,config,premium,subcommand){
   if(!canManage(interaction,config)) return interaction.reply({embeds:[makeEmbed("Acceso restringido","Necesitas permisos de moderación o un rol revisor configurado.",ALERT)],ephemeral:true});
@@ -190,7 +193,12 @@ async function staffCommand(interaction,config,premium,subcommand){
   }
   if(subcommand==="estadisticas"){
     const result=await pool.query("SELECT status,COUNT(*)::int AS total FROM confessions WHERE guild_id=$1 GROUP BY status",[interaction.guildId]);
-    const description=result.rows.map(row=>"**"+({pending:"Pendientes",published:"Publicadas",rejected:"Rechazadas"})[row.status]+"**: "+row.total).join("\n")||"Todavía no hay confesiones.";
+    let description=result.rows.map(row=>"**"+({pending:"Pendientes",published:"Publicadas",rejected:"Rechazadas"})[row.status]+"**: "+row.total).join("\\n")||"Todavía no hay confesiones.";
+    if(premium){
+      const metrics=await pool.query("SELECT COUNT(*) FILTER(WHERE status='published')::int AS published,AVG(EXTRACT(EPOCH FROM (published_at-created_at))/60) FILTER(WHERE status='published' AND published_at IS NOT NULL) AS avg_minutes,COUNT(*) FILTER(WHERE created_at>NOW()-INTERVAL '7 days')::int AS last_week FROM confessions WHERE guild_id=$1",[interaction.guildId]);
+      const row=metrics.rows[0]||{};
+      description+="\\n\\n**Publicadas:** "+(row.published||0)+"\\n**Media hasta publicación:** "+(row.avg_minutes===null||row.avg_minutes===undefined?"—":Math.round(Number(row.avg_minutes))+" min")+"\\n**Enviadas en 7 días:** "+(row.last_week||0);
+    }
     return interaction.reply({embeds:[makeEmbed("📊 Estadísticas de confesiones",description)],ephemeral:true});
   }
   const id=interaction.options.getString("id",true).trim();
