@@ -70,6 +70,37 @@ async function getStation(guildId, name) {
   return result.rows[0] ?? null;
 }
 
+function armAlwaysOnStreamRecovery(player, guildId, station) {
+  player.onTrackEnd = async () => {
+    const state = await pool.query(
+      `SELECT r.enabled, r.always_on, g.premium_status
+       FROM radio_fm_settings r JOIN guild_settings g ON g.guild_id = r.guild_id
+       WHERE r.guild_id = $1`,
+      [guildId]
+    );
+    const active = state.rows[0]?.enabled === true &&
+      state.rows[0]?.always_on === true &&
+      state.rows[0]?.premium_status === "premium_permanent";
+    if (!active || player.mode !== "radio" || player.radioStationId !== station.id) return;
+    const timer = setTimeout(async () => {
+      if (player.mode !== "radio" || player.radioStationId !== station.id) return;
+      try {
+        const loaded = await loadTracks(station.stream_url);
+        const track = loaded.data?.encoded ? loaded.data : loaded.data?.tracks?.[0];
+        if (!track?.encoded) throw new Error("El stream de radio no está disponible.");
+        player.current = track;
+        await playEncoded(player, track.encoded, "radio");
+        player.onTrackEnd = recovery;
+      } catch (error) {
+        console.error(`[RADIO FM] Se reintentará la emisora ${station.name}:`, error.message);
+        recovery();
+      }
+    }, 5000);
+    timer.unref?.();
+    const recovery = () => { void player.onTrackEnd?.(); };
+  };
+}
+
 export async function handleRadioFmInteraction(interaction) {
   if (!interaction.isChatInputCommand() || interaction.commandName !== "radio") return;
   if (!interaction.guildId) return reply(interaction, "Radio FM solo está disponible dentro de un servidor.");
@@ -149,11 +180,13 @@ export async function handleRadioFmInteraction(interaction) {
       player.radioStationId = station.id;
       await playEncoded(player, track.encoded, "radio");
       if (settings.rows[0]?.always_on === true && await isPremium(interaction.guildId)) {
+        armAlwaysOnStreamRecovery(player, interaction.guildId, station);
         await pool.query(
           "UPDATE radio_fm_settings SET station_id = $2, voice_channel_id = $3, text_channel_id = $4, updated_at = NOW() WHERE guild_id = $1",
           [interaction.guildId, station.id, voiceChannel.id, interaction.channelId]
         );
       } else {
+        player.onTrackEnd = null;
         await pool.query(
           "UPDATE radio_fm_settings SET station_id = NULL, voice_channel_id = NULL, text_channel_id = NULL WHERE guild_id = $1",
           [interaction.guildId]
@@ -206,6 +239,7 @@ async function restoreGuildAlwaysOnRadio(client, guildId) {
   player.radioName = saved.name;
   player.radioStationId = saved.station_id;
   await playEncoded(player, track.encoded, "radio");
+  armAlwaysOnStreamRecovery(player, guildId, { id: saved.station_id, name: saved.name, stream_url: saved.stream_url });
   console.log(`[RADIO FM] Emisión 24/7 restaurada en ${guild.name}: ${saved.name}.`);
   return true;
   } finally {
