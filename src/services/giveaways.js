@@ -45,9 +45,16 @@ async function isPremium(guildId) {
   return result.rows[0]?.premium_status === PREMIUM_STATUS;
 }
 
-function canManage(interaction) {
-  return interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
-    || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+async function canManage(interaction) {
+  if (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
+    || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return true;
+  const settings = await pool.query("SELECT staff_role_ids FROM giveaways_settings WHERE guild_id=$1", [interaction.guildId]);
+  const roles = Array.isArray(settings.rows[0]?.staff_role_ids) ? settings.rows[0].staff_role_ids : [];
+  return roles.some(roleId => interaction.member?.roles?.cache?.has(roleId));
+}
+async function getGiveawaySettings(guildId) {
+  const result = await pool.query("SELECT * FROM giveaways_settings WHERE guild_id=$1", [guildId]);
+  return result.rows[0] || null;
 }
 
 function giveawayEmbed(row, participantCount = 0, closed = false) {
@@ -95,12 +102,14 @@ async function recordEvent(giveawayId, actorId, type, details = {}) {
 }
 
 async function createGiveaway(interaction) {
-  if (!canManage(interaction)) return interaction.reply(replyEmbed("⛔ Permisos insuficientes", "Necesitas Administrador o Gestionar servidor para administrar sorteos."));
+  if (!(await canManage(interaction))) return interaction.reply(replyEmbed("⛔ Permisos insuficientes", "Necesitas Administrador, Gestionar servidor o un rol autorizado en NEXUS CONTROL para administrar sorteos."));
+  const settings = await getGiveawaySettings(interaction.guildId);
+  if (settings && !settings.enabled) return interaction.reply(replyEmbed("Sorteos desactivados", "Un administrador debe activar el módulo Sorteos desde NEXUS CONTROL."));
   const premium = await isPremium(interaction.guildId);
   const prize = interaction.options.getString("premio", true).trim();
   const duration = interaction.options.getInteger("duracion", true);
   const winnerCount = interaction.options.getInteger("ganadores") || 1;
-  const channel = interaction.options.getChannel("canal") || interaction.channel;
+  const channel = interaction.options.getChannel("canal") || (settings?.announcement_channel_id ? await interaction.guild.channels.fetch(settings.announcement_channel_id).catch(() => null) : null) || interaction.channel;
   const description = interaction.options.getString("descripcion") || "";
   const requiredRole = interaction.options.getRole("rol_requerido");
   const minAccountAge = interaction.options.getInteger("antiguedad_cuenta") || 0;
@@ -111,7 +120,7 @@ async function createGiveaway(interaction) {
     return interaction.reply(replyEmbed("Función PREMIUM", "FREE permite hasta 3 ganadores. Los roles y requisitos de antigüedad personalizados están disponibles con NEXUS BOT PREMIUM."));
   }
   const active = await pool.query("SELECT COUNT(*)::int AS count FROM giveaways WHERE guild_id=$1 AND status='active'", [interaction.guildId]);
-  const activeLimit = premium ? 25 : 1;
+  const activeLimit = premium && settings?.premium_options?.expanded_active_limit ? 25 : 1;
   if (active.rows[0].count >= activeLimit) {
     return interaction.reply(replyEmbed("Límite de sorteos activos", premium ? "Este servidor ha alcanzado el límite de 25 sorteos activos." : "FREE permite un sorteo activo a la vez. PREMIUM amplía este límite."));
   }
@@ -211,7 +220,7 @@ export async function processDueGiveaways(client) {
 }
 
 async function manageGiveaway(interaction, sub) {
-  if (!canManage(interaction)) return interaction.reply(replyEmbed("⛔ Permisos insuficientes", "Necesitas Administrador o Gestionar servidor para administrar sorteos."));
+  if (!(await canManage(interaction))) return interaction.reply(replyEmbed("⛔ Permisos insuficientes", "Necesitas Administrador, Gestionar servidor o un rol autorizado en NEXUS CONTROL para administrar sorteos."));
   const id = interaction.options.getInteger("id");
   const found = await pool.query("SELECT * FROM giveaways WHERE id=$1 AND guild_id=$2", [id, interaction.guildId]);
   const row = found.rows[0];
