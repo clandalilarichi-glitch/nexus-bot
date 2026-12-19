@@ -52,7 +52,8 @@ export async function handleMusicInteraction(interaction) {
   if (!interaction.isChatInputCommand() || !["play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "volume"].includes(interaction.commandName)) return;
   if (!interaction.guildId) return reply(interaction, "Este comando solo se puede utilizar dentro de un servidor.");
   try {
-    const musicSettings = await getMusicSettings(interaction.guildId);\n    if (!musicSettings.enabled) return reply(interaction, "El módulo Música está desactivado en este servidor.");
+    const musicSettings = await getMusicSettings(interaction.guildId);
+    if (!musicSettings.enabled) return reply(interaction, "El módulo Música está desactivado en este servidor.");
     const voiceChannel = interaction.member?.voice?.channel;
     if (interaction.commandName === "play") {
       if (!voiceChannel || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(voiceChannel.type)) {
