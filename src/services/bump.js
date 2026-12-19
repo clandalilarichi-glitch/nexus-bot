@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed, sendEmbed } from "./embed-messages.js";
 import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { getGuildSettings } from "../database/guilds.js";
 import { pool } from "../database/database.js";
@@ -102,13 +103,13 @@ async function grantPremiumBumpReward(interaction, settings) {
 
 async function publishBump(interaction, settings) {
   if (!settings.bump_channel_id) {
-    await interaction.editReply("El administrador todavía no ha configurado el canal de Bump en NEXUS CONTROL.");
+    await editReplyEmbed(interaction, "El administrador todavía no ha configurado el canal de Bump en NEXUS CONTROL.");
     return;
   }
 
   const channel = await interaction.guild.channels.fetch(settings.bump_channel_id).catch(() => null);
   if (!channel?.isTextBased() || !channel.send) {
-    await interaction.editReply("El canal de Bump configurado no existe o no admite mensajes.");
+    await editReplyEmbed(interaction, "El canal de Bump configurado no existe o no admite mensajes.");
     return;
   }
 
@@ -128,7 +129,7 @@ async function publishBump(interaction, settings) {
     if (remaining > 0) {
       await db.query("ROLLBACK");
       const minutes = Math.ceil(remaining / 60);
-      await interaction.editReply("Este servidor todavía está en enfriamiento. Podrás hacer bump de nuevo en aproximadamente " + minutes + " min.");
+      await editReplyEmbed(interaction, "Este servidor todavía está en enfriamiento. Podrás hacer bump de nuevo en aproximadamente " + minutes + " min.");
       return;
     }
 
@@ -210,7 +211,7 @@ async function publishBump(interaction, settings) {
     console.warn("[BUMP] No se pudieron entregar recompensas por hitos:", error?.message || error);
   }
 
-  await interaction.editReply(
+  await editReplyEmbed(interaction, 
     "¡Bump publicado! Se ha enviado a " + (networkPublished + 1) +
     " canal(es) de la red NEXUS. El enfriamiento de este servidor ya está activo." + rewardMessage
   );
@@ -272,7 +273,7 @@ async function showStats(interaction) {
       "Último bump: " + lastBump + "\n" +
       "**Top 3 de los últimos 30 días**\n" + leaderLines;
   }
-  await interaction.editReply(
+  await editReplyEmbed(interaction, 
     "**Estadísticas de Bump · " + interaction.guild.name + "**\n" +
     "Total: **" + all + "**\n" +
     "NEXUS: **" + (totals.nexus || 0) + "**\n" +
@@ -289,13 +290,13 @@ async function showTop(interaction) {
     [interaction.guildId]
   );
   if (!result.rows.length) {
-    await interaction.editReply("Todavía no hay bumps de NEXUS para mostrar en el ranking.");
+    await editReplyEmbed(interaction, "Todavía no hay bumps de NEXUS para mostrar en el ranking.");
     return;
   }
   const lines = result.rows.map((row, index) =>
     "**" + (index + 1) + ".** <@" + row.user_id + "> — " + row.total + " bumps"
   );
-  await interaction.editReply("**🏆 Ranking de Bump · " + interaction.guild.name + "**\n" + lines.join("\n"));
+  await editReplyEmbed(interaction, "**🏆 Ranking de Bump · " + interaction.guild.name + "**\n" + lines.join("\n"));
 }
 
 export async function refreshBumpMilestoneRewards(client) {
@@ -340,14 +341,14 @@ export async function refreshBumpMilestoneRewards(client) {
 export async function handleBumpInteraction(interaction) {
   if (!interaction.isChatInputCommand() || interaction.commandName !== "bump") return;
   if (!interaction.inGuild()) {
-    await interaction.reply({ content: "Este comando solo se puede utilizar dentro de un servidor.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Este comando solo se puede utilizar dentro de un servidor.", ephemeral: true });
     return;
   }
   await interaction.deferReply({ ephemeral: true });
   try {
     const settings = await getSettings(interaction.guildId);
     if (!settings?.enabled) {
-      await interaction.editReply("El módulo Bump está desactivado o todavía no está configurado en NEXUS CONTROL.");
+      await editReplyEmbed(interaction, "El módulo Bump está desactivado o todavía no está configurado en NEXUS CONTROL.");
       return;
     }
     const subcommand = interaction.options.getSubcommand();
@@ -356,6 +357,6 @@ export async function handleBumpInteraction(interaction) {
     else if (subcommand === "top") await showTop(interaction);
   } catch (error) {
     console.error("[BUMP] Error procesando /bump:", error);
-    await interaction.editReply("No se pudo completar la operación de Bump. Inténtalo de nuevo más tarde.");
+    await editReplyEmbed(interaction, "No se pudo completar la operación de Bump. Inténtalo de nuevo más tarde.");
   }
 }
