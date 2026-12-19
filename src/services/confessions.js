@@ -203,7 +203,7 @@ async function submitConfession(interaction,config,premium){
     console.error("[CONFESIONES] No se pudo enviar a revisión:",error);
     return interaction.editReply({embeds:[makeEmbed("No se pudo enviar","No se pudo enviar la confesión al equipo de revisión. Inténtalo más tarde.",ALERT)],ephemeral:true});
   }
-  return interaction.editReply({embeds:[makeEmbed("Confesión recibida","Tu confesión se ha enviado al canal privado de revisión. Tu identidad no aparecerá en la publicación pública. Solo se publicará si el equipo la aprueba.\\n**Referencia:** #"+confession.id)],ephemeral:true});
+  return interaction.editReply({embeds:[makeEmbed("Confesión recibida","Tu confesión se ha enviado al canal privado de revisión. Tu identidad no aparecerá en la publicación pública. Solo se publicará si el equipo la aprueba.\n**Referencia:** #"+confession.id)],ephemeral:true});
 }
 
 async function publishConfession(interaction,confession,config){
@@ -211,7 +211,7 @@ async function publishConfession(interaction,confession,config){
   if(confession.status!=="pending") return interaction.editReply({embeds:[makeEmbed("Confesión ya revisada","Esta confesión ya ha sido publicada o rechazada.",ALERT)],ephemeral:true});
   const channel=await interaction.guild.channels.fetch(config.publishChannelId).catch(()=>null);
   const botMember=interaction.guild.members.me;
-  if(!channel?.isTextBased()||!botMember||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.ViewChannel)||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) return interaction.editReply({embeds:[makeEmbed("Canal no disponible","El bot no puede publicar en el canal público configurado.",ALERT)],ephemeral:true});
+  if(!channel?.isTextBased()||!botMember||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.ViewChannel)||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)||!channel.permissionsFor(interaction.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)) return interaction.editReply({embeds:[makeEmbed("Canal no disponible","El bot debe poder publicar embeds en un canal visible para todos los miembros.",ALERT)],ephemeral:true});
   let published=null;
   try{
     published=await channel.send({embeds:[makeEmbed("💬 Confesión #"+confession.id,confession.content)],allowedMentions:{parse:[]}});
