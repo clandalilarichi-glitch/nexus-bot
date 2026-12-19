@@ -10,6 +10,7 @@ export async function initializeApplicationsDatabase() {
       position_name VARCHAR(80) NOT NULL,
       assigned_role_id VARCHAR(20),
       channel_id VARCHAR(20) NOT NULL UNIQUE,
+      application_message_id VARCHAR(20),
       answers JSONB NOT NULL DEFAULT '[]'::JSONB,
       status VARCHAR(16) NOT NULL DEFAULT 'open'
         CHECK (status IN ('open','claimed','interview','accepted','rejected','closed')),
@@ -23,6 +24,8 @@ export async function initializeApplicationsDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       closed_at TIMESTAMPTZ
     );
+
+    ALTER TABLE applications ADD COLUMN IF NOT EXISTS application_message_id VARCHAR(20);
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_applications_one_active_per_position
       ON applications(guild_id,user_id,position_id)
