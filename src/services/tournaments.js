@@ -393,7 +393,7 @@ export async function handleTournamentsInteraction(interaction) {
       await disableRegistrationPanel(interaction.client,id);
       const channelId=config.announcement_channel_id;
       const channel=channelId?await interaction.client.channels.fetch(channelId).catch(()=>null):interaction.channel;
-      if(channel?.isTextBased())await channel.send(responseEmbed("⚔️ ¡Comienza "+tournament.title+"!","El cuadro ya está generado. Consulta /torneos cuadro id:"+id,false));
+      if(channel?.isTextBased())await channel.send({embeds:responseEmbed("⚔️ ¡Comienza "+tournament.title+"!","El cuadro ya está generado. Consulta /torneos cuadro id:"+id).embeds});
       await interaction.reply({content:"Torneo iniciado y cuadro generado.",ephemeral:true});return;
     }
     if(sub==="cuadro") {
