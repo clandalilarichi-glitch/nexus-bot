@@ -113,6 +113,16 @@ async function refreshRegistrationPanel(client,guildId,tournamentId) {
     )]
   }).catch(()=>{});
 }
+async function disableRegistrationPanel(client,tournamentId) {
+  const result=await pool.query("SELECT * FROM tournaments WHERE id=$1",[tournamentId]);
+  const tournament=result.rows[0];
+  if(!tournament?.registration_message_id||!tournament.registration_channel_id)return;
+  const channel=await client.channels.fetch(tournament.registration_channel_id).catch(()=>null);
+  const message=channel?.messages?.fetch?await channel.messages.fetch(tournament.registration_message_id).catch(()=>null):null;
+  if(!message)return;
+  const participants=await pool.query("SELECT id FROM tournament_participants WHERE tournament_id=$1 AND status='active'",[tournamentId]);
+  await message.edit({embeds:[tournamentEmbed(tournament,participants.rows)],components:[]}).catch(()=>{});
+}
 async function getTournament(guildId,id) {
   const result=await pool.query("SELECT * FROM tournaments WHERE guild_id=$1 AND id=$2",[guildId,id]);
   return result.rows[0]||null;
@@ -380,6 +390,7 @@ export async function handleTournamentsInteraction(interaction) {
       if(tournament.format==="round_robin"&&(!premium||!config.premium_options.round_robin))throw new Error("El formato todos contra todos requiere NEXUS BOT PREMIUM y estar activado en NEXUS CONTROL.");
       if(tournament.max_participants>16&&(!premium||!config.premium_options.expanded_capacity))throw new Error("Este torneo necesita la ampliación de capacidad PREMIUM activa.");
       await startTournament(interaction.guildId,id,interaction.user.id);
+      await disableRegistrationPanel(interaction.client,id);
       const channelId=config.announcement_channel_id;
       const channel=channelId?await interaction.client.channels.fetch(channelId).catch(()=>null):interaction.channel;
       if(channel?.isTextBased())await channel.send(responseEmbed("⚔️ ¡Comienza "+tournament.title+"!","El cuadro ya está generado. Consulta /torneos cuadro id:"+id,false));
