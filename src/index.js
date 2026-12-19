@@ -13,6 +13,7 @@ import { initializeAudioDatabase } from "./database/audio.js";
 import { initializeAlliancesDatabase } from "./database/alliances.js";
 import { initializeAffiliationsDatabase } from "./database/affiliations.js";
 import { initializeTournamentsDatabase } from "./database/tournaments.js";
+import { initializeBoostersDatabase } from "./database/boosters.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
 import { initializeEconomyRpgDatabase } from "./database/economy-rpg.js";
 import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissionProgress } from "./services/economy.js";
@@ -68,6 +69,8 @@ import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCle
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import { bumpCommandDefinitions, handleBumpInteraction, handleBumpMessage, refreshBumpMilestoneRewards } from "./services/bump.js";
 import { syncBumpConfigurations } from "./services/bump-config-sync.js";
+import { syncBoostersConfigurations } from "./services/boosters-config-sync.js";
+import { boostersCommandDefinitions, handleBoosterMemberUpdate, handleBoostersInteraction } from "./services/boosters.js";
 import { processVoteEvents } from "./services/votes-sync.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
@@ -104,6 +107,7 @@ let invitesSyncTimer = null;
 let economySyncTimer = null;
 let verificationSyncTimer = null;
 let bumpSyncTimer = null;
+let boostersSyncTimer = null;
 let votesSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
@@ -163,7 +167,7 @@ client.once("ready", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -208,6 +212,7 @@ client.once("ready", async (readyClient) => {
   await processExpiredTemporaryBans(readyClient).catch(error => console.error("[MODERACIÓN] Error revisando baneos temporales:", error));
   await initializeAntiRaidLocks(readyClient);
   await syncBumpConfigurations();
+  await syncBoostersConfigurations();
   await syncVotesConfigurations();
   await processVoteEvents(readyClient);
   await initializeInviteTracking(readyClient);
@@ -286,6 +291,9 @@ client.once("ready", async (readyClient) => {
   if (bumpSyncTimer) clearInterval(bumpSyncTimer);
   bumpSyncTimer = setInterval(() => { void syncBumpConfigurations(); }, 60 * 1000);
   bumpSyncTimer.unref?.();
+  if (boostersSyncTimer) clearInterval(boostersSyncTimer);
+  boostersSyncTimer = setInterval(() => { void syncBoostersConfigurations(); }, 60 * 1000);
+  boostersSyncTimer.unref?.();
   if (votesSyncTimer) clearInterval(votesSyncTimer);
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
   votesSyncTimer.unref?.();
@@ -302,6 +310,7 @@ client.once("ready", async (readyClient) => {
   voiceActivityTimer = setInterval(() => { void processVoiceActivityRewards(client); }, 60 * 1000);
   voiceActivityTimer.unref?.();
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
+  if (boostersSyncTimer) clearInterval(boostersSyncTimer);
   if (lotteryTimer) clearInterval(lotteryTimer);
   void processExpiredMarketAuctions().catch(error => console.error("[MERCADO RPG · SUBASTAS] Error al procesar cierres:", error));
   marketAuctionTimer = setInterval(() => {
@@ -357,6 +366,7 @@ client.on("interactionCreate", (interaction) => {
   void handleTournamentsInteraction(interaction);
   void handleInvitesInteraction(interaction);
   void handleBumpInteraction(interaction);
+  void handleBoostersInteraction(interaction).catch(error => console.error("[BOOSTERS] Error procesando comando:", error));
   void handleEconomyInteraction(interaction);
   void handleEconomyExtraInteraction(interaction);
   void handleEconomyCasinoInteraction(interaction);
@@ -443,6 +453,7 @@ client.on("guildMemberAdd", (member) => {
 });
 
 client.on("guildMemberUpdate", (oldMember, newMember) => {
+  void handleBoosterMemberUpdate(oldMember,newMember,client).catch(error => console.error("[BOOSTERS] Error procesando cambio de boost:",error));
   void logModerationRoleChange(oldMember, newMember).catch(error => console.error("[MODERACIÓN] Error registrando cambios de roles:", error));
   const oldFlags = oldMember.flags?.bitfield ?? 0;
   const newFlags = newMember.flags?.bitfield ?? 0;
@@ -548,6 +559,7 @@ async function start() {
     await initializeAlliancesDatabase();
     await initializeAffiliationsDatabase();
     await initializeTournamentsDatabase();
+    await initializeBoostersDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
