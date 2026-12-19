@@ -324,11 +324,12 @@ export async function refreshBumpMilestoneRewards(client) {
         if (!channel?.isTextBased() || typeof channel.send !== "function") continue;
         const coins = rewards.reduce((sum, item) => sum + item.coins, 0);
         const xp = rewards.reduce((sum, item) => sum + item.xp, 0);
-        await channel.send({
-          content: "<@" + row.user_id + "> ha recibido **+" + coins.toLocaleString("es-ES") +
-            " monedas** y **+" + xp.toLocaleString("es-ES") + " XP** por sus hitos de Bump.",
-          allowedMentions: { users: [row.user_id] }
-        }).catch(error => console.warn("[BUMP] No se pudo avisar de la recompensa pendiente:", error.message));
+        const embed = new EmbedBuilder().setColor(0x57f287).setTitle("🎁 Recompensa por hitos de Bump")
+          .setDescription("<@" + row.user_id + "> ha recibido **+" + coins.toLocaleString("es-ES") +
+            " monedas** y **+" + xp.toLocaleString("es-ES") + " XP** por sus hitos de Bump.")
+          .setTimestamp();
+        await channel.send({ embeds: [embed], allowedMentions: { users: [row.user_id] } })
+          .catch(error => console.warn("[BUMP] No se pudo avisar de la recompensa pendiente:", error.message));
       }
     } catch (error) {
       console.error("[BUMP] Error revisando hitos pendientes en " + guild.id + ":", error);
