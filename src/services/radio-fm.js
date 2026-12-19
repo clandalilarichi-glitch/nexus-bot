@@ -71,7 +71,7 @@ async function getStation(guildId, name) {
 }
 
 function armAlwaysOnStreamRecovery(player, guildId, station) {
-  player.onTrackEnd = async () => {
+  const scheduleRecovery = async () => {
     const state = await pool.query(
       `SELECT r.enabled, r.always_on, g.premium_status
        FROM radio_fm_settings r JOIN guild_settings g ON g.guild_id = r.guild_id
@@ -90,15 +90,14 @@ function armAlwaysOnStreamRecovery(player, guildId, station) {
         if (!track?.encoded) throw new Error("El stream de radio no está disponible.");
         player.current = track;
         await playEncoded(player, track.encoded, "radio");
-        player.onTrackEnd = recovery;
       } catch (error) {
         console.error(`[RADIO FM] Se reintentará la emisora ${station.name}:`, error.message);
-        recovery();
+        void scheduleRecovery();
       }
     }, 5000);
     timer.unref?.();
-    const recovery = () => { void player.onTrackEnd?.(); };
   };
+  player.onTrackEnd = scheduleRecovery;
 }
 
 export async function handleRadioFmInteraction(interaction) {
