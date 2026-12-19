@@ -102,8 +102,8 @@ async function submitApplication(i) {
   const proposal=i.fields.getTextInputValue("proposal").trim();
   let invite; try{invite=new URL(rawInvite);}catch{invite=null;}
   const validInvite=!!invite&&(
-    (["discord.gg","www.discord.gg"].includes(invite.hostname)&&/^\\/[A-Za-z0-9-]+\\/?$/.test(invite.pathname))||
-    (["discord.com","www.discord.com"].includes(invite.hostname)&&/^\\/invite\\/[A-Za-z0-9-]+\\/?$/.test(invite.pathname))
+    (["discord.gg","www.discord.gg"].includes(invite.hostname)&&/^\/[A-Za-z0-9-]+\/?$/.test(invite.pathname))||
+    (["discord.com","www.discord.com"].includes(invite.hostname)&&/^\/invite\\/[A-Za-z0-9-]+\/?$/.test(invite.pathname))
   );
   if(!name||!validInvite||
     !validId(representative)||(serverId&&!validId(serverId))||serverId===i.guildId||!proposal){
