@@ -26,12 +26,19 @@ export async function initializeCalendarDatabase() {
       capacity INTEGER CHECK (capacity IS NULL OR capacity BETWEEN 1 AND 10000),
       reminder_sent_at TIMESTAMPTZ,
       started_at TIMESTAMPTZ,
+      started_message_updated_at TIMESTAMPTZ,
+      start_announcement_sent_at TIMESTAMPTZ,
+      completed_message_updated_at TIMESTAMPTZ,
       cancelled_at TIMESTAMPTZ,
       cancel_reason VARCHAR(500),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CHECK (ends_at > starts_at)
     );
+    ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS started_message_updated_at TIMESTAMPTZ;
+    ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS start_announcement_sent_at TIMESTAMPTZ;
+    ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS completed_message_updated_at TIMESTAMPTZ;
+
     CREATE TABLE IF NOT EXISTS calendar_event_rsvps (
       event_id BIGINT NOT NULL REFERENCES calendar_events(id) ON DELETE CASCADE,
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
