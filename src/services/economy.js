@@ -140,6 +140,7 @@ async function handleMissions(interaction) {
        AND (m.ends_at IS NULL OR m.ends_at>=NOW())
        AND (COALESCE((m.metadata->>'premium_only')::boolean,FALSE)=FALSE OR EXISTS (SELECT 1 FROM guild_settings gs WHERE gs.guild_id=$4 AND gs.premium_status='premium_permanent'))
        AND (COALESCE((m.metadata->>'secret')::boolean,FALSE)=FALSE OR COALESCE(p.progress,0)>=m.target)
+       AND (COALESCE((m.metadata->>'secret')::boolean,FALSE)=FALSE OR COALESCE(p.progress,0)>=m.target)
      ORDER BY CASE m.mission_type WHEN 'daily' THEN 1 WHEN 'weekly' THEN 2 WHEN 'event' THEN 3 ELSE 4 END,m.title
      LIMIT 40`,
     [interaction.user.id,dailyKey,weeklyKey,interaction.guildId]
