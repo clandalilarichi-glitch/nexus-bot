@@ -1,0 +1,29 @@
+# NEXUS BOT · Infraestructura de audio
+
+Música y Radio FM son módulos independientes a nivel de comandos, configuración y datos. Comparten únicamente el nodo Lavalink y la conexión de voz: Discord solo admite una reproducción de audio simultánea por servidor/canal del bot.
+
+## Requisitos del nodo
+
+- Lavalink v4 en un servicio accesible desde FadeHost.
+- Java 17 o superior en el host del nodo.
+- Plugin YouTube Source para búsquedas/enlaces de YouTube.
+- Plugin LavaSrc para resolver enlaces y playlists de Spotify mediante fuentes espejo compatibles. Spotify no se reproduce directamente ni se extrae su audio.
+- Activar la fuente HTTP en Lavalink para streams de radio.
+
+La instalación del nodo es independiente del proceso Node.js de NEXUS BOT. No se debe asumir que FadeHost puede alojar ambos procesos en el plan actual.
+
+## Variables del bot
+
+- `LAVALINK_HOST`: hostname o IP pública del nodo.
+- `LAVALINK_PORT`: puerto del nodo (por defecto 2333).
+- `LAVALINK_PASSWORD`: contraseña compartida.
+- `LAVALINK_SECURE`: `true` si el nodo usa TLS/WSS.
+- `LAVALINK_CLIENT_NAME`: nombre enviado en la conexión (opcional).
+
+## Plugins del nodo
+
+Configura los plugins YouTube Source y LavaSrc según la documentación oficial de Lavalink. LavaSrc debe resolver Spotify hacia una fuente reproducible permitida; el bot no descarga audio de Spotify.
+
+## Radio FM
+
+Las emisoras se guardan por servidor en PostgreSQL. `/radio add` valida URLs HTTP/HTTPS y rechaza direcciones locales/privadas; aun así, se recomienda que el nodo Lavalink esté aislado en red y no tenga acceso a servicios internos. Cada servidor tiene su propio catálogo y favoritos.
