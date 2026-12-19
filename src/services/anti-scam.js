@@ -9,6 +9,8 @@ const DISCORD_OFFICIAL = ["discord.com","discord.gg","discordapp.com","discordap
 const STEAM_OFFICIAL = ["steampowered.com","steamcommunity.com"];
 const configs = new Map();
 const cooldowns = new Map();
+const premiumCache = new Map();
+const PREMIUM_CACHE_TTL_MS = 60_000;
 const COOLDOWN_MS = 60_000;
 
 export const antiScamCommandDefinitions = [
@@ -66,8 +68,16 @@ export function setAntiScamConfig(guildId, config, updatedAt) {
 }
 
 async function hasPermanentPremium(guildId) {
+  const cached = premiumCache.get(guildId);
+  if (cached && Date.now() - cached.checkedAt < PREMIUM_CACHE_TTL_MS) return cached.active;
   const result = await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id=$1", [guildId]);
-  return result.rows[0]?.premium_status === PREMIUM;
+  const active = result.rows[0]?.premium_status === PREMIUM;
+  premiumCache.set(guildId, { active, checkedAt: Date.now() });
+  if (premiumCache.size > 5000) {
+    const first = premiumCache.keys().next().value;
+    if (first) premiumCache.delete(first);
+  }
+  return active;
 }
 
 function isDomainOrSubdomain(host, domain) {
