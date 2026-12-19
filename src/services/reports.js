@@ -1,5 +1,6 @@
 import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { pool } from "../database/database.js";
+import { getGuildSettings } from "../database/guilds.js";
 
 const COLOR = 0x5865f2;
 const ALERT = 0xed4245;
@@ -110,14 +111,14 @@ function parseMessageLink(value, guildId) {
   try {
     const url = new URL(value);
     const match = url.pathname.match(/^\/channels\/(\d{17,20})\/(\d{17,20})\/(\d{17,20})$/);
-    if (!["discord.com","www.discord.com","discordapp.com"].includes(url.hostname.toLowerCase()) || !match || match[1] !== guildId) return null;
+    if (!["https:","http:"].includes(url.protocol) || !["discord.com","www.discord.com","discordapp.com"].includes(url.hostname.toLowerCase()) || !match || match[1] !== guildId) return null;
     return { guildId: match[1], channelId: match[2], messageId: match[3], url: url.href };
   } catch { return null; }
 }
 
 async function getPremium(guildId) {
-  const result = await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id=$1", [guildId]);
-  return result.rows[0]?.premium_status === "premium_permanent";
+  const settings = await getGuildSettings(guildId).catch(() => null);
+  return settings?.premium_status === "premium_permanent";
 }
 
 async function addEvent(reportId, actorId, type, details = {}) {
@@ -187,7 +188,7 @@ async function getReport(guildId, id) {
 }
 
 async function staffReply(interaction, title, description, color = COLOR) {
-  return interaction.reply({ embeds:[embed(title,description,color)], ephemeral:true });
+  return interaction.reply({ embeds:[embed(title,description,color)], ephemeral:true, allowedMentions:{ parse:[] } });
 }
 
 async function handleStaffCommand(interaction, config, premium, subcommand) {
@@ -209,6 +210,7 @@ async function handleStaffCommand(interaction, config, premium, subcommand) {
     return interaction.reply({ embeds:[reportEmbed],ephemeral:true,allowedMentions:{parse:[]} });
   }
   if (subcommand === "tomar") {
+    if (["resolved","dismissed"].includes(report.status)) return staffReply(interaction,"Reporte cerrado","Este reporte ya está cerrado y no se puede volver a asignar.",ALERT);
     if (report.status !== "open" && report.assigned_to !== interaction.user.id) return staffReply(interaction,"Reporte ya asignado","Este reporte ya está siendo gestionado por otro moderador.",ALERT);
     const updated = await pool.query("UPDATE member_reports SET status='claimed',assigned_to=$2,updated_at=NOW() WHERE id=$1 RETURNING *",[report.id,interaction.user.id]);
     await addEvent(report.id,interaction.user.id,"claimed",{});
@@ -216,6 +218,7 @@ async function handleStaffCommand(interaction, config, premium, subcommand) {
     return staffReply(interaction,"Reporte asignado","Ahora eres responsable del reporte **#" + report.id + "**.");
   }
   if (subcommand === "resolver" || subcommand === "descartar") {
+    if (["resolved","dismissed"].includes(report.status)) return staffReply(interaction,"Reporte cerrado","Este reporte ya se ha resuelto o descartado.",ALERT);
     const reason = interaction.options.getString("motivo",true).trim();
     if (reason.length < 3) return staffReply(interaction,"Motivo demasiado corto","Añade un motivo de al menos 3 caracteres.",ALERT);
     const status = subcommand === "resolver" ? "resolved" : "dismissed";
