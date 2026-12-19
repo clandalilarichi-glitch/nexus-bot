@@ -120,13 +120,15 @@ export async function handleRadioFmInteraction(interaction) {
     }
     if (sub === "stop") {
       const player = getPlayer(interaction.guildId);
-      if (!player || player.mode !== "radio") return reply(interaction, "No hay ninguna emisora de Radio FM activa.");
-      const memberChannel = interaction.member?.voice?.channelId;
-      if (memberChannel !== player.voiceChannelId) return reply(interaction, "Debes estar en el mismo canal de voz que NEXUS BOT.");
+      if (player?.mode === "radio") {
+        const memberChannel = interaction.member?.voice?.channelId;
+        if (memberChannel !== player.voiceChannelId) return reply(interaction, "Debes estar en el mismo canal de voz que NEXUS BOT.");
+      }
       await pool.query(
         "UPDATE radio_fm_settings SET station_id = NULL, voice_channel_id = NULL, text_channel_id = NULL, updated_at = NOW() WHERE guild_id = $1",
         [interaction.guildId]
       );
+      if (!player || player.mode !== "radio") return reply(interaction, "No había una emisión activa. También he desactivado su recuperación 24/7.", false);
       await stopPlayer(player);
       await disconnectPlayer(player);
       return reply(interaction, "📻 Radio FM detenida.", false);
