@@ -277,9 +277,18 @@ async function managementCommand(i){
     const row=(await pool.query("UPDATE affiliations_applications SET status='closed',end_reason=$3,closed_at=NOW(),reviewed_by=$4,updated_at=NOW() WHERE id=$1 AND guild_id=$2 AND status='approved' RETURNING *",[id,i.guildId,reason,i.user.id])).rows[0];
     if(!row){await i.editReply(reply("⚠️ No encontrada","No existe una afiliación aprobada con ese ID.","#e0a12b"));return;}
     await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'closed',$3::jsonb)",[id,i.user.id,JSON.stringify({reason})]);
+    const closeEmbed=makeEmbed("⛔ Afiliación finalizada: "+row.server_name,"**Motivo:** "+reason,c?.embed_config);
     const ch=c?.announcement_channel_id?await i.guild.channels.fetch(c.announcement_channel_id).catch(()=>null):null;
-    if(ch?.isTextBased()&&!ch.isDMBased()) await ch.send({embeds:[makeEmbed("⛔ Afiliación finalizada: "+row.server_name,"**Motivo:** "+reason,c?.embed_config)],allowedMentions:{parse:[]}});
-    const user=await i.client.users.fetch(row.requester_id).catch(()=>null);await user?.send({embeds:[makeEmbed("⛔ Afiliación finalizada","La afiliación con **"+i.guild.name+"** ha finalizado.\n**Motivo:** "+reason,c?.embed_config)]}).catch(()=>{});
+    if(ch?.isTextBased()&&!ch.isDMBased())await ch.send({embeds:[closeEmbed],allowedMentions:{parse:[]}});
+    const partnerGuild=row.server_id?await i.client.guilds.fetch(row.server_id).catch(()=>null):null;
+    const partnerConfig=row.server_id?await getConfig(row.server_id):null;
+    const partnerChannel=partnerGuild&&partnerConfig?.announcement_channel_id?await partnerGuild.channels.fetch(partnerConfig.announcement_channel_id).catch(()=>null):null;
+    if(partnerChannel?.isTextBased()&&!partnerChannel.isDMBased())await partnerChannel.send({embeds:[closeEmbed],allowedMentions:{parse:[]}});
+    const user=await i.client.users.fetch(row.requester_id).catch(()=>null);
+    const representative=await i.client.users.fetch(row.representative_user_id).catch(()=>null);
+    const notice={embeds:[makeEmbed("⛔ Afiliación finalizada","La afiliación con **"+i.guild.name+"** ha finalizado.\\n**Motivo:** "+reason,c?.embed_config)]};
+    await user?.send(notice).catch(()=>{});
+    if(representative&&representative.id!==user?.id)await representative.send(notice).catch(()=>{});
     await i.editReply(reply("✅ Afiliación finalizada","La afiliación #"+id+" se ha cerrado."));
   }
 }
