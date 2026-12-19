@@ -13,8 +13,16 @@ export async function initializeAudioDatabase() {
       guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
       enabled BOOLEAN NOT NULL DEFAULT FALSE,
       always_on BOOLEAN NOT NULL DEFAULT FALSE,
+      station_id BIGINT,
+      voice_channel_id VARCHAR(20),
+      text_channel_id VARCHAR(20),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE radio_fm_settings ADD COLUMN IF NOT EXISTS always_on BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE radio_fm_settings ADD COLUMN IF NOT EXISTS station_id BIGINT;
+    ALTER TABLE radio_fm_settings ADD COLUMN IF NOT EXISTS voice_channel_id VARCHAR(20);
+    ALTER TABLE radio_fm_settings ADD COLUMN IF NOT EXISTS text_channel_id VARCHAR(20);
 
     CREATE TABLE IF NOT EXISTS radio_fm_stations (
       id BIGSERIAL PRIMARY KEY,
