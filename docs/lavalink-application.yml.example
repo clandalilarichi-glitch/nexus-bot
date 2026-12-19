@@ -1,0 +1,58 @@
+# Copia este archivo como application.yml en el servidor Lavalink.
+# Cambia la contraseña y no subas el archivo real con credenciales al repositorio.
+
+server:
+  port: 2333
+  address: 0.0.0.0
+
+lavalink:
+  plugins:
+    - dependency: "dev.lavalink.youtube:youtube-plugin:1.18.2"
+      snapshot: false
+    - dependency: "com.github.topi314.lavasrc:lavasrc-plugin:4.8.3"
+      repository: "https://maven.lavalink.dev/releases"
+      snapshot: false
+  server:
+    password: "CHANGE_THIS_TO_A_LONG_RANDOM_PASSWORD"
+    sources:
+      youtube: false
+      http: true
+      local: false
+      bandcamp: false
+      soundcloud: false
+      twitch: false
+      vimeo: false
+    filters:
+      volume: true
+      equalizer: true
+      timescale: true
+      rotation: true
+    playerUpdateInterval: 5
+
+plugins:
+  youtube:
+    enabled: true
+    allowSearch: true
+    allowDirectVideoIds: true
+    allowDirectPlaylistIds: true
+    clients:
+      - MUSIC
+      - ANDROID_VR
+      - WEB
+      - WEBEMBEDDED
+  lavasrc:
+    providers:
+      - 'ytsearch:"%ISRC%"'
+      - "ytsearch:%QUERY%"
+    sources:
+      spotify: true
+    spotify:
+      countryCode: "ES"
+      playlistLoadLimit: 5
+      albumLoadLimit: 5
+      resolveArtistsInSearch: true
+
+logging:
+  level:
+    root: INFO
+    lavalink: INFO
