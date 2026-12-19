@@ -110,7 +110,7 @@ async function buildSuggestionEmbed(suggestion,config,premium) {
   const counts=await getVoteCounts(suggestion.id);
   const embed=makeEmbed("💡 Sugerencia #"+suggestion.id+" · "+statusLabel(suggestion.status),suggestion.content.slice(0,4000),suggestion.status==="rejected"?ALERT:suggestion.status==="implemented"?0x57f287:COLOR);
   embed.addFields({name:"Categoría",value:suggestion.category,inline:true},{name:"Votos positivos",value:String(counts.upvotes),inline:true},{name:"Votos negativos",value:String(counts.downvotes),inline:true});
-  if(!(premium&&config.anonymousSuggestions)) embed.addFields({name:"Propuesta por",value:"<@"+suggestion.author_id+">",inline:true});
+  if(!suggestion.is_anonymous) embed.addFields({name:"Propuesta por",value:"<@"+suggestion.author_id+">",inline:true});
   if(suggestion.decision_reason) embed.addFields({name:"Nota del equipo",value:suggestion.decision_reason.slice(0,1024),inline:false});
   return embed;
 }
@@ -145,7 +145,7 @@ async function submitSuggestion(interaction,config,premium) {
   const channel=await interaction.guild.channels.fetch(config.channelId).catch(()=>null);
   const botMember=interaction.guild.members.me;
   if(!channel?.isTextBased()||!botMember||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) return interaction.reply({embeds:[makeEmbed("Canal no disponible","El bot no puede publicar embeds en el canal configurado.",ALERT)],ephemeral:true});
-  const saved=await pool.query("INSERT INTO suggestions(guild_id,author_id,category,content) VALUES($1,$2,$3,$4) RETURNING *",[interaction.guildId,interaction.user.id,category,content]);
+  const saved=await pool.query("INSERT INTO suggestions(guild_id,author_id,category,content,is_anonymous) VALUES($1,$2,$3,$4,$5) RETURNING *",[interaction.guildId,interaction.user.id,category,content,premium&&config.anonymousSuggestions]);
   const suggestion=saved.rows[0];
   let posted=null;
   try {
@@ -199,8 +199,8 @@ async function staffCommand(interaction,config,premium,subcommand) {
   if(subcommand==="listar") {
     const status=interaction.options.getString("estado");
     const limit=premium?50:15;
-    const result=await pool.query("SELECT id,author_id,category,status,created_at FROM suggestions WHERE guild_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY created_at DESC LIMIT $3",[interaction.guildId,status,limit]);
-    const description=(result.rows.map(row=>"**#"+row.id+"** · "+row.category+" · "+statusLabel(row.status)+" · "+(premium&&config.anonymousSuggestions?"Anónima":"<@"+row.author_id+">")+" · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay sugerencias para ese filtro.").slice(0,4000);
+    const result=await pool.query("SELECT id,author_id,category,status,created_at,is_anonymous FROM suggestions WHERE guild_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY created_at DESC LIMIT $3",[interaction.guildId,status,limit]);
+    const description=(result.rows.map(row=>"**#"+row.id+"** · "+row.category+" · "+statusLabel(row.status)+" · "+(row.is_anonymous?"Anónima":"<@"+row.author_id+">")+" · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay sugerencias para ese filtro.").slice(0,4000);
     return interaction.reply({embeds:[makeEmbed("📋 Sugerencias",description)],ephemeral:true,allowedMentions:{parse:[]}});
   }
   if(subcommand==="estadisticas") {
