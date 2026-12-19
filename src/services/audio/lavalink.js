@@ -228,6 +228,14 @@ export async function pausePlayer(player, paused) {
   });
 }
 
+export async function skipPlayer(player) {
+  if (!player) return;
+  if (player.queue.length) player.queue.shift();
+  player.current = null;
+  if (player.queue.length) await playNext(player);
+  else await stopPlayer(player);
+}
+
 export async function stopPlayer(player) {
   await request(`/players/${player.guildId}`, {
     method: "PATCH",
