@@ -28,6 +28,7 @@ function isPrivateAddress(address) {
   }
   if (isIP(address) === 6) {
     const v = address.toLowerCase();
+    if (v.startsWith("::ffff:")) return isPrivateAddress(v.slice(7));
     return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80:");
   }
   return true;
@@ -51,7 +52,8 @@ async function validateStreamUrl(value) {
 }
 
 async function reply(interaction, content, ephemeral = true) {
-  if (interaction.deferred || interaction.replied) return interaction.followUp({ content, ephemeral });
+  if (interaction.deferred) return interaction.editReply({ content });
+  if (interaction.replied) return interaction.followUp({ content, ephemeral });
   return interaction.reply({ content, ephemeral });
 }
 
