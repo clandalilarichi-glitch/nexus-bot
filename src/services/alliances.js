@@ -64,7 +64,13 @@ function applicationComponents(id) {
   return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("nexus_alliance_approve:" + id).setLabel("Aprobar").setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId("nexus_alliance_reject:" + id).setLabel("Rechazar").setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId("nexus_alliance_manual_approve:" + id).setLabel("Aprobar tras verificación manual").setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId("nexus_alliance_manual_approve:" + id).setLabel("Aprobar tras verificación manual").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("nexus_alliance_request_info:" + id).setLabel("Solicitar información").setStyle(ButtonStyle.Primary)
+  )];
+}
+function representativeReplyComponents(id) {
+  return [new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("nexus_alliance_rep_reply:" + id).setLabel("Responder al equipo").setStyle(ButtonStyle.Primary)
   )];
 }
 export async function applyAlliancesControlConfig(guildId, config, updatedAt) {
@@ -355,6 +361,113 @@ function allianceDate(value) {
 function allianceStatusLabel(status) {
   return ({ pending: "Pendiente", active: "Activa", rejected: "Rechazada", ended: "Finalizada" })[status] || status;
 }
+async function showRequestInfoModal(interaction, id) {
+  const config = await getConfig(interaction.guildId);
+  if (!await canManage(interaction, config)) {
+    await interaction.reply(replyEmbed("🔒 Acceso restringido", "No tienes permiso para solicitar información adicional.", "#e05252"));
+    return;
+  }
+  const application = (await pool.query(
+    "SELECT id FROM alliances_applications WHERE id=$1 AND guild_id=$2 AND status='pending'",
+    [id, interaction.guildId]
+  )).rows[0];
+  if (!application) {
+    await interaction.reply(replyEmbed("⚠️ Solicitud no disponible", "La solicitud ya se ha gestionado o no existe.", "#e0a12b"));
+    return;
+  }
+  const modal = new ModalBuilder().setCustomId("nexus_alliance_request_info_modal:" + id).setTitle("Solicitar información");
+  modal.addComponents(new ActionRowBuilder().addComponents(
+    new TextInputBuilder().setCustomId("question").setLabel("¿Qué información necesitas?").setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true)
+  ));
+  await interaction.showModal(modal);
+}
+async function submitRequestInfo(interaction, id) {
+  await interaction.deferReply({ ephemeral: true });
+  const config = await getConfig(interaction.guildId);
+  if (!await canManage(interaction, config)) {
+    await interaction.editReply(replyEmbed("🔒 Acceso restringido", "No tienes permiso para solicitar información adicional.", "#e05252"));
+    return;
+  }
+  const application = (await pool.query(
+    "SELECT * FROM alliances_applications WHERE id=$1 AND guild_id=$2 AND status='pending'",
+    [id, interaction.guildId]
+  )).rows[0];
+  if (!application) {
+    await interaction.editReply(replyEmbed("⚠️ Solicitud no disponible", "La solicitud ya se ha gestionado o no existe.", "#e0a12b"));
+    return;
+  }
+  const question = interaction.fields.getTextInputValue("question").trim();
+  if (!question) {
+    await interaction.editReply(replyEmbed("❌ Mensaje vacío", "Escribe qué información necesita el equipo.", "#e05252"));
+    return;
+  }
+  await pool.query(
+    "INSERT INTO alliances_events(application_id,actor_id,event_type,details) VALUES($1,$2,'information_requested',$3::jsonb)",
+    [id, interaction.user.id, JSON.stringify({ question })]
+  );
+  const representative = await interaction.client.users.fetch(application.representative_user_id).catch(() => null);
+  const sent = await representative?.send({
+    embeds: [makeEmbed("📩 Información adicional solicitada · Alianza #" + id,
+      "**Servidor:** " + interaction.guild.name + "\n**Solicitud del equipo:**\n" + question + "\n\nCuando tengas la información, pulsa el botón para responder.",
+      config?.embed_config || DEFAULT_EMBED)],
+    components: representativeReplyComponents(id)
+  }).then(() => true).catch(() => false) || false;
+  await interaction.editReply(replyEmbed(sent ? "📨 Solicitud enviada" : "⚠️ No se pudo enviar el mensaje privado",
+    sent ? "El representante ha recibido la petición de información por mensaje privado." : "No se pudo contactar con el representante. Comprueba que permite mensajes privados; la petición ha quedado registrada."));
+}
+async function showRepresentativeReplyModal(interaction, id) {
+  const application = (await pool.query(
+    "SELECT id FROM alliances_applications WHERE id=$1 AND representative_user_id=$2 AND status='pending'",
+    [id, interaction.user.id]
+  )).rows[0];
+  if (!application) {
+    await interaction.reply({ embeds: [makeEmbed("⚠️ Solicitud no disponible", "Esta petición ya no está pendiente o no corresponde a tu cuenta.")] });
+    return;
+  }
+  const modal = new ModalBuilder().setCustomId("nexus_alliance_rep_reply_modal:" + id).setTitle("Responder al equipo");
+  modal.addComponents(new ActionRowBuilder().addComponents(
+    new TextInputBuilder().setCustomId("response").setLabel("Información solicitada").setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true)
+  ));
+  await interaction.showModal(modal);
+}
+async function submitRepresentativeReply(interaction, id) {
+  await interaction.deferReply({ ephemeral: true });
+  const application = (await pool.query(
+    "SELECT * FROM alliances_applications WHERE id=$1 AND representative_user_id=$2 AND status='pending'",
+    [id, interaction.user.id]
+  )).rows[0];
+  if (!application) {
+    await interaction.editReply({ embeds: [makeEmbed("⚠️ Solicitud no disponible", "Esta petición ya no está pendiente o no corresponde a tu cuenta.")] });
+    return;
+  }
+  const response = interaction.fields.getTextInputValue("response").trim();
+  if (!response) {
+    await interaction.editReply({ embeds: [makeEmbed("❌ Respuesta vacía", "Escribe la información solicitada antes de enviar.")] });
+    return;
+  }
+  await pool.query(
+    "INSERT INTO alliances_events(application_id,actor_id,event_type,details) VALUES($1,$2,'representative_response',$3::jsonb)",
+    [id, interaction.user.id, JSON.stringify({ response })]
+  );
+  const submitted = (await pool.query(
+    "SELECT details FROM alliances_events WHERE application_id=$1 AND event_type='submitted' ORDER BY created_at ASC LIMIT 1",
+    [id]
+  )).rows[0];
+  const reviewChannelId = submitted?.details?.reviewChannelId || null;
+  const guild = await interaction.client.guilds.fetch(application.guild_id).catch(() => null);
+  const review = guild && reviewChannelId ? await guild.channels.fetch(reviewChannelId).catch(() => null) : null;
+  const posted = !!(review?.isTextBased() && !review.isDMBased());
+  if (posted) {
+    await review.send({
+      embeds: [makeEmbed("📨 Respuesta del representante · Alianza #" + id,
+        "**Representante:** <@" + interaction.user.id + ">\n**Información aportada:**\n" + response)],
+      allowedMentions: { parse: [] }
+    }).catch(error => console.error("[ALIANZAS] No se pudo publicar la respuesta del representante:", error));
+  }
+  const applicant = await interaction.client.users.fetch(application.requester_id).catch(() => null);
+  await applicant?.send({ embeds: [makeEmbed("📨 El representante ha respondido", "El representante de **" + application.server_name + "** ha enviado la información solicitada. El equipo puede revisarla en el canal privado de Alianzas.")] }).catch(() => {});
+  await interaction.editReply({ embeds: [makeEmbed("✅ Respuesta enviada", posted ? "Tu respuesta se ha enviado al equipo del servidor." : "Tu respuesta se ha guardado, pero no se pudo localizar el canal privado del equipo.")] });
+}
 async function handleAlliancesManagementCommand(interaction) {
   await interaction.deferReply({ ephemeral: true });
   const config = await getConfig(interaction.guildId);
@@ -451,11 +564,31 @@ async function handleAlliancesManagementCommand(interaction) {
   }
 }
 export async function handleAlliancesInteraction(interaction) {
-  if (interaction.isChatInputCommand() && interaction.commandName === "alianzas") {
-    await handleAlliancesManagementCommand(interaction);
-    return;
-  }
   try {
+    if (interaction.isChatInputCommand() && interaction.commandName === "alianzas") {
+      await handleAlliancesManagementCommand(interaction);
+      return;
+    }
+    if (interaction.isButton() && interaction.customId === "nexus_alliance_request_info") {
+      const [, id] = interaction.customId.split(":");
+      await showRequestInfoModal(interaction, id);
+      return;
+    }
+    if (interaction.isModalSubmit() && interaction.customId.startsWith("nexus_alliance_request_info_modal:")) {
+      const [, id] = interaction.customId.split(":");
+      await submitRequestInfo(interaction, id);
+      return;
+    }
+    if (interaction.isButton() && interaction.customId.startsWith("nexus_alliance_rep_reply:")) {
+      const [, id] = interaction.customId.split(":");
+      await showRepresentativeReplyModal(interaction, id);
+      return;
+    }
+    if (interaction.isModalSubmit() && interaction.customId.startsWith("nexus_alliance_rep_reply_modal:")) {
+      const [, id] = interaction.customId.split(":");
+      await submitRepresentativeReply(interaction, id);
+      return;
+    }
     if (interaction.isButton() && interaction.customId === "nexus_alliance_apply") {
       const config = await getConfig(interaction.guildId);
       if (!config?.enabled) return interaction.reply(replyEmbed("⚠️ No disponible", "El sistema de alianzas está desactivado.", "#e0a12b"));
