@@ -41,6 +41,12 @@ function representativeComponents(id) {
     new ButtonBuilder().setCustomId("nexus_alliance_rep_reject:" + id).setLabel("Rechazar").setStyle(ButtonStyle.Danger)
   )];
 }
+function targetComponents(id) {
+  return [new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("nexus_alliance_target_approve:" + id).setLabel("Aceptar alianza").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId("nexus_alliance_target_reject:" + id).setLabel("Rechazar").setStyle(ButtonStyle.Danger)
+  )];
+}
 function applicationComponents(id) {
   return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("nexus_alliance_approve:" + id).setLabel("Aprobar").setStyle(ButtonStyle.Success),
@@ -123,6 +129,12 @@ async function submitApplication(interaction) {
     await interaction.editReply(replyEmbed("❌ Datos no válidos", "Comprueba el nombre, el enlace de invitación y los ID de Discord.", "#e05252"));
     return;
   }
+  const targetGuildObject = targetGuild ? interaction.client.guilds.cache.get(targetGuild) || null : null;
+  const targetConfig = targetGuildObject ? await getConfig(targetGuild) : null;
+  let targetReviewChannel = targetConfig?.enabled && targetConfig.review_channel_id
+    ? await targetGuildObject.channels.fetch(targetConfig.review_channel_id).catch(() => null) : null;
+  if (!targetReviewChannel?.isTextBased() || targetReviewChannel.isDMBased()) targetReviewChannel = null;
+  let targetBotWorkflow = !!targetReviewChannel;
   const duplicate = await pool.query(
     "SELECT id FROM alliances_applications WHERE guild_id=$1 AND requester_id=$2 AND status='pending' LIMIT 1",
     [interaction.guildId, interaction.user.id]
@@ -133,9 +145,9 @@ async function submitApplication(interaction) {
   }
   const row = (await pool.query(`
     INSERT INTO alliances_applications
-      (guild_id,requester_id,server_name,target_guild_id,invite_url,representative_user_id,description)
-    VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *
-  `, [interaction.guildId, interaction.user.id, serverName, targetGuild || null, invite.toString(), representative, description])).rows[0];
+      (guild_id,requester_id,server_name,target_guild_id,invite_url,representative_user_id,description,target_bot_installed)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
+  `, [interaction.guildId, interaction.user.id, serverName, targetGuild || null, invite.toString(), representative, description, targetBotWorkflow])).rows[0];
   const review = config.review_channel_id ? await interaction.guild.channels.fetch(config.review_channel_id).catch(() => null) : null;
   if (!review?.isTextBased() || review.isDMBased()) {
     await pool.query("DELETE FROM alliances_applications WHERE id=$1", [row.id]);
@@ -147,14 +159,30 @@ async function submitApplication(interaction) {
     (targetGuild ? "\n**ID del servidor:** " + targetGuild : "") + "\n\n**Propuesta:**\n" + description,
     config.embed_config || DEFAULT_EMBED);
   await review.send({ embeds: [embed], components: applicationComponents(row.id), allowedMentions: { users: [representative, interaction.user.id] } });
+  if (targetBotWorkflow) {
+    try {
+      await targetReviewChannel.send({
+        embeds: [makeEmbed("🤝 Solicitud de alianza recibida · #" + row.id,
+          "**Servidor solicitante:** " + interaction.guild.name + "\n**Propuesta:**\n" + description + "\n\nEl equipo del servidor solicitante también debe aprobarla.",
+          targetConfig.embed_config || DEFAULT_EMBED)],
+        components: targetComponents(row.id),
+        allowedMentions: { users: [representative] }
+      });
+    } catch (error) {
+      targetBotWorkflow = false;
+      await pool.query("UPDATE alliances_applications SET target_bot_installed=FALSE WHERE id=$1", [row.id]);
+      console.error("[ALIANZAS] No se pudo enviar la solicitud al servidor destino; se usará confirmación por DM:", error);
+    }
+  }
   await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type,details) VALUES($1,$2,'submitted',$3::jsonb)",
-    [row.id, interaction.user.id, JSON.stringify({ reviewChannelId: review.id })]);
+    [row.id, interaction.user.id, JSON.stringify({ reviewChannelId: review.id, targetBotWorkflow })]);
   const rep = await interaction.client.users.fetch(representative).catch(() => null);
   const dmSent = await rep?.send({
     embeds: [makeEmbed("📨 Invitación a colaborar con " + interaction.guild.name,
       "El servidor **" + interaction.guild.name + "** ha enviado una propuesta de alianza con **" + serverName + "**.\n\n**Propuesta:**\n" + description +
-      "\n\nConfirma si aceptas esta colaboración. El equipo del servidor de origen también debe aprobarla.", config.embed_config || DEFAULT_EMBED)],
-    components: representativeComponents(row.id)
+      (targetBotWorkflow ? "\n\nLa solicitud también está pendiente de revisión por el equipo de tu servidor." : "\n\nConfirma si aceptas esta colaboración. El equipo del servidor de origen también debe aprobarla."),
+      config.embed_config || DEFAULT_EMBED)],
+    components: targetBotWorkflow ? [] : representativeComponents(row.id)
   }).then(() => true).catch(() => false) || false;
   await interaction.editReply(replyEmbed("✅ Solicitud enviada", "Tu propuesta se ha enviado al equipo para su revisión. " + (dmSent ? "El representante también ha recibido una solicitud de confirmación por mensaje privado." : "No se pudo enviar el mensaje privado al representante; el equipo deberá verificar la autorización manualmente.")));
 }
@@ -186,14 +214,56 @@ async function approve(interaction, id, manualVerification = false) {
     await interaction.editReply(replyEmbed("⚠️ Solicitud no disponible", "Esta solicitud ya se ha gestionado o no existe.", "#e0a12b"));
     return;
   }
-  if (!application.representative_accepted) {
+  const otherSideApproved = application.target_bot_installed
+    ? application.target_staff_approved
+    : application.representative_accepted;
+  if (!otherSideApproved) {
     await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type) VALUES($1,$2,'staff_approved')", [application.id, interaction.user.id]);
-    await interaction.editReply(replyEmbed("⏳ Aprobación del equipo registrada", "El equipo ha aprobado la propuesta. La alianza se activará cuando el representante confirme su aceptación."));
+    await interaction.editReply(replyEmbed("⏳ Aprobación del equipo registrada", application.target_bot_installed
+      ? "El equipo de este servidor ha aprobado la propuesta. La alianza se activará cuando el servidor de destino la apruebe."
+      : "El equipo ha aprobado la propuesta. La alianza se activará cuando el representante confirme su aceptación."));
     return;
   }
   const activated = (await pool.query("UPDATE alliances_applications SET status='active',updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *", [application.id])).rows[0];
   await activateAlliance(interaction, activated || application, config);
   await interaction.editReply(replyEmbed("✅ Alianza aprobada", "La alianza con **" + application.server_name + "** se ha activado."));
+}
+async function targetDecision(interaction, id, accepted) {
+  await interaction.deferReply({ ephemeral: true });
+  const application = (await pool.query(
+    "SELECT * FROM alliances_applications WHERE id=$1 AND target_guild_id=$2 AND target_bot_installed=TRUE AND status='pending'",
+    [id, interaction.guildId]
+  )).rows[0];
+  if (!application) {
+    await interaction.editReply(replyEmbed("⚠️ Solicitud no disponible", "Esta solicitud no existe o ya se ha gestionado.", "#e0a12b"));
+    return;
+  }
+  const config = await getConfig(interaction.guildId);
+  if (!await canManage(interaction, config)) {
+    await interaction.editReply(replyEmbed("🔒 Acceso restringido", "No tienes permisos para gestionar solicitudes de alianzas en este servidor.", "#e05252"));
+    return;
+  }
+  if (!accepted) {
+    await pool.query("UPDATE alliances_applications SET status='rejected',reviewed_by=$2,updated_at=NOW() WHERE id=$1 AND status='pending'", [id, interaction.user.id]);
+    await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type) VALUES($1,$2,'target_rejected')", [id, interaction.user.id]);
+    await interaction.editReply(replyEmbed("❌ Solicitud rechazada", "Has rechazado la propuesta de alianza."));
+    const applicant = await interaction.client.users.fetch(application.requester_id).catch(() => null);
+    await applicant?.send({ embeds: [makeEmbed("❌ Alianza rechazada", "El equipo de **" + interaction.guild.name + "** ha rechazado la propuesta.")] }).catch(() => {});
+    return;
+  }
+  await pool.query("UPDATE alliances_applications SET target_staff_approved=TRUE,updated_at=NOW() WHERE id=$1 AND status='pending'", [id]);
+  await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type) VALUES($1,$2,'target_approved')", [id, interaction.user.id]);
+  if (application.staff_approved) {
+    const sourceConfig = await getConfig(application.guild_id);
+    const sourceGuild = await interaction.client.guilds.fetch(application.guild_id).catch(() => null);
+    if (sourceGuild) {
+      const activated = (await pool.query("UPDATE alliances_applications SET status='active',updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *", [id])).rows[0];
+      if (activated) await activateAlliance({ guild: sourceGuild, client: interaction.client, user: interaction.user }, activated, sourceConfig || {});
+    }
+    await interaction.editReply(replyEmbed("✅ Alianza aprobada", "El equipo de ambos servidores ha aprobado la colaboración. La alianza está activa."));
+    return;
+  }
+  await interaction.editReply(replyEmbed("⏳ Aprobación registrada", "El equipo de este servidor ha aceptado. La alianza se activará cuando el servidor solicitante la apruebe."));
 }
 async function representativeDecision(interaction, id, accepted) {
   const application = (await pool.query(
@@ -267,7 +337,7 @@ export async function handleAlliancesInteraction(interaction) {
     else if (action === "nexus_alliance_approve") await approve(interaction, id);
     else if (action === "nexus_alliance_reject") await reject(interaction, id);
     else if (action === "nexus_alliance_rep_accept") await representativeDecision(interaction, id, true);
-    else if (action === "nexus_alliance_rep_reject") await representativeDecision(interaction, id, false);
+    else if (action === "nexus_alliance_rep_reject") await representativeDecision(interaction, id, false);\n    else if (action === "nexus_alliance_target_approve") await targetDecision(interaction, id, true);\n    else if (action === "nexus_alliance_target_reject") await targetDecision(interaction, id, false);
   } catch (error) {
     console.error("[ALIANZAS] Error procesando interacción:", error);
     const payload = replyEmbed("⚠️ No se pudo completar la acción", "Comprueba los permisos del bot y vuelve a intentarlo.", "#e05252");
