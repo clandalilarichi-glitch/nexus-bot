@@ -221,8 +221,8 @@ export async function restoreAlwaysOnRadios(client) {
   }
 }
 
-export async function handleRadioBotVoiceStateUpdate(oldState, newState) {
-  if (!newState.client?.user || newState.id !== newState.client.user.id) return;
+export async function handleRadioBotVoiceStateUpdate(oldState, newState, client) {
+  if (!client?.user || newState.id !== client.user.id) return;
   if (!oldState.channelId || newState.channelId) return;
   const guildId = newState.guild.id;
   const result = await pool.query(
@@ -233,7 +233,7 @@ export async function handleRadioBotVoiceStateUpdate(oldState, newState) {
   );
   if (result.rows[0]?.always_on !== true || result.rows[0]?.premium_status !== "premium_permanent") return;
   const timer = setTimeout(() => {
-    void restoreGuildAlwaysOnRadio(newState.client, guildId).catch(error =>
+    void restoreGuildAlwaysOnRadio(client, guildId).catch(error =>
       console.error(`[RADIO FM] Error reconectando emisión 24/7 de ${guildId}:`, error.message)
     );
   }, 5000);
