@@ -200,7 +200,7 @@ async function staffCommand(interaction,config,premium,subcommand) {
     const status=interaction.options.getString("estado");
     const limit=premium?50:15;
     const result=await pool.query("SELECT id,author_id,category,status,created_at FROM suggestions WHERE guild_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY created_at DESC LIMIT $3",[interaction.guildId,status,limit]);
-    const description=result.rows.map(row=>"**#"+row.id+"** · "+row.category+" · "+statusLabel(row.status)+" · "+(premium&&config.anonymousSuggestions?"Anónima":"<@"+row.author_id+">")+" · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay sugerencias para ese filtro.";
+    const description=(result.rows.map(row=>"**#"+row.id+"** · "+row.category+" · "+statusLabel(row.status)+" · "+(premium&&config.anonymousSuggestions?"Anónima":"<@"+row.author_id+">")+" · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay sugerencias para ese filtro.").slice(0,4000);
     return interaction.reply({embeds:[makeEmbed("📋 Sugerencias",description)],ephemeral:true,allowedMentions:{parse:[]}});
   }
   if(subcommand==="estadisticas") {
