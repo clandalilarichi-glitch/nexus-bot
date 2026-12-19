@@ -125,7 +125,7 @@ async function submitApplication(i) {
     !validId(representative)||(serverId&&!validId(serverId))||serverId===i.guildId||!proposal){
     await i.editReply(reply("❌ Datos no válidos","Revisa el nombre, invitación, ID del representante y el ID opcional del servidor.","#e05252"));return;
   }
-  const duplicate=await pool.query("SELECT id FROM affiliations_applications WHERE guild_id=$1 AND requester_id=$2 AND status='pending' LIMIT 1",[i.guildId,i.user.id]);
+  const duplicate=await pool.query("SELECT id FROM affiliations_applications WHERE guild_id=$1 AND status='pending' LIMIT 1",[i.guildId]);
   if(duplicate.rowCount){await i.editReply(reply("📨 Solicitud pendiente","Ya tienes una solicitud de afiliación pendiente.","#e0a12b"));return;}
   const recent=await pool.query("SELECT created_at FROM affiliations_applications WHERE guild_id=$1 AND created_at>NOW()-INTERVAL '3 days' ORDER BY created_at DESC LIMIT 1",[i.guildId]);
   if(recent.rowCount){
