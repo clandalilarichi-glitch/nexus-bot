@@ -11,7 +11,7 @@ export async function initializeTemporaryRolesDatabase() {
  id BIGSERIAL PRIMARY KEY, guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
  user_id VARCHAR(20) NOT NULL, role_id VARCHAR(20) NOT NULL, assigned_by VARCHAR(20) NOT NULL,
  reason VARCHAR(500) NOT NULL, starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), expires_at TIMESTAMPTZ NOT NULL,
- status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK(status IN ('active','scheduled','expired','revoked','failed')),
+ status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK(status IN ('active','scheduled','activating','expired','revoked','failed')),
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  ALTER TABLE temporary_role_assignments ADD COLUMN IF NOT EXISTS starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
  ALTER TABLE temporary_role_assignments DROP CONSTRAINT IF EXISTS temporary_role_assignments_status_check;
