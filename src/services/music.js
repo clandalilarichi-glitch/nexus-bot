@@ -97,7 +97,7 @@ export async function handleMusicInteraction(interaction) {
     const player = requirePlayer(interaction);
     if (player === false) return reply(interaction, "Debes estar en el mismo canal de voz que NEXUS BOT.");
     if (!player) return reply(interaction, "No hay ninguna sesión de Música activa.");
-    if (player.mode !== "music") return reply(interaction, "Radio FM está utilizando el reproductor. Gestiona esa emisión con los comandos /radio.");\n    if (player.mode !== "music") return reply(interaction, "Radio FM está utilizando el reproductor. Gestiona esa emisión con los comandos /radio.");
+    if (player.mode !== "music") return reply(interaction, "Radio FM está utilizando el reproductor. Gestiona esa emisión con los comandos /radio.");
     if (interaction.commandName === "pause") {
       await pausePlayer(player, true);
       return reply(interaction, "⏸️ Reproducción pausada.", false);
