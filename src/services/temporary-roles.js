@@ -125,7 +125,7 @@ async function revokeAssignment(interaction){
   const result=await pool.query("SELECT * FROM temporary_role_assignments WHERE id=$1 AND guild_id=$2 AND status IN ('active','scheduled','activating')",[id,interaction.guildId]);
   const assignment=result.rows[0];
   if(!assignment)return replyEmbed(interaction,{content:"No existe esa asignación activa o programada.",ephemeral:true});
-  if(assignment.status==="active"){
+  if(assignment.status==="active"||assignment.status==="activating"){
     const member=await interaction.guild.members.fetch(assignment.user_id).catch(()=>null);
     const role=await interaction.guild.roles.fetch(assignment.role_id).catch(()=>null);
     if(member?.roles.cache.has(assignment.role_id)){
@@ -191,13 +191,13 @@ export async function handleTemporaryRolesInteraction(interaction){
   }
 }
 async function markAssignmentFailed(id,message){
-  await pool.query("UPDATE temporary_role_assignments SET status='failed',reason=LEFT(reason || E'\\n[Incidencia] ' || $2,500),updated_at=NOW() WHERE id=$1 AND status='scheduled'",[id,String(message).slice(0,200)]);
+  await pool.query("UPDATE temporary_role_assignments SET status='failed',reason=LEFT(reason || E'\\n[Incidencia] ' || $2,500),updated_at=NOW() WHERE id=$1 AND status IN ('scheduled','activating')",[id,String(message).slice(0,200)]);
 }
 export async function processExpiredTemporaryRoles(client){
   if(processingTemporaryRoles)return 0;
   processingTemporaryRoles=true;
   try{
-  await pool.query("UPDATE temporary_role_assignments SET status='expired',updated_at=NOW() WHERE status='scheduled' AND expires_at<=NOW()");
+  await pool.query("UPDATE temporary_role_assignments SET status='expired',updated_at=NOW() WHERE status IN ('scheduled','activating') AND expires_at<=NOW()");
   const scheduled=await pool.query("SELECT * FROM temporary_role_assignments WHERE status IN ('scheduled','activating') AND starts_at<=NOW() AND expires_at>NOW() ORDER BY starts_at LIMIT 100");
   for(const assignment of scheduled.rows){
     const guild=client.guilds.cache.get(assignment.guild_id);
