@@ -104,6 +104,9 @@ import { syncMinigamesConfigurations } from "./services/minigames-config-sync.js
 import { processVoteEvents } from "./services/votes-sync.js";
 import { afkCommandDefinitions, handleAfkInteraction, handleAfkMessage } from "./services/afk.js";
 import { syncAfkConfigurations } from "./services/afk-config-sync.js";
+import { initializeAiDatabase } from "./database/ai.js";
+import { aiCommandDefinitions, handleAiInteraction } from "./services/ai.js";
+import { syncAiConfigurations } from "./services/ai-config-sync.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -158,6 +161,7 @@ let minigamesTimer = null;
 let minigamesSyncTimer = null;
 let votesSyncTimer = null;
 let afkSyncTimer = null;
+let aiSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
 let voiceActivityTimer = null;
@@ -216,7 +220,7 @@ client.once("ready", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -278,6 +282,7 @@ client.once("ready", async (readyClient) => {
   await syncBoostersConfigurations();
   await syncVotesConfigurations();
   await syncAfkConfigurations(readyClient);
+  await syncAiConfigurations(readyClient);
   await processVoteEvents(readyClient);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
@@ -359,6 +364,7 @@ client.once("ready", async (readyClient) => {
   boostersSyncTimer.unref?.();
   if (votesSyncTimer) clearInterval(votesSyncTimer);
   if (afkSyncTimer) clearInterval(afkSyncTimer);
+  if (aiSyncTimer) clearInterval(aiSyncTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
@@ -412,6 +418,8 @@ client.once("ready", async (readyClient) => {
   calendarSyncTimer.unref?.();
   void processCalendarEvents(client).catch(error => console.error("[CALENDARIO] Error en el programador inicial:", error));
   afkSyncTimer = setInterval(() => { void syncAfkConfigurations(client); }, 60000);
+  aiSyncTimer = setInterval(() => { void syncAiConfigurations(client); }, 60000);
+  aiSyncTimer.unref?.();
   afkSyncTimer.unref?.();
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
   votesSyncTimer.unref?.();
@@ -496,6 +504,7 @@ client.on("interactionCreate", (interaction) => {
   void handleConfessionsInteraction(interaction).catch(error => console.error("[CONFESIONES] Error procesando interacción:", error));
   void handleMinigamesInteraction(interaction).catch(error => console.error("[MINIJUEGOS] Error procesando interacción:", error));
   void handleAfkInteraction(interaction).catch(error => console.error("[AFK] Error procesando comando:", error));
+  void handleAiInteraction(interaction).catch(error => console.error("[IA] Error procesando comando:", error));
   void handleEconomyInteraction(interaction);
   void handleEconomyExtraInteraction(interaction);
   void handleEconomyCasinoInteraction(interaction);
@@ -721,6 +730,7 @@ async function start() {
     await initializeConfessionsDatabase();
     await initializeMinigamesDatabase();
     await initializeAfkDatabase();
+    await initializeAiDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
