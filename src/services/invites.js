@@ -210,10 +210,10 @@ async function sendConfiguredMessage(guild, channelId, content, imageUrl) {
     return;
   }
   const safeImageUrl = getSafeInviteImageUrl(imageUrl);
-  const payload = safeImageUrl
-    ? { embeds: [new EmbedBuilder().setDescription(content).setImage(safeImageUrl)], allowedMentions: { parse: [], users: [] } }
-    : { content, allowedMentions: { parse: [], users: [] } };
-  await channel.send(payload);
+  const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("👋 NEXUS BOT · Comunidad")
+    .setDescription(String(content).slice(0, 4000)).setTimestamp();
+  if (safeImageUrl) embed.setImage(safeImageUrl);
+  await channel.send({ embeds: [embed], allowedMentions: { parse: [], users: [] } });
 }
 
 function welcomeText(template, member, inviter) {
