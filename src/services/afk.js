@@ -26,6 +26,15 @@ function afkEmbed(title, description, color = 0x5865f2) {
     .setTimestamp();
 }
 
+function renderPremiumTemplate(template, values, fallback) {
+  if (typeof template !== "string" || !template.trim()) return fallback;
+  return template
+    .replaceAll("{user}", values.user || "")
+    .replaceAll("{reason}", values.reason || "Sin motivo indicado")
+    .replaceAll("{duration}", values.duration || "menos de un minuto")
+    .slice(0, 4000);
+}
+
 export async function handleAfkInteraction(interaction) {
   if (!interaction.isChatInputCommand() || interaction.commandName !== "afk") return;
   if (!interaction.inGuild()) {
@@ -75,8 +84,12 @@ export async function handleAfkMessage(message) {
       const duration = minutes >= 60
         ? `${Math.floor(minutes / 60)} h ${minutes % 60} min`
         : minutes > 0 ? `${minutes} min` : `${elapsed} s`;
+      const fallback = `<@${message.author.id}> ya no está en modo AFK.\n**Tiempo de ausencia:** ${duration}`;
+      const description = config.isPremium
+        ? renderPremiumTemplate(config.return_message, { user: `<@${message.author.id}>`, duration }, fallback)
+        : fallback;
       await message.channel.send({
-        embeds: [afkEmbed("☀️ ¡Bienvenido/a de vuelta!", `<@${message.author.id}> ya no está en modo AFK.\n**Tiempo de ausencia:** ${duration}`)],
+        embeds: [afkEmbed("☀️ ¡Bienvenido/a de vuelta!", description)],
         allowedMentions: { users: [message.author.id], parse: [] }
       }).catch(error => console.error("[AFK] No se pudo anunciar el regreso:", error));
     }
@@ -112,7 +125,10 @@ export async function handleAfkMessage(message) {
     const lines = available.map(row => {
       const since = Math.max(0, Math.floor((now - new Date(row.since).getTime()) / 60000));
       const duration = since >= 60 ? `${Math.floor(since / 60)} h ${since % 60} min` : `${since} min`;
-      return `<@${row.user_id}> — ${row.reason}\n**Tiempo AFK:** ${duration}`;
+      const fallback = `<@${row.user_id}> — ${row.reason}\n**Tiempo AFK:** ${duration}`;
+      return config.isPremium
+        ? renderPremiumTemplate(config.mention_message, { user: `<@${row.user_id}>`, reason: row.reason, duration }, fallback)
+        : fallback;
     });
     await message.reply({
       embeds: [afkEmbed("🌙 Miembro/s en modo AFK", lines.join("\n\n"))],
