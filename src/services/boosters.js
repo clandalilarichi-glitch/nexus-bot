@@ -17,7 +17,7 @@ async function getConfig(guildId) {
   return result.rows[0]||null;
 }
 async function hasPermanentPremium(guildId) {
-  const result=await pool.query("SELECT premium_status FROM guild_settings WHERE id=$1",[guildId]);
+  const result=await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id=$1",[guildId]);
   return result.rows[0]?.premium_status==="premium_permanent";
 }
 function renderMessage(template,member,boostCount) {
