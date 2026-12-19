@@ -248,18 +248,17 @@ async function managementCommand(i){
   if(sub==="responder"){
     const id=i.options.getString("id",true);
     const information=i.options.getString("informacion",true).trim();
-    const row=(await pool.query("SELECT * FROM affiliations_applications WHERE id=$1 AND guild_id=$2 AND status='pending'",[id,i.guildId])).rows[0];
-    if(!row||![row.requester_id,row.representative_user_id].includes(i.user.id)){await i.editReply(reply("🔒 Solicitud no disponible","Solo el solicitante o su representante pueden responder a una solicitud pendiente.","#e05252"));return;}
-    const reviewChannel=c?.review_channel_id?await i.guild.channels.fetch(c.review_channel_id).catch(()=>null):null;
-    if(reviewChannel?.isTextBased()&&!reviewChannel.isDMBased())await reviewChannel.send({embeds:[makeEmbed("📩 Información adicional · Solicitud #"+id,"**Servidor:** "+row.server_name+"\\n**Respuesta de:** <@"+i.user.id+">\\n\\n"+information,c?.embed_config)],allowedMentions:{parse:[]}});
-    if(row.requires_partner_approval&&row.server_id){
-      const partnerConfig=await getConfig(row.server_id);
-      const partnerGuild=await i.client.guilds.fetch(row.server_id).catch(()=>null);
-      const partnerChannel=partnerGuild&&partnerConfig?.review_channel_id?await partnerGuild.channels.fetch(partnerConfig.review_channel_id).catch(()=>null):null;
-      if(partnerChannel?.isTextBased()&&!partnerChannel.isDMBased())await partnerChannel.send({embeds:[makeEmbed("📩 Información adicional · Solicitud #"+id,"**Servidor:** "+row.server_name+"\\n**Respuesta de:** <@"+i.user.id+">\\n\\n"+information,partnerConfig?.embed_config)],allowedMentions:{parse:[]}});
+    const row=(await pool.query("SELECT * FROM affiliations_applications WHERE id=$1 AND status='pending'",[id])).rows[0];
+    const allowedGuilds=row?[row.guild_id,row.server_id].filter(Boolean):[];
+    if(!row||!allowedGuilds.includes(i.guildId)||![row.requester_id,row.representative_user_id].includes(i.user.id)){await i.editReply(reply("🔒 Solicitud no disponible","Solo el solicitante o su representante pueden responder desde uno de los servidores participantes.","#e05252"));return;}
+    for(const guildId of [...new Set(allowedGuilds)]){
+      const targetConfig=await getConfig(guildId);
+      const targetGuild=await i.client.guilds.fetch(guildId).catch(()=>null);
+      const targetChannel=targetGuild&&targetConfig?.review_channel_id?await targetGuild.channels.fetch(targetConfig.review_channel_id).catch(()=>null):null;
+      if(targetChannel?.isTextBased()&&!targetChannel.isDMBased())await targetChannel.send({embeds:[makeEmbed("📩 Información adicional · Solicitud #"+id,"**Servidor:** "+row.server_name+"\\n**Respuesta de:** <@"+i.user.id+">\\n\\n"+information,targetConfig?.embed_config)],allowedMentions:{parse:[]}});
     }
-    await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'applicant_response',$3::jsonb)",[id,i.user.id,JSON.stringify({information})]);
-    await i.editReply(reply("✅ Información enviada","Tu respuesta se ha enviado al equipo que revisa la solicitud."));
+    await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'applicant_response',$3::jsonb)",[id,i.user.id,JSON.stringify({information,guildId:i.guildId})]);
+    await i.editReply(reply("✅ Información enviada","Tu respuesta se ha enviado a los equipos que revisan la solicitud."));
     return;
   }
   if(!await canManage(i,c)){await i.editReply(reply("🔒 Acceso restringido","Solo el propietario, administradores o el equipo autorizado pueden gestionar Afiliaciones.","#e05252"));return;}
