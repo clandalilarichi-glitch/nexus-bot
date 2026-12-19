@@ -106,7 +106,7 @@ export async function consumeAiUsage(guildId, userId, dailyLimit, timeZone = "Eu
 }
 
 export async function refundAiUsage(guildId, userId, usageDate) {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(usageDate || "")) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(usageDate || "")) return false;
   const result = await pool.query(
     `UPDATE ai_usage
      SET request_count = GREATEST(0, request_count - 1), updated_at = NOW()
