@@ -307,10 +307,12 @@ export async function handleAffiliationsInteraction(i){
 
 export async function runAffiliationsAutomations(client) {
   const pending=(await pool.query(`
-    SELECT a.id,a.guild_id,a.requester_id,a.server_name,a.created_at,
-      s.review_channel_id,s.embed_config
+    SELECT a.id,a.guild_id,a.server_id,a.requester_id,a.server_name,a.created_at,
+      a.requires_partner_approval,a.requester_approved_by,a.partner_approved_by,
+      s.review_channel_id,s.embed_config,ps.review_channel_id AS partner_review_channel_id
     FROM affiliations_applications a
     JOIN affiliations_settings s ON s.guild_id=a.guild_id AND s.enabled=TRUE
+    LEFT JOIN affiliations_settings ps ON ps.guild_id=a.server_id AND ps.enabled=TRUE
     JOIN guild_settings gs ON gs.guild_id=a.guild_id AND gs.premium_status='premium_permanent'
     WHERE a.status='pending'
       AND s.premium_options @> '{"automations":true}'::jsonb
@@ -323,10 +325,17 @@ export async function runAffiliationsAutomations(client) {
   for(const item of pending){
     try{
       const guild=await client.guilds.fetch(item.guild_id).catch(()=>null);
-      const channel=guild&&item.review_channel_id?await guild.channels.fetch(item.review_channel_id).catch(()=>null):null;
       const embed=makeEmbed("⏰ Recordatorio de afiliación pendiente",
         "La solicitud **#"+item.id+" · "+item.server_name+"** lleva más de 24 horas pendiente de revisión.",item.embed_config);
-      if(channel?.isTextBased()&&!channel.isDMBased())await channel.send({embeds:[embed],allowedMentions:{parse:[]}});
+      if(!item.requester_approved_by&&guild&&item.review_channel_id){
+        const channel=await guild.channels.fetch(item.review_channel_id).catch(()=>null);
+        if(channel?.isTextBased()&&!channel.isDMBased())await channel.send({embeds:[embed],allowedMentions:{parse:[]}});
+      }
+      if(item.requires_partner_approval&&!item.partner_approved_by&&item.server_id&&item.partner_review_channel_id){
+        const partnerGuild=await client.guilds.fetch(item.server_id).catch(()=>null);
+        const partnerChannel=partnerGuild?await partnerGuild.channels.fetch(item.partner_review_channel_id).catch(()=>null):null;
+        if(partnerChannel?.isTextBased()&&!partnerChannel.isDMBased())await partnerChannel.send({embeds:[embed],allowedMentions:{parse:[]}});
+      }
       const applicant=await client.users.fetch(item.requester_id).catch(()=>null);
       await applicant?.send({embeds:[makeEmbed("⏰ Tu solicitud sigue pendiente",
         "La solicitud de afiliación **#"+item.id+" · "+item.server_name+"** continúa pendiente de revisión en **"+(guild?.name||"el servidor")+"**.",item.embed_config)]}).catch(()=>{});
