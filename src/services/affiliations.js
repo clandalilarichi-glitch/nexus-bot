@@ -116,7 +116,7 @@ async function submitApplication(i) {
   if(!review?.isTextBased()||review.isDMBased()){await i.editReply(reply("⚠️ Falta el canal de revisión","Configura un canal privado de revisión en NEXUS CONTROL.","#e0a12b"));return;}
   const partnerGuild=serverId?await i.client.guilds.fetch(serverId).catch(()=>null):null;
   const partnerConfig=partnerGuild?await getConfig(serverId):null;
-  const requiresPartnerApproval=!!(partnerGuild&&partnerConfig?.enabled&&partnerConfig.review_channel_id);
+  const requiresPartnerApproval=!!(partnerGuild&&partnerConfig?.review_channel_id);
   const partnerReview=requiresPartnerApproval?await partnerGuild.channels.fetch(partnerConfig.review_channel_id).catch(()=>null):null;
   if(requiresPartnerApproval&&(!partnerReview?.isTextBased()||partnerReview.isDMBased())){
     await i.editReply(reply("⚠️ Revisión del otro servidor no disponible","El servidor destinatario tiene Afiliaciones activado, pero su canal de revisión no está disponible. Pide que revise su configuración.","#e0a12b"));return;
@@ -156,8 +156,9 @@ async function reviewAction(i,id,action,side="requester") {
     const requesterGuild=await i.client.guilds.fetch(row.guild_id).catch(()=>null);
     const requesterConfig=await getConfig(row.guild_id);
     const partnerGuild=row.server_id?await i.client.guilds.fetch(row.server_id).catch(()=>null):null;
+    const partnerConfig=row.server_id?await getConfig(row.server_id):null;
     const notice=makeEmbed("❌ Afiliación rechazada","La solicitud de **"+row.server_name+"** ha sido rechazada por el equipo de **"+i.guild.name+"**.",config?.embed_config);
-    for(const [g,cfg] of [[requesterGuild,requesterConfig],[partnerGuild,config]]){
+    for(const [g,cfg] of [[requesterGuild,requesterConfig],[partnerGuild,partnerConfig]]){
       const ch=g&&cfg?.announcement_channel_id?await g.channels.fetch(cfg.announcement_channel_id).catch(()=>null):null;
       if(ch?.isTextBased()&&!ch.isDMBased())await ch.send({embeds:[notice],allowedMentions:{parse:[]}});
     }
