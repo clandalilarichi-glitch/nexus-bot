@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 import { getGuildSettings } from "../database/guilds.js";
@@ -457,7 +458,7 @@ async function handleInviteStats(interaction) {
       { name: "Salidas", value: String(stats.left), inline: true },
       { name: "Reincorporaciones", value: String(stats.rejoins), inline: true }
     );
-  await interaction.reply({ embeds: [embed], ephemeral: false });
+  await replyEmbed(interaction, { embeds: [embed], ephemeral: false });
 }
 
 async function handleInviteVanity(interaction) {
@@ -477,20 +478,20 @@ async function handleInviteVanity(interaction) {
   const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("Insignia Vanity · " + interaction.guild.name)
     .setDescription(settings?.vanity_enabled ? "Distintivo colectivo del crecimiento de este servidor." : "La progresión Vanity está desactivada en este servidor.")
     .addFields(fields);
-  await interaction.reply({ embeds: [embed], ephemeral: false });
+  await replyEmbed(interaction, { embeds: [embed], ephemeral: false });
 }
 
 async function handleInviteTop(interaction) {
   const rows = await getInviteLeaderboard(interaction.guildId, 10);
   if (!rows.length) {
-    await interaction.reply({ content: "Todavía no hay invitaciones registradas.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Todavía no hay invitaciones registradas.", ephemeral: true });
     return;
   }
   const lines = rows.map((row, index) =>
     "**" + (index + 1) + ".** <@" + row.inviter_id + "> — " + row.active_invites + " dentro · " + row.total_invites + " invitaciones"
   );
   const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("Top de invitadores").setDescription(lines.join("\n"));
-  await interaction.reply({ embeds: [embed] });
+  await replyEmbed(interaction, { embeds: [embed] });
 }
 
 export async function handleInvitesInteraction(interaction) {
@@ -502,7 +503,7 @@ export async function handleInvitesInteraction(interaction) {
   } catch (error) {
     console.error("[INVITACIONES] Error en /invites:", error);
     const message = "No se pudo consultar el sistema de invitaciones.";
-    if (interaction.replied || interaction.deferred) await interaction.followUp({ content: message, ephemeral: true }).catch(() => {});
-    else await interaction.reply({ content: message, ephemeral: true }).catch(() => {});
+    if (interaction.replied || interaction.deferred) await followUpEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+    else await replyEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
   }
 }
