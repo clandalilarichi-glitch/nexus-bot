@@ -28,6 +28,10 @@ const reply = (title, description, color = "#397de8") => ({
 async function getConfig(guildId) {
   return (await pool.query("SELECT * FROM affiliations_settings WHERE guild_id=$1", [guildId])).rows[0] || null;
 }
+async function hasPermanentPremium(guildId) {
+  const result=await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id=$1",[guildId]);
+  return result.rows[0]?.premium_status==="premium_permanent";
+}
 async function canManage(i, config) {
   if (i.user.id === i.guild.ownerId) return true;
   const member = await i.guild.members.fetch(i.user.id).catch(() => null);
@@ -216,16 +220,30 @@ async function managementCommand(i){
   const sub=i.options.getSubcommand();
   if(sub==="activas"||sub==="historial"){
     const limit=i.options.getInteger("limite")||10;
-    const where=sub==="activas"?"AND status='approved'":"";
-    const rows=(await pool.query("SELECT id,server_name,status,created_at,updated_at,end_reason FROM affiliations_applications WHERE guild_id=$1 "+where+" ORDER BY updated_at DESC LIMIT $2",[i.guildId,limit])).rows;
-    await i.editReply({embeds:[makeEmbed(sub==="activas"?"🤝 Afiliaciones activas":"📚 Historial de afiliaciones",rows.length?rows.map(r=>"**#"+r.id+" · "+r.server_name+"** — "+r.status+" · "+date(r.updated_at||r.created_at)+(r.end_reason?"\nMotivo: "+r.end_reason:"")).join("\n\n"):"No hay registros.",c?.embed_config)]});return;
+    const status=i.options.getString("estado");
+    const search=i.options.getString("buscar")?.trim()||"";
+    if((status||search)&&!(await hasPermanentPremium(i.guildId)&&c?.premium_options?.advanced_filters)){
+      await i.editReply(reply("🔒 Función PREMIUM","Los filtros avanzados del historial requieren NEXUS BOT PREMIUM y tenerlos activados en NEXUS CONTROL.","#e0a12b"));return;
+    }
+    const clauses=["guild_id=$1"],values=[i.guildId];
+    if(sub==="activas")clauses.push("status='approved'");
+    if(status){values.push(status);clauses.push("status=$"+values.length);}
+    if(search){values.push("%"+search+"%");clauses.push("server_name ILIKE $"+values.length);}
+    values.push(limit);
+    const rows=(await pool.query("SELECT id,server_name,status,created_at,updated_at,end_reason FROM affiliations_applications WHERE "+clauses.join(" AND ")+" ORDER BY updated_at DESC LIMIT $"+values.length,values)).rows;
+    await i.editReply({embeds:[makeEmbed(sub==="activas"?"🤝 Afiliaciones activas":"📚 Historial de afiliaciones",rows.length?rows.map(r=>"**#"+r.id+" · "+r.server_name+"** — "+r.status+" · "+date(r.updated_at||r.created_at)+(r.end_reason?"\\nMotivo: "+r.end_reason:"")).join("\\n\\n"):"No hay registros.",c?.embed_config)]});return;
   }
   if(sub==="estadisticas"){
     const r=(await pool.query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE status='pending')::int pending,COUNT(*) FILTER(WHERE status='approved')::int approved,COUNT(*) FILTER(WHERE status='rejected')::int rejected,COUNT(*) FILTER(WHERE status='closed')::int closed FROM affiliations_applications WHERE guild_id=$1",[i.guildId])).rows[0];
-    await i.editReply({embeds:[makeEmbed("📊 Estadísticas de Afiliaciones","Resumen de solicitudes.",c?.embed_config).addFields(
+    const embed=makeEmbed("📊 Estadísticas de Afiliaciones","Resumen de solicitudes.",c?.embed_config).addFields(
       {name:"Total",value:String(r.total),inline:true},{name:"Pendientes",value:String(r.pending),inline:true},
       {name:"Aprobadas",value:String(r.approved),inline:true},{name:"Rechazadas",value:String(r.rejected),inline:true},
-      {name:"Cerradas",value:String(r.closed),inline:true})]});return;
+      {name:"Cerradas",value:String(r.closed),inline:true});
+    if(await hasPermanentPremium(i.guildId)&&c?.premium_options?.expanded_stats){
+      const extra=(await pool.query("SELECT ROUND(100.0*COUNT(*) FILTER(WHERE status IN ('approved','closed'))/NULLIF(COUNT(*) FILTER(WHERE status<>'pending'),0),1) approval_rate,COUNT(*) FILTER(WHERE created_at>=date_trunc('month',NOW()))::int this_month,ROUND(AVG(EXTRACT(EPOCH FROM (updated_at-created_at))/3600) FILTER(WHERE status<>'pending'),1) avg_hours FROM affiliations_applications WHERE guild_id=$1",[i.guildId])).rows[0];
+      embed.addFields({name:"Tasa de aprobación",value:(extra.approval_rate??0)+"%",inline:true},{name:"Solicitudes este mes",value:String(extra.this_month),inline:true},{name:"Tiempo medio de resolución",value:extra.avg_hours===null?"Sin datos":extra.avg_hours+" h",inline:true});
+    }
+    await i.editReply({embeds:[embed]});return;
   }
   if(sub==="cerrar"){
     const id=i.options.getString("id",true),reason=i.options.getString("motivo",true).trim();
@@ -240,7 +258,10 @@ async function managementCommand(i){
 }
 export const affiliationsCommandDefinitions=[new SlashCommandBuilder().setName("afiliaciones").setDescription("Gestionar las afiliaciones del servidor.")
   .addSubcommand(s=>s.setName("activas").setDescription("Consultar afiliaciones aprobadas."))
-  .addSubcommand(s=>s.setName("historial").setDescription("Consultar solicitudes y afiliaciones.").addIntegerOption(o=>o.setName("limite").setDescription("Registros (1 a 20).").setMinValue(1).setMaxValue(20)))
+  .addSubcommand(s=>s.setName("historial").setDescription("Consultar solicitudes y afiliaciones.")
+    .addIntegerOption(o=>o.setName("limite").setDescription("Registros (1 a 20).").setMinValue(1).setMaxValue(20))
+    .addStringOption(o=>o.setName("estado").setDescription("Filtrar por estado (PREMIUM).").addChoices({name:"Pendiente",value:"pending"},{name:"Aprobada",value:"approved"},{name:"Rechazada",value:"rejected"},{name:"Cerrada",value:"closed"}))
+    .addStringOption(o=>o.setName("buscar").setDescription("Buscar por nombre (PREMIUM).").setMaxLength(100)))
   .addSubcommand(s=>s.setName("estadisticas").setDescription("Ver estadísticas de Afiliaciones."))
   .addSubcommand(s=>s.setName("cerrar").setDescription("Cerrar una afiliación aprobada.").addStringOption(o=>o.setName("id").setDescription("ID interno.").setRequired(true)).addStringOption(o=>o.setName("motivo").setDescription("Motivo del cierre.").setRequired(true).setMaxLength(1000)))
 ].map(c=>c.toJSON());
