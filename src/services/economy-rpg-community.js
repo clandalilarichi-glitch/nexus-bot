@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 import { recordRpgMissionProgress } from "./economy.js";
@@ -110,8 +111,8 @@ async function addClubXp(client,club,amount,base){
 async function replyError(interaction,error,tag){
   console.error("[ECONOMÍA RPG "+tag+"]",error);
   const content=error instanceof Error?error.message:"No se pudo completar la operación.";
-  if(interaction.deferred||interaction.replied) await interaction.followUp({content,ephemeral:true}).catch(()=>{});
-  else await interaction.reply({content,ephemeral:true}).catch(()=>{});
+  if(interaction.deferred||interaction.replied) await followUpEmbed(interaction, {content,ephemeral:true}).catch(()=>{});
+  else await replyEmbed(interaction, {content,ephemeral:true}).catch(()=>{});
 }
 async function withTransaction(fn){
   const client=await pool.connect();
@@ -121,10 +122,10 @@ async function withTransaction(fn){
 }
 async function handleClub(interaction,sub,config){
   const userId=interaction.user.id,guildId=interaction.guildId;
-  if(!guildId||!config.enabled||!config.clubs.enabled) return interaction.reply({content:"Los Clubs RPG están desactivados en este servidor.",ephemeral:true});
+  if(!guildId||!config.enabled||!config.clubs.enabled) return replyEmbed(interaction, {content:"Los Clubs RPG están desactivados en este servidor.",ephemeral:true});
   if(sub==="create"){
     const name=interaction.options.getString("nombre",true).trim(),description=interaction.options.getString("descripcion")||"";
-    if(name.length<3) return interaction.reply({content:"El nombre del club debe tener al menos 3 caracteres.",ephemeral:true});
+    if(name.length<3) return replyEmbed(interaction, {content:"El nombre del club debe tener al menos 3 caracteres.",ephemeral:true});
     const result=await withTransaction(async client=>{
       await ensureWallet(client,userId);
       await client.query("SELECT user_id FROM economy_profiles WHERE user_id=$1 FOR UPDATE",[userId]);
@@ -138,7 +139,7 @@ async function handleClub(interaction,sub,config){
       await client.query("INSERT INTO economy_club_members(club_id,user_id,role_key) VALUES($1,$2,'owner')",[clubId,userId]);
       return {clubId,balance:paid};
     });
-    return interaction.reply({content:"🏰 Club **"+name+"** creado. ID: `"+result.clubId+"`. Saldo global: **"+result.balance.toLocaleString("es-ES")+"** monedas.",ephemeral:false});
+    return replyEmbed(interaction, {content:"🏰 Club **"+name+"** creado. ID: `"+result.clubId+"`. Saldo global: **"+result.balance.toLocaleString("es-ES")+"** monedas.",ephemeral:false});
   }
   if(sub==="join"){
     const name=interaction.options.getString("club",true).trim();
@@ -155,7 +156,7 @@ async function handleClub(interaction,sub,config){
       if(Number(count.rows[0].count)>=maxMembers) throw new Error("Este club ha alcanzado su límite de miembros.");
       await client.query("INSERT INTO economy_club_members(club_id,user_id,role_key) VALUES($1,$2,'member')",[club.rows[0].club_id,userId]);
     });
-    return interaction.reply({content:"Te has unido al club **"+name+"**.",ephemeral:false});
+    return replyEmbed(interaction, {content:"Te has unido al club **"+name+"**.",ephemeral:false});
   }
   if(sub==="leave"){
     const result=await withTransaction(async client=>{
@@ -165,7 +166,7 @@ async function handleClub(interaction,sub,config){
       await client.query("DELETE FROM economy_club_members WHERE club_id=$1 AND user_id=$2",[member.club_id,userId]);
       return member.name;
     });
-    return interaction.reply({content:"Has salido del club **"+result+"**.",ephemeral:true});
+    return replyEmbed(interaction, {content:"Has salido del club **"+result+"**.",ephemeral:true});
   }
   if(sub==="disband"){
     const result=await withTransaction(async client=>{
@@ -186,11 +187,11 @@ async function handleClub(interaction,sub,config){
       await client.query("DELETE FROM economy_clubs WHERE club_id=$1",[club.club_id]);
       return {name:club.name,refund:bank,items:Number(storage.rows[0].total),itemTypes:Number(storage.rows[0].item_types)};
     });
-    return interaction.reply({content:"El club **"+result.name+"** ha sido disuelto.\n• Reembolso al monedero global: "+result.refund.toLocaleString("es-ES")+" monedas.\n• Objetos transferidos al inventario global: "+result.items.toLocaleString("es-ES")+" unidades de "+result.itemTypes.toLocaleString("es-ES")+" tipos.",ephemeral:false});
+    return replyEmbed(interaction, {content:"El club **"+result.name+"** ha sido disuelto.\n• Reembolso al monedero global: "+result.refund.toLocaleString("es-ES")+" monedas.\n• Objetos transferidos al inventario global: "+result.items.toLocaleString("es-ES")+" unidades de "+result.itemTypes.toLocaleString("es-ES")+" tipos.",ephemeral:false});
   }
   if(sub==="storage"){
     const member=await getMembership(pool,userId);
-    if(!member)return interaction.reply({content:"No perteneces a ningún club.",ephemeral:true});
+    if(!member)return replyEmbed(interaction, {content:"No perteneces a ningún club.",ephemeral:true});
     const [result,upgrade,totalResult]=await Promise.all([
       pool.query("SELECT s.item_key,s.quantity,i.name FROM economy_club_storage s JOIN economy_items i USING(item_key) WHERE s.club_id=$1 AND s.quantity>0 ORDER BY i.name LIMIT 15",[member.club_id]),
       pool.query("SELECT level FROM economy_club_upgrades WHERE club_id=$1 AND upgrade_key='storage'",[member.club_id]),
@@ -199,14 +200,14 @@ async function handleClub(interaction,sub,config){
     const capacity=1000+Number(upgrade.rows[0]?.level||0)*5000;
     const total=Number(totalResult.rows[0].total);
     const lines=result.rows.map(row=>"• **"+row.name+"** × "+Number(row.quantity).toLocaleString("es-ES"));
-    return interaction.reply({content:("📦 **Almacén de "+member.name+"** · "+total.toLocaleString("es-ES")+"/"+capacity.toLocaleString("es-ES")+" unidades\n"+(lines.join("\n")||"Está vacío.")+(result.rowCount===15?"\nMostrando los primeros 15 objetos.":"")).slice(0,1850),ephemeral:true});
+    return replyEmbed(interaction, {content:("📦 **Almacén de "+member.name+"** · "+total.toLocaleString("es-ES")+"/"+capacity.toLocaleString("es-ES")+" unidades\n"+(lines.join("\n")||"Está vacío.")+(result.rowCount===15?"\nMostrando los primeros 15 objetos.":"")).slice(0,1850),ephemeral:true});
   }
   if(sub==="info"){
     const name=interaction.options.getString("club");
     const result=name
       ? await pool.query("SELECT c.*,COUNT(m.user_id)::int AS members FROM economy_clubs c LEFT JOIN economy_club_members m USING(club_id) WHERE lower(c.name)=lower($1) GROUP BY c.club_id",[name])
       : await pool.query("SELECT c.*,COUNT(m.user_id)::int AS members FROM economy_clubs c LEFT JOIN economy_club_members m USING(club_id) WHERE c.club_id=(SELECT club_id FROM economy_club_members WHERE user_id=$1 LIMIT 1) GROUP BY c.club_id",[userId]);
-    if(!result.rowCount) return interaction.reply({content:"No se encontró el club.",ephemeral:true});
+    if(!result.rowCount) return replyEmbed(interaction, {content:"No se encontró el club.",ephemeral:true});
     const c=result.rows[0];
     const upgrades=await pool.query("SELECT upgrade_key,level FROM economy_club_upgrades WHERE club_id=$1 ORDER BY upgrade_key",[c.club_id]);
     const members=await pool.query("SELECT user_id,role_key FROM economy_club_members WHERE club_id=$1 ORDER BY CASE role_key WHEN 'owner' THEN 0 WHEN 'officer' THEN 1 ELSE 2 END,joined_at LIMIT 20",[c.club_id]);
@@ -216,12 +217,12 @@ async function handleClub(interaction,sub,config){
     const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("🏰 "+c.name).setDescription(c.description||"Sin descripción.")
       .addFields({name:"Nivel",value:String(c.level),inline:true},{name:"XP",value:Number(c.xp).toLocaleString("es-ES"),inline:true},{name:"Miembros",value:String(c.members),inline:true},{name:"Banco",value:Number(c.bank_balance).toLocaleString("es-ES")+" 🪙",inline:true},{name:"Almacén",value:Number(storageTotal.rows[0].total).toLocaleString("es-ES")+"/"+storageCapacity.toLocaleString("es-ES"),inline:true},{name:"Cargos",value:members.rows.map(x=>"<@"+x.user_id+"> · "+x.role_key).join("\n")||"Sin miembros",inline:false},{name:"Mejoras",value:upgrades.rows.map(x=>x.upgrade_key+" Nv. "+x.level).join("\n")||"Ninguna",inline:false})
       .setFooter({text:"ID "+c.club_id});
-    return interaction.reply({embeds:[embed],ephemeral:false});
+    return replyEmbed(interaction, {embeds:[embed],ephemeral:false});
   }
   if(sub==="top"){
     const result=await pool.query("SELECT name,level,xp,bank_balance,(SELECT COUNT(*) FROM economy_club_members m WHERE m.club_id=c.club_id)::int AS members FROM economy_clubs c ORDER BY level DESC,xp DESC LIMIT 10");
     const lines=result.rows.map((x,i)=>"`"+(i+1)+".` **"+x.name+"** · Nv. "+x.level+" · "+x.members+" miembros · "+Number(x.bank_balance).toLocaleString("es-ES")+" 🪙");
-    return interaction.reply({content:lines.join("\n")||"Todavía no hay clubs.",ephemeral:false});
+    return replyEmbed(interaction, {content:lines.join("\n")||"Todavía no hay clubs.",ephemeral:false});
   }
   if(sub==="deposit"||sub==="withdraw"){
     const amount=interaction.options.getInteger("cantidad",true);
@@ -249,7 +250,7 @@ async function handleClub(interaction,sub,config){
       return club.name;
     });
     if(sub==="deposit")await recordRpgMissionProgress({userId,type:"club_contribution"}).catch(error=>console.error("[MISIONES RPG] Error registrando aportación al club:",error));
-    return interaction.reply({content:(sub==="deposit"?"Has depositado ":"Has retirado ")+amount.toLocaleString("es-ES")+" monedas "+(sub==="deposit"?"en":"del")+" banco de **"+result+"**.",ephemeral:false});
+    return replyEmbed(interaction, {content:(sub==="deposit"?"Has depositado ":"Has retirado ")+amount.toLocaleString("es-ES")+" monedas "+(sub==="deposit"?"en":"del")+" banco de **"+result+"**.",ephemeral:false});
   }
   if(sub==="donate"||sub==="take"){
     const itemKey=interaction.options.getString("objeto",true).trim().toLowerCase(),quantity=interaction.options.getInteger("cantidad",true);
@@ -276,7 +277,7 @@ async function handleClub(interaction,sub,config){
       return item.rows[0].name;
     });
     if(sub==="donate")await recordRpgMissionProgress({userId,type:"club_contribution"}).catch(error=>console.error("[MISIONES RPG] Error registrando aportación al club:",error));
-    return interaction.reply({content:(sub==="donate"?"Has aportado ":"Has retirado ")+quantity+" × **"+result+"** "+(sub==="donate"?"al":"del")+" almacén del club.",ephemeral:false});
+    return replyEmbed(interaction, {content:(sub==="donate"?"Has aportado ":"Has retirado ")+quantity+" × **"+result+"** "+(sub==="donate"?"al":"del")+" almacén del club.",ephemeral:false});
   }
   if(sub==="role"){
     const target=interaction.options.getUser("miembro",true),role=interaction.options.getString("cargo",true);
@@ -287,11 +288,11 @@ async function handleClub(interaction,sub,config){
       const changed=await client.query("UPDATE economy_club_members SET role_key=$3 WHERE club_id=$1 AND user_id=$2 AND role_key<>'owner' RETURNING user_id",[club.club_id,target.id,role]);
       if(!changed.rowCount) throw new Error("Ese usuario no es miembro de tu club.");
     });
-    return interaction.reply({content:"Cargo actualizado para <@"+target.id+">.",allowedMentions:{users:[target.id]}});
+    return replyEmbed(interaction, {content:"Cargo actualizado para <@"+target.id+">.",allowedMentions:{users:[target.id]}});
   }
   if(sub==="kick"){
     const target=interaction.options.getUser("miembro",true);
-    if(target.id===userId)return interaction.reply({content:"No puedes expulsarte a ti mismo; usa /club leave.",ephemeral:true});
+    if(target.id===userId)return replyEmbed(interaction, {content:"No puedes expulsarte a ti mismo; usa /club leave.",ephemeral:true});
     await withTransaction(async client=>{
       const club=await getMembership(client,userId,true);
       if(!club||!["owner","officer"].includes(club.role_key))throw new Error("Solo el propietario y los oficiales pueden expulsar miembros.");
@@ -302,11 +303,11 @@ async function handleClub(interaction,sub,config){
       const removed=await client.query("DELETE FROM economy_club_members WHERE club_id=$1 AND user_id=$2 AND role_key<>'owner' RETURNING user_id",[club.club_id,target.id]);
       if(!removed.rowCount)throw new Error("Ese usuario no es un miembro expulsable de tu club.");
     });
-    return interaction.reply({content:"<@"+target.id+"> ha sido expulsado del club.",allowedMentions:{users:[target.id]}});
+    return replyEmbed(interaction, {content:"<@"+target.id+"> ha sido expulsado del club.",allowedMentions:{users:[target.id]}});
   }
   if(sub==="transfer"){
     const target=interaction.options.getUser("miembro",true);
-    if(target.bot||target.id===userId)return interaction.reply({content:"El nuevo propietario debe ser otro usuario humano.",ephemeral:true});
+    if(target.bot||target.id===userId)return replyEmbed(interaction, {content:"El nuevo propietario debe ser otro usuario humano.",ephemeral:true});
     await withTransaction(async client=>{
       const club=await getMembership(client,userId,true);
       if(!club||club.role_key!=="owner")throw new Error("Solo el propietario actual puede transferir el club.");
@@ -316,7 +317,7 @@ async function handleClub(interaction,sub,config){
       await client.query("UPDATE economy_club_members SET role_key='owner' WHERE club_id=$1 AND user_id=$2",[club.club_id,target.id]);
       await client.query("UPDATE economy_clubs SET owner_id=$2 WHERE club_id=$1",[club.club_id,target.id]);
     });
-    return interaction.reply({content:"El liderazgo del club se ha transferido a <@"+target.id+">.",allowedMentions:{users:[target.id]}});
+    return replyEmbed(interaction, {content:"El liderazgo del club se ha transferido a <@"+target.id+">.",allowedMentions:{users:[target.id]}});
   }
   if(sub==="upgrade"){
     const key=interaction.options.getString("mejora",true),info=UPGRADE_INFO[key];
@@ -333,7 +334,7 @@ async function handleClub(interaction,sub,config){
       await client.query("UPDATE economy_clubs SET bank_balance=bank_balance-$2 WHERE club_id=$1",[club.club_id,cost]);
       await client.query("INSERT INTO economy_club_upgrades(club_id,upgrade_key,level) VALUES($1,$2,1) ON CONFLICT(club_id,upgrade_key) DO UPDATE SET level=economy_club_upgrades.level+1,updated_at=NOW()",[club.club_id,key]);
     });
-    return interaction.reply({content:"Mejora **"+info.name+"** comprada con el banco del club.",ephemeral:false});
+    return replyEmbed(interaction, {content:"Mejora **"+info.name+"** comprada con el banco del club.",ephemeral:false});
   }
 }
 function isRpgActivityEnabled(config,activityType){
@@ -348,10 +349,10 @@ function chooseLoot(rows){
 }
 async function handleGolem(interaction,sub,config){
   const userId=interaction.user.id,guildId=interaction.guildId;
-  if(!guildId||!config.enabled||!config.golems.enabled) return interaction.reply({content:"Los Gólems RPG están desactivados en este servidor.",ephemeral:true});
+  if(!guildId||!config.enabled||!config.golems.enabled) return replyEmbed(interaction, {content:"Los Gólems RPG están desactivados en este servidor.",ephemeral:true});
   if(sub==="buy"){
     const name=interaction.options.getString("nombre",true).trim(),locationKey=interaction.options.getString("zona",true).trim();
-    if(name.length<2)return interaction.reply({content:"El nombre debe tener al menos 2 caracteres.",ephemeral:true});
+    if(name.length<2)return replyEmbed(interaction, {content:"El nombre debe tener al menos 2 caracteres.",ephemeral:true});
     const result=await withTransaction(async client=>{
       const location=await client.query("SELECT location_key,name,activity_type,required_level,metadata FROM economy_locations WHERE location_key=$1 AND active=TRUE",[locationKey]);
       if(!location.rowCount)throw new Error("La zona no existe o está inactiva.");
@@ -372,12 +373,12 @@ async function handleGolem(interaction,sub,config){
       const created=await client.query("INSERT INTO economy_golems(owner_id,location_key,name,maintenance_due_at,metadata,settings_snapshot,created_guild_id) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7) RETURNING golem_id",[userId,locationKey,name,due,JSON.stringify({storage:{}}),JSON.stringify({collection_interval_minutes:config.golems.collection_interval_minutes,max_storage_per_golem:config.golems.max_storage_per_golem,maintenance_interval_hours:config.golems.maintenance_interval_hours,maintenance_cost:config.golems.maintenance_cost,upgrade_base_cost:config.golems.upgrade_base_cost,max_level:config.golems.max_level}),guildId]);
       return created.rows[0].golem_id;
     });
-    return interaction.reply({content:"🤖 Has comprado **"+name+"**. ID: `"+result+"`. Su primer mantenimiento será necesario en "+config.golems.maintenance_interval_hours+" h.",ephemeral:false});
+    return replyEmbed(interaction, {content:"🤖 Has comprado **"+name+"**. ID: `"+result+"`. Su primer mantenimiento será necesario en "+config.golems.maintenance_interval_hours+" h.",ephemeral:false});
   }
   if(sub==="list"){
     const result=await pool.query("SELECT g.golem_id,g.name,g.level,g.location_key,l.name AS location_name,l.activity_type,g.active,g.last_collected_at,g.maintenance_due_at,g.club_id,c.name AS club_name,g.created_guild_id FROM economy_golems g JOIN economy_locations l USING(location_key) LEFT JOIN economy_clubs c USING(club_id) WHERE g.owner_id=$1 ORDER BY g.created_at LIMIT 20",[userId]);
     const embed=new EmbedBuilder().setColor(0x2b2d31).setTitle("🤖 Tus gólems").setDescription(result.rows.map(g=>"**"+g.name+"** · Nv. "+g.level+"\nZona: "+g.location_name+" · "+g.activity_type+"\nID: `"+g.golem_id+"`\nServidor de compra: `"+(g.created_guild_id||"anterior")+"`\nMantenimiento: "+(g.maintenance_due_at?"<t:"+Math.floor(new Date(g.maintenance_due_at).getTime()/1000)+":R>":"pendiente")+(g.club_name?"\nClub: "+g.club_name:"")).join("\n\n").slice(0,3900)||"Todavía no tienes gólems.");
-    return interaction.reply({embeds:[embed],ephemeral:true});
+    return replyEmbed(interaction, {embeds:[embed],ephemeral:true});
   }
   const golemId=interaction.options.getString("golem",true);
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(golemId))throw new Error("El ID del gólem no tiene un formato válido.");
@@ -435,7 +436,7 @@ async function handleGolem(interaction,sub,config){
     const formatItems=async rows=>Promise.all(Object.entries(rows).map(async([key,qty])=>{const r=await pool.query("SELECT name FROM economy_items WHERE item_key=$1",[key]);return "• "+(r.rows[0]?.name||key)+" × "+qty;}));
     const clubDetails=await formatItems(result.clubItems),personalDetails=await formatItems(result.personalItems);
     const destinations=[clubDetails.length?"Almacén del club:\n"+clubDetails.join("\n"):"",personalDetails.length?"Tu inventario global:\n"+personalDetails.join("\n"):""].filter(Boolean).join("\n");
-    return interaction.reply({content:"🤖 **"+result.collected+" recursos recolectados** tras "+result.intervals+" intervalo(s).\n"+destinations,ephemeral:false});
+    return replyEmbed(interaction, {content:"🤖 **"+result.collected+" recursos recolectados** tras "+result.intervals+" intervalo(s).\n"+destinations,ephemeral:false});
   }
   if(sub==="maintain"){
     const result=await withTransaction(async client=>{
@@ -447,7 +448,7 @@ async function handleGolem(interaction,sub,config){
       await client.query("UPDATE economy_golems SET maintenance_due_at=NOW()+($2::int * INTERVAL '1 hour'),active=TRUE WHERE golem_id=$1",[golemId,golemSettings.maintenance_interval_hours]);
       return golemSettings.maintenance_interval_hours;
     });
-    return interaction.reply({content:"Mantenimiento completado. El gólem vuelve a trabajar durante "+result+" horas.",ephemeral:false});
+    return replyEmbed(interaction, {content:"Mantenimiento completado. El gólem vuelve a trabajar durante "+result+" horas.",ephemeral:false});
   }
   if(sub==="upgrade"){
     const result=await withTransaction(async client=>{
@@ -460,20 +461,20 @@ async function handleGolem(interaction,sub,config){
       await client.query("UPDATE economy_golems SET level=level+1 WHERE golem_id=$1",[golemId]);
       return {level:level+1,cost};
     });
-    return interaction.reply({content:"Gólem mejorado al nivel **"+result.level+"** por "+result.cost.toLocaleString("es-ES")+" monedas. Su capacidad de recogida también aumenta.",ephemeral:false});
+    return replyEmbed(interaction, {content:"Gólem mejorado al nivel **"+result.level+"** por "+result.cost.toLocaleString("es-ES")+" monedas. Su capacidad de recogida también aumenta.",ephemeral:false});
   }
   if(sub==="assign"){
     const locationKey=interaction.options.getString("zona",true);
     const row=await pool.query("SELECT activity_type,name,required_level,metadata FROM economy_locations WHERE location_key=$1 AND active=TRUE",[locationKey]);
-    if(!row.rowCount||!config.golems.allowed_activities.includes(row.rows[0].activity_type)||!isRpgActivityEnabled(config,row.rows[0].activity_type))return interaction.reply({content:"La zona no existe, está inactiva o su actividad no está permitida en este servidor.",ephemeral:true});
+    if(!row.rowCount||!config.golems.allowed_activities.includes(row.rows[0].activity_type)||!isRpgActivityEnabled(config,row.rows[0].activity_type))return replyEmbed(interaction, {content:"La zona no existe, está inactiva o su actividad no está permitida en este servidor.",ephemeral:true});
     const profile=await pool.query("SELECT level FROM economy_profiles WHERE user_id=$1",[userId]);
-    if(Number(profile.rows[0]?.level||1)<Number(row.rows[0].required_level))return interaction.reply({content:"Necesitas nivel "+row.rows[0].required_level+" para esa zona.",ephemeral:true});
+    if(Number(profile.rows[0]?.level||1)<Number(row.rows[0].required_level))return replyEmbed(interaction, {content:"Necesitas nivel "+row.rows[0].required_level+" para esa zona.",ephemeral:true});
     const unlocked=await pool.query("SELECT 1 FROM economy_user_locations WHERE user_id=$1 AND location_key=$2",[userId,locationKey]);
-    if(!unlocked.rowCount)return interaction.reply({content:"Primero debes desbloquear esta zona realizando su actividad.",ephemeral:true});
+    if(!unlocked.rowCount)return replyEmbed(interaction, {content:"Primero debes desbloquear esta zona realizando su actividad.",ephemeral:true});
     const prerequisite=row.rows[0].metadata?.requires_location_key;
-    if(prerequisite){const pre=await pool.query("SELECT 1 FROM economy_user_locations WHERE user_id=$1 AND location_key=$2",[userId,prerequisite]);if(!pre.rowCount)return interaction.reply({content:"Primero debes desbloquear la zona requerida: "+prerequisite+".",ephemeral:true});}
+    if(prerequisite){const pre=await pool.query("SELECT 1 FROM economy_user_locations WHERE user_id=$1 AND location_key=$2",[userId,prerequisite]);if(!pre.rowCount)return replyEmbed(interaction, {content:"Primero debes desbloquear la zona requerida: "+prerequisite+".",ephemeral:true});}
     await pool.query("UPDATE economy_golems SET location_key=$3,last_collected_at=NOW() WHERE golem_id=$1 AND owner_id=$2",[golemId,userId,locationKey]).then(r=>{if(!r.rowCount)throw new Error("No se encontró ese gólem.");});
-    return interaction.reply({content:"Gólem asignado a **"+row.rows[0].name+"**. Su siguiente ciclo empieza ahora.",ephemeral:false});
+    return replyEmbed(interaction, {content:"Gólem asignado a **"+row.rows[0].name+"**. Su siguiente ciclo empieza ahora.",ephemeral:false});
   }
   if(sub==="club"){
     const clubName=interaction.options.getString("club",true).trim();
@@ -489,14 +490,14 @@ async function handleGolem(interaction,sub,config){
       if(!member.rowCount)throw new Error("Solo puedes asignar tu gólem a un club al que pertenezcas.");
       await client.query("UPDATE economy_golems SET club_id=$2 WHERE golem_id=$1",[golemId,club.rows[0].club_id]);return clubName;
     });
-    return interaction.reply({content:result?"Gólem asignado al almacén compartido de **"+result+"**.":"Gólem desvinculado del club.",ephemeral:false});
+    return replyEmbed(interaction, {content:result?"Gólem asignado al almacén compartido de **"+result+"**.":"Gólem desvinculado del club.",ephemeral:false});
   }
   if(sub==="rename"){
     const name=interaction.options.getString("nombre",true).trim();
-    if(name.length<2)return interaction.reply({content:"El nombre debe tener al menos 2 caracteres.",ephemeral:true});
+    if(name.length<2)return replyEmbed(interaction, {content:"El nombre debe tener al menos 2 caracteres.",ephemeral:true});
     const updated=await pool.query("UPDATE economy_golems SET name=$3 WHERE golem_id=$1 AND owner_id=$2",[golemId,userId,name]);
-    if(!updated.rowCount)return interaction.reply({content:"No se encontró ese gólem.",ephemeral:true});
-    return interaction.reply({content:"Tu gólem ahora se llama **"+name+"**.",ephemeral:false});
+    if(!updated.rowCount)return replyEmbed(interaction, {content:"No se encontró ese gólem.",ephemeral:true});
+    return replyEmbed(interaction, {content:"Tu gólem ahora se llama **"+name+"**.",ephemeral:false});
   }
 }
 export async function handleEconomyRpgCommunityInteraction(interaction){
@@ -505,11 +506,11 @@ export async function handleEconomyRpgCommunityInteraction(interaction){
     const config=await getGuildRpgConfig(interaction.guildId);
     if(interaction.commandName==="club"){
       const activity=config.activities.clubs||{enabled:true};
-      if(activity.enabled===false||!config.clubs.enabled)return interaction.reply({content:"Los Clubs RPG están desactivados en este servidor.",ephemeral:true});
+      if(activity.enabled===false||!config.clubs.enabled)return replyEmbed(interaction, {content:"Los Clubs RPG están desactivados en este servidor.",ephemeral:true});
       await handleClub(interaction,interaction.options.getSubcommand(),config);
     }else{
       const activity=config.activities.golems||{enabled:true};
-      if(activity.enabled===false||!config.golems.enabled)return interaction.reply({content:"Los Gólems RPG están desactivados en este servidor.",ephemeral:true});
+      if(activity.enabled===false||!config.golems.enabled)return replyEmbed(interaction, {content:"Los Gólems RPG están desactivados en este servidor.",ephemeral:true});
       await handleGolem(interaction,interaction.options.getSubcommand(),config);
     }
   }catch(error){await replyError(interaction,error,interaction.commandName.toUpperCase());}
