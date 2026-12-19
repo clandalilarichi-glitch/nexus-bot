@@ -148,33 +148,64 @@ async function submitConfession(interaction,config,premium){
   if(!config.reviewChannelId||!config.publishChannelId) return interaction.editReply({embeds:[makeEmbed("Canales sin configurar","El equipo debe configurar el canal privado de revisión y el canal público de publicación.",ALERT)],ephemeral:true});
   const validation=validateContent(interaction.options.getString("texto",true),config,premium);
   if(validation.error) return interaction.editReply({embeds:[makeEmbed("Confesión no válida",validation.error,ALERT)],ephemeral:true});
-  const cooldown=premium?config.cooldownMinutes:60;
-  const recent=await pool.query("SELECT created_at FROM confessions WHERE guild_id=$1 AND author_id=$2 ORDER BY created_at DESC LIMIT 1",[interaction.guildId,interaction.user.id]);
-  if(recent.rowCount&&Date.now()-new Date(recent.rows[0].created_at).getTime()<cooldown*60_000) return interaction.editReply({embeds:[makeEmbed("Espera antes de enviar otra confesión","Podrás enviar otra confesión dentro de "+Math.ceil((cooldown*60_000-(Date.now()-new Date(recent.rows[0].created_at).getTime()))/60_000)+" minutos.",ALERT)],ephemeral:true});
-  const digest=hashContent(validation.content);
-  const duplicate=await pool.query("SELECT id FROM confessions WHERE guild_id=$1 AND content_hash=$2 AND created_at>NOW()-INTERVAL '24 hours' AND status IN ('pending','published') ORDER BY created_at DESC LIMIT 1",[interaction.guildId,digest]);
-  if(duplicate.rowCount) return interaction.editReply({embeds:[makeEmbed("Confesión duplicada","Ya existe una confesión igual o muy similar en revisión o publicada: **#"+duplicate.rows[0].id+"**.",ALERT)],ephemeral:true});
   const reviewChannel=await interaction.guild.channels.fetch(config.reviewChannelId).catch(()=>null);
   const publishChannel=await interaction.guild.channels.fetch(config.publishChannelId).catch(()=>null);
   const botMember=interaction.guild.members.me;
-  if(!reviewChannel?.isTextBased()||!publishChannel?.isTextBased()||!botMember||!reviewChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!reviewChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)||!publishChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!publishChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) return interaction.editReply({embeds:[makeEmbed("Canales no disponibles","El bot necesita permisos para enviar embeds en los canales configurados.",ALERT)],ephemeral:true});
-  const everyonePermissions=reviewChannel.permissionsFor(interaction.guild.roles.everyone);
-  if(everyonePermissions?.has(PermissionFlagsBits.ViewChannel)) return interaction.editReply({embeds:[makeEmbed("Canal de revisión público","El canal de revisión debe ser privado para proteger la identidad del autor.",ALERT)],ephemeral:true});
+  if(!reviewChannel?.isTextBased()||!publishChannel?.isTextBased()||!botMember
+    ||!reviewChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.ViewChannel)
+    ||!reviewChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)
+    ||!reviewChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)
+    ||!publishChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.ViewChannel)
+    ||!publishChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)
+    ||!publishChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) {
+    return interaction.editReply({embeds:[makeEmbed("Canales no disponibles","El bot necesita permisos para ver los canales y enviar embeds en ambos.",ALERT)],ephemeral:true});
+  }
+  if(hasUntrustedReviewAccess(reviewChannel,interaction.guild,config)) return interaction.editReply({embeds:[makeEmbed("Canal de revisión público","El canal de revisión permite acceso a @everyone, roles no autorizados o usuarios individuales. No se ha guardado la confesión.",ALERT)],ephemeral:true});
+  if(hasMissingStaffAccess(reviewChannel,interaction.guild,config)) return interaction.editReply({embeds:[makeEmbed("Equipo sin acceso","Los roles revisores configurados necesitan permiso para ver el canal privado de revisión.",ALERT)],ephemeral:true});
   const publicPermissions=publishChannel.permissionsFor(interaction.guild.roles.everyone);
   if(!publicPermissions?.has(PermissionFlagsBits.ViewChannel)) return interaction.editReply({embeds:[makeEmbed("Canal de publicación privado","El canal de publicación debe ser visible para los miembros del servidor.",ALERT)],ephemeral:true});
-  const saved=await pool.query("INSERT INTO confessions(guild_id,author_id,content,content_hash) VALUES($1,$2,$3,$4) RETURNING *",[interaction.guildId,interaction.user.id,validation.content,digest]);
-  const confession=saved.rows[0];
+
+  const cooldown=premium?config.cooldownMinutes:60;
+  const digest=hashContent(validation.content);
+  const db=await pool.connect();
+  let confession;
   try{
-    await addEvent(confession.id,interaction.user.id,"submitted",{});
-    const posted=await reviewChannel.send({embeds:[await buildReviewEmbed(confession)],components:[reviewActionRow(confession.id)],allowedMentions:{parse:[]}});
-    await pool.query("UPDATE confessions SET review_channel_id=$2,review_message_id=$3,updated_at=NOW() WHERE id=$1",[confession.id,reviewChannel.id,posted.id]);
+    await db.query("BEGIN");
+    await db.query("SELECT id FROM guilds WHERE id=$1 FOR UPDATE",[interaction.guildId]);
+    const recent=await db.query("SELECT created_at FROM confessions WHERE guild_id=$1 AND author_id=$2 ORDER BY created_at DESC LIMIT 1",[interaction.guildId,interaction.user.id]);
+    if(recent.rowCount&&Date.now()-new Date(recent.rows[0].created_at).getTime()<cooldown*60_000){
+      await db.query("ROLLBACK");
+      const remaining=Math.ceil((cooldown*60_000-(Date.now()-new Date(recent.rows[0].created_at).getTime()))/60_000);
+      return interaction.editReply({embeds:[makeEmbed("Espera antes de enviar otra confesión","Podrás enviar otra confesión dentro de "+remaining+" minutos.",ALERT)],ephemeral:true});
+    }
+    const duplicate=await db.query("SELECT id FROM confessions WHERE guild_id=$1 AND content_hash=$2 AND created_at>NOW()-INTERVAL '24 hours' AND status IN ('pending','published') ORDER BY created_at DESC LIMIT 1",[interaction.guildId,digest]);
+    if(duplicate.rowCount){
+      await db.query("ROLLBACK");
+      return interaction.editReply({embeds:[makeEmbed("Confesión duplicada","Ya existe una confesión igual o muy similar en revisión o publicada: **#"+duplicate.rows[0].id+"**.",ALERT)],ephemeral:true});
+    }
+    const saved=await db.query("INSERT INTO confessions(guild_id,author_id,content,content_hash) VALUES($1,$2,$3,$4) RETURNING *",[interaction.guildId,interaction.user.id,validation.content,digest]);
+    confession=saved.rows[0];
+    await db.query("INSERT INTO confession_events(confession_id,actor_id,event_type,details) VALUES($1,$2,'submitted','{}'::jsonb)",[confession.id,interaction.user.id]);
+    await db.query("COMMIT");
   }catch(error){
+    await db.query("ROLLBACK").catch(()=>{});
+    throw error;
+  }finally{db.release();}
+
+  let posted=null;
+  try{
+    posted=await reviewChannel.send({embeds:[await buildReviewEmbed(confession)],components:[reviewActionRow(confession.id)],allowedMentions:{parse:[]}});
+    const linked=await pool.query("UPDATE confessions SET review_channel_id=$2,review_message_id=$3,updated_at=NOW() WHERE id=$1 RETURNING id",[confession.id,reviewChannel.id,posted.id]);
+    if(!linked.rowCount) throw new Error("No se pudo vincular el mensaje de revisión.");
+  }catch(error){
+    if(posted) await posted.delete().catch(()=>{});
     await pool.query("DELETE FROM confessions WHERE id=$1",[confession.id]).catch(()=>{});
     console.error("[CONFESIONES] No se pudo enviar a revisión:",error);
     return interaction.editReply({embeds:[makeEmbed("No se pudo enviar","No se pudo enviar la confesión al equipo de revisión. Inténtalo más tarde.",ALERT)],ephemeral:true});
   }
-  return interaction.editReply({embeds:[makeEmbed("Confesión recibida","Tu confesión se ha enviado al canal privado de revisión. Tu identidad no aparecerá en la publicación pública. Solo se publicará si el equipo la aprueba.\n**Referencia:** #"+confession.id)],ephemeral:true});
+  return interaction.editReply({embeds:[makeEmbed("Confesión recibida","Tu confesión se ha enviado al canal privado de revisión. Tu identidad no aparecerá en la publicación pública. Solo se publicará si el equipo la aprueba.\\n**Referencia:** #"+confession.id)],ephemeral:true});
 }
+
 async function publishConfession(interaction,confession,config){
   await interaction.deferReply({ephemeral:true});
   if(confession.status!=="pending") return interaction.editReply({embeds:[makeEmbed("Confesión ya revisada","Esta confesión ya ha sido publicada o rechazada.",ALERT)],ephemeral:true});
