@@ -1,3 +1,4 @@
+import { EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 
 let publishing = false;
@@ -80,11 +81,14 @@ export async function publishScheduledCommunityQuestion(client) {
           continue;
         }
 
-        await channel.send({
-          content: "💬 **Pregunta de la comunidad**\n" + question,
-          embeds: config.daily_questions_image_url ? [{ image: { url: config.daily_questions_image_url } }] : [],
-          allowedMentions: { parse: [] }
-        });
+        const embed = new EmbedBuilder()
+          .setColor(0x5865f2)
+          .setTitle("💬 Pregunta de la comunidad")
+          .setDescription(question.slice(0, 4000))
+          .setFooter({ text: "NEXUS BOT · Participa en la comunidad" })
+          .setTimestamp();
+        if (config.daily_questions_image_url) embed.setImage(config.daily_questions_image_url);
+        await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
 
         await pool.query(
           `UPDATE community_settings
