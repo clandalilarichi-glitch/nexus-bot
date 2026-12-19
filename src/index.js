@@ -73,6 +73,7 @@ import { syncBumpConfigurations } from "./services/bump-config-sync.js";
 import { syncBoostersConfigurations } from "./services/boosters-config-sync.js";
 import { boostersCommandDefinitions, handleBoosterMemberUpdate, handleBoosterMemberRemove, handleBoostersInteraction } from "./services/boosters.js";
 import { giveawaysCommandDefinitions, handleGiveawaysInteraction, processDueGiveaways } from "./services/giveaways.js";
+import { syncGiveawaysConfigurations } from "./services/giveaways-config-sync.js";
 import { processVoteEvents } from "./services/votes-sync.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
@@ -206,6 +207,7 @@ client.once("ready", async (readyClient) => {
   await syncAlliancesConfigurations(readyClient);
   await syncAffiliationsConfigurations(readyClient);
   await syncTournamentsConfigurations(readyClient);
+  await syncGiveawaysConfigurations(readyClient);
   await runAffiliationsAutomations(readyClient).catch(error => console.error('[AFILIACIONES] Error en automatizaciones:', error));
   await processPartnerRenewals(readyClient);
   await syncInvitesConfigurations(readyClient, false, true);
@@ -299,6 +301,8 @@ client.once("ready", async (readyClient) => {
   if (votesSyncTimer) clearInterval(votesSyncTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
+  let giveawaysConfigSyncTimer = setInterval(() => { void syncGiveawaysConfigurations(client); }, 60000);
+  giveawaysConfigSyncTimer.unref?.();
   giveawaysTimer.unref?.();
   void processDueGiveaways(client);
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
