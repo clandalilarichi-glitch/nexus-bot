@@ -111,7 +111,7 @@ function parseMessageLink(value, guildId) {
   try {
     const url = new URL(value);
     const match = url.pathname.match(/^\/channels\/(\d{17,20})\/(\d{17,20})\/(\d{17,20})$/);
-    if (!["https:","http:"].includes(url.protocol) || !["discord.com","www.discord.com","discordapp.com"].includes(url.hostname.toLowerCase()) || !match || match[1] !== guildId) return null;
+    if (!["https:","http:"].includes(url.protocol) || url.username || url.password || !["discord.com","www.discord.com","discordapp.com"].includes(url.hostname.toLowerCase()) || !match || match[1] !== guildId) return null;
     return { guildId: match[1], channelId: match[2], messageId: match[3], url: url.href };
   } catch { return null; }
 }
