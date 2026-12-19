@@ -289,9 +289,13 @@ export async function applyTournamentsControlConfig(guildId,config,updatedAt) {
   const previous=await pool.query("SELECT control_updated_at FROM tournaments_settings WHERE guild_id=$1",[guildId]);
   if(previous.rows[0]?.control_updated_at&&new Date(previous.rows[0].control_updated_at)>=new Date(updatedAt))return false;
   const staff=Array.isArray(config.staff_role_ids)?config.staff_role_ids.filter(isValidId).slice(0,30):[];
+  const premiumOptions={
+    round_robin:config.premium_options?.round_robin===true,
+    expanded_capacity:config.premium_options?.expanded_capacity===true
+  };
   await pool.query(
     "INSERT INTO tournaments_settings(guild_id,enabled,registration_channel_id,announcement_channel_id,staff_role_ids,premium_options,control_updated_at,updated_at) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,NOW()) ON CONFLICT(guild_id) DO UPDATE SET enabled=EXCLUDED.enabled,registration_channel_id=EXCLUDED.registration_channel_id,announcement_channel_id=EXCLUDED.announcement_channel_id,staff_role_ids=EXCLUDED.staff_role_ids,premium_options=EXCLUDED.premium_options,control_updated_at=EXCLUDED.control_updated_at,updated_at=NOW()",
-    [guildId,Boolean(config.enabled),isValidId(config.registration_channel_id)?config.registration_channel_id:null,isValidId(config.announcement_channel_id)?config.announcement_channel_id:null,JSON.stringify(staff),JSON.stringify(config.premium_options||{}),updatedAt]);
+    [guildId,Boolean(config.enabled),isValidId(config.registration_channel_id)?config.registration_channel_id:null,isValidId(config.announcement_channel_id)?config.announcement_channel_id:null,JSON.stringify(staff),JSON.stringify(premiumOptions),updatedAt]);
   return true;
 }
 export async function handleTournamentsInteraction(interaction) {
