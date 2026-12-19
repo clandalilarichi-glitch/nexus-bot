@@ -322,6 +322,8 @@ client.once("ready", async (readyClient) => {
   void processDueGiveaways(client);
   if (calendarTimer) clearInterval(calendarTimer);
   if (calendarSyncTimer) clearInterval(calendarSyncTimer);
+  if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
+  if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
   calendarTimer = setInterval(() => { void processCalendarEvents(client); }, 30000);
   if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
   if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
