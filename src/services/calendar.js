@@ -146,7 +146,7 @@ async function createEvent(interaction) {
   try {
     await db.query("BEGIN");
     await db.query("SELECT id FROM guilds WHERE id=$1 FOR UPDATE", [interaction.guildId]);
-    const active = await db.query("SELECT COUNT(*)::int AS count FROM calendar_events WHERE guild_id=$1 AND status IN ('scheduled','started')", [interaction.guildId]);
+    const active = await db.query("SELECT COUNT(*)::int AS count FROM calendar_events WHERE guild_id=$1 AND status IN ('scheduled','started') AND ends_at>NOW()", [interaction.guildId]);
     if (active.rows[0].count >= limit) {
       await db.query("ROLLBACK");
       return replyEmbed(interaction, { content: premium ? "Este servidor ha alcanzado el límite de eventos activos." : "FREE permite hasta 3 eventos activos. PREMIUM amplía este límite.", ephemeral: true });
@@ -173,7 +173,7 @@ async function createEvent(interaction) {
 }
 
 async function listEvents(interaction) {
-  const result = await pool.query("SELECT e.*,COUNT(r.user_id)::int AS participants FROM calendar_events e LEFT JOIN calendar_event_rsvps r ON r.event_id=e.id WHERE e.guild_id=$1 AND e.status IN ('scheduled','started') GROUP BY e.id ORDER BY e.starts_at LIMIT 15",
+  const result = await pool.query("SELECT e.*,COUNT(r.user_id)::int AS participants FROM calendar_events e LEFT JOIN calendar_event_rsvps r ON r.event_id=e.id WHERE e.guild_id=$1 AND e.status IN ('scheduled','started') AND e.ends_at>NOW() GROUP BY e.id ORDER BY e.starts_at LIMIT 15",
     [interaction.guildId]);
   if (!result.rowCount) return replyEmbed(interaction, { content: "No hay próximos eventos programados.", ephemeral: true });
   const embed = new EmbedBuilder().setColor(COLOR).setTitle("📅 Próximos eventos")
