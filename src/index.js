@@ -5,6 +5,7 @@ import {
   connectDatabase
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
+import { initializeAlliancesDatabase } from "./database/alliances.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
 import { initializeEconomyRpgDatabase } from "./database/economy-rpg.js";
 import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissionProgress } from "./services/economy.js";
@@ -43,6 +44,8 @@ import { processLevelsAdminActions } from "./services/levels-admin-sync.js";
 import { processLevelsDataRequests } from "./services/levels-data-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
 import { syncPartnersConfigurations } from "./services/partners-config-sync.js";
+import { syncAlliancesConfigurations } from "./services/alliances-config-sync.js";
+import { handleAlliancesInteraction } from "./services/alliances.js";
 import { handlePartnerMessage, handlePartnersInteraction, processPartnerRenewals } from "./services/partners.js";
 import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
 import { syncEconomyConfigurations } from "./services/economy-config-sync.js";
@@ -173,6 +176,7 @@ client.once("ready", async (readyClient) => {
   await processLevelsDataRequests(readyClient);
   await syncTicketsConfigurations(readyClient);
   await syncPartnersConfigurations();
+  await syncAlliancesConfigurations(readyClient);
   await processPartnerRenewals(readyClient);
   await syncInvitesConfigurations(readyClient, false, true);
   await syncEconomyConfigurations(readyClient);
@@ -207,6 +211,8 @@ client.once("ready", async (readyClient) => {
   if (ticketsSyncTimer) clearInterval(ticketsSyncTimer);
   if (partnersSyncTimer) clearInterval(partnersSyncTimer);
   partnersSyncTimer = setInterval(() => { void syncPartnersConfigurations(); }, 60000);
+  const alliancesSyncTimer = setInterval(() => { void syncAlliancesConfigurations(client); }, 60000);
+  alliancesSyncTimer.unref?.();
   partnersSyncTimer.unref?.();
   if (partnersRenewalTimer) clearInterval(partnersRenewalTimer);
   partnersRenewalTimer = setInterval(() => { void processPartnerRenewals(client).catch(error => console.error("[SOCIOS] Error revisando renovaciones:", error)); }, 60000);
@@ -310,6 +316,7 @@ client.on("interactionCreate", (interaction) => {
   void handleLevelsInteraction(interaction);
   void handleTicketsInteraction(interaction);
   void handlePartnersInteraction(interaction);
+  void handleAlliancesInteraction(interaction);
   void handleInvitesInteraction(interaction);
   void handleBumpInteraction(interaction);
   void handleEconomyInteraction(interaction);
@@ -489,6 +496,7 @@ async function start() {
   try {
     await connectDatabase();
     await initializeDatabase();
+    await initializeAlliancesDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
