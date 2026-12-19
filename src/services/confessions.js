@@ -152,7 +152,7 @@ async function submitConfession(interaction,config,premium){
     console.error("[CONFESIONES] No se pudo enviar a revisión:",error);
     return interaction.editReply({embeds:[makeEmbed("No se pudo enviar","No se pudo enviar la confesión al equipo de revisión. Inténtalo más tarde.",ALERT)],ephemeral:true});
   }
-  return interaction.editReply({embeds:[makeEmbed("Confesión recibida","Tu confesión se ha enviado de forma anónima al equipo. Solo se publicará si el equipo la aprueba.\n**Referencia:** #"+confession.id)],ephemeral:true});
+  return interaction.editReply({embeds:[makeEmbed("Confesión recibida","Tu confesión se ha enviado al canal privado de revisión. Tu identidad no aparecerá en la publicación pública. Solo se publicará si el equipo la aprueba.\n**Referencia:** #"+confession.id)],ephemeral:true});
 }
 async function publishConfession(interaction,confession,config){
   await interaction.deferReply({ephemeral:true});
