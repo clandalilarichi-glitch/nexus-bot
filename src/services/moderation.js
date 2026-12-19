@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import {
   PermissionFlagsBits,
   REST,
@@ -305,13 +306,13 @@ async function applyProgressiveSanction(guild, member, warningCount) {
 
 async function handleModerationCommand(interaction) {
   if (!interaction.inGuild()) {
-    await interaction.reply({ content: "Este comando solo se puede utilizar dentro de un servidor.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Este comando solo se puede utilizar dentro de un servidor.", ephemeral: true });
     return;
   }
   const action = interaction.commandName;
   const reason = interaction.options.getString("motivo", true).trim();
   if (!reason) {
-    await interaction.reply({ content: "Debes indicar un motivo para la sanción.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Debes indicar un motivo para la sanción.", ephemeral: true });
     return;
   }
   await interaction.deferReply({ ephemeral: true });
@@ -330,18 +331,18 @@ async function handleModerationCommand(interaction) {
   const hasSpecificPermission = interaction.memberPermissions?.has(requiredPermissions[action]) ?? false;
 
   if (!isServerOwner && !isAdministrator && !hasSpecificPermission) {
-    await interaction.editReply("Solo un moderador con el permiso correspondiente, un administrador o el dueño del servidor puede utilizar este comando.");
+    await editReplyEmbed(interaction, "Solo un moderador con el permiso correspondiente, un administrador o el dueño del servidor puede utilizar este comando.");
     return;
   }
 
   const runtimeConfig = getModerationRuntimeConfig(interaction.guildId);
   if (action === "tempban") {
     if (runtimeConfig?.enabled !== true || !runtimeConfig.temporaryBansEnabled) {
-      await interaction.editReply("Activa los baneos temporales en NEXUS CONTROL para utilizar esta función.");
+      await editReplyEmbed(interaction, "Activa los baneos temporales en NEXUS CONTROL para utilizar esta función.");
       return;
     }
     if (!(await isPermanentPremium(interaction.guildId))) {
-      await interaction.editReply("Los baneos temporales requieren NEXUS BOT PREMIUM permanente.");
+      await editReplyEmbed(interaction, "Los baneos temporales requieren NEXUS BOT PREMIUM permanente.");
       return;
     }
   }
@@ -351,14 +352,14 @@ async function handleModerationCommand(interaction) {
     if (action === "unban") {
       const botMember = interaction.guild.members.me;
       if (!botMember?.permissions.has(PermissionFlagsBits.BanMembers)) {
-        await interaction.editReply("NEXUS BOT necesita el permiso Banear miembros para retirar un baneo.");
+        await editReplyEmbed(interaction, "NEXUS BOT necesita el permiso Banear miembros para retirar un baneo.");
         return;
       }
 
       const userId = interaction.options.getString("usuario_id", true).trim();
       const ban = await interaction.guild.bans.fetch(userId).catch(() => null);
       if (!ban) {
-        await interaction.editReply("No encuentro un baneo activo para ese ID.");
+        await editReplyEmbed(interaction, "No encuentro un baneo activo para ese ID.");
         return;
       }
       await interaction.guild.members.unban(userId, reason);
@@ -375,7 +376,7 @@ async function handleModerationCommand(interaction) {
         action, target: ban.user.tag + " (" + userId + ")", moderator: interaction.user.tag,
         reason, guildName: interaction.guild.name
       }));
-      await interaction.editReply({
+      await editReplyEmbed(interaction, {
         content: null,
         embeds: [buildModerationEmbed({
           action, target: ban.user.tag + " (" + userId + ")", moderator: interaction.user.tag,
@@ -390,7 +391,7 @@ async function handleModerationCommand(interaction) {
     const member = await interaction.guild.members.fetch(user.id).catch(() => null);
     const restriction = canModerateTarget(interaction, moderatorMember, member, action);
     if (restriction) {
-      await interaction.editReply(restriction);
+      await editReplyEmbed(interaction, restriction);
       return;
     }
 
@@ -449,7 +450,7 @@ async function handleModerationCommand(interaction) {
       action, target: user.tag + " (" + user.id + ")", moderator: interaction.user.tag,
       reason, durationMinutes, guildName: interaction.guild.name
     }));
-    await interaction.editReply({
+    await editReplyEmbed(interaction, {
       content: null,
       embeds: [buildModerationEmbed({
         action, target: user.tag + " (" + user.id + ")", moderator: interaction.user.tag,
@@ -459,23 +460,23 @@ async function handleModerationCommand(interaction) {
   } catch (error) {
     console.error("[MODERACIÓN] Error en /" + action + ":", error);
     if (actionApplied) {
-      await interaction.editReply("La sanción se aplicó en Discord, pero no se pudo guardar en el historial. Avisa al administrador del bot.");
+      await editReplyEmbed(interaction, "La sanción se aplicó en Discord, pero no se pudo guardar en el historial. Avisa al administrador del bot.");
     } else {
-      await interaction.editReply("No se pudo completar la acción. Comprueba los permisos y la jerarquía de roles de NEXUS BOT.");
+      await editReplyEmbed(interaction, "No se pudo completar la acción. Comprueba los permisos y la jerarquía de roles de NEXUS BOT.");
     }
   }
 }
 
 async function handleWarningsCommand(interaction) {
   if (!interaction.inGuild()) {
-    await interaction.reply({ content: "Este comando solo se puede utilizar dentro de un servidor.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Este comando solo se puede utilizar dentro de un servidor.", ephemeral: true });
     return;
   }
   const allowed = interaction.user.id === interaction.guild.ownerId ||
     interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
     interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers);
   if (!allowed) {
-    await interaction.reply({ content: "Necesitas el permiso Moderar miembros para consultar los avisos.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Necesitas el permiso Moderar miembros para consultar los avisos.", ephemeral: true });
     return;
   }
   const user = interaction.options.getUser("usuario", true);
@@ -491,10 +492,10 @@ async function handleWarningsCommand(interaction) {
       .setTitle("NEXUS BOT · Contador de avisos")
       .setDescription("Miembro: " + user.tag + "\nAvisos acumulados: **" + total + "**\n\n" + (lines.join("\n") || "No hay avisos registrados."))
       .setTimestamp();
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await replyEmbed(interaction, { embeds: [embed], ephemeral: true });
   } catch (error) {
     console.error("[MODERACIÓN] No se pudo consultar el contador de avisos:", error);
-    await interaction.reply({ content: "No se pudo consultar el historial de avisos. Inténtalo de nuevo más tarde.", ephemeral: true }).catch(() => {});
+    await replyEmbed(interaction, { content: "No se pudo consultar el historial de avisos. Inténtalo de nuevo más tarde.", ephemeral: true }).catch(() => {});
   }
 }
 
@@ -547,7 +548,7 @@ export async function handleModerationInteraction(interaction) {
         { name: "🕒 TEMPBAN · Baneo temporal", value: "Baneo con vencimiento automático. Función PREMIUM.", inline: false },
         { name: "🔓 UNBAN · Retirada del baneo", value: "Retira un baneo activo y permite volver a entrar con invitación.", inline: false }
       ).setFooter({ text: "NEXUS BOT · Toda sanción requiere un motivo." }).setTimestamp();
-    await interaction.reply({ embeds: [embed], ephemeral: false });
+    await replyEmbed(interaction, { embeds: [embed], ephemeral: false });
     return;
   }
   if (interaction.commandName === "warnings") {
