@@ -279,12 +279,20 @@ async function renderBracket(guildId,tournamentId) {
     "SELECT m.*,a.display_name AS name_a,b.display_name AS name_b,w.display_name AS winner_name FROM tournament_matches m LEFT JOIN tournament_participants a ON a.id=m.participant_a_id LEFT JOIN tournament_participants b ON b.id=m.participant_b_id LEFT JOIN tournament_participants w ON w.id=m.winner_participant_id WHERE m.tournament_id=$1 ORDER BY m.round_number,m.match_number",
     [tournamentId]);
   if(!matches.rowCount) return "Todavía no se ha iniciado el cuadro de competición.";
-  return matches.rows.slice(0,30).map(m=>{
+  let description=matches.rows.slice(0,30).map(m=>{
     const a=m.name_a||"BYE",b=m.name_b||"BYE";
     const score=m.score_a===null?"": " · "+m.score_a+"-"+m.score_b;
     const state=m.status==="confirmed"||m.status==="bye"?"Confirmado":m.status==="reported"?"Pendiente de confirmación":"Pendiente";
     return "**Ronda "+m.round_number+" · Partido "+m.id+"**\n"+a+" vs "+b+score+" · "+state+(m.winner_name?"\nGanador: **"+m.winner_name+"**":"");
   }).join("\n\n");
+  if(tournament.format==="round_robin") {
+    const standings=await pool.query(
+      "SELECT p.display_name,COUNT(*) FILTER (WHERE m.winner_participant_id=p.id)::int AS wins,COALESCE(SUM(CASE WHEN m.participant_a_id=p.id THEN m.score_a-m.score_b ELSE m.score_b-m.score_a END),0)::int AS score_diff FROM tournament_participants p JOIN tournament_matches m ON (m.participant_a_id=p.id OR m.participant_b_id=p.id) WHERE p.tournament_id=$1 GROUP BY p.id,p.display_name ORDER BY wins DESC,score_diff DESC,p.display_name LIMIT 32",
+      [tournamentId]);
+    const lines=standings.rows.map((row,index)=>(index+1)+". **"+row.display_name+"** · "+row.wins+" victorias · "+(row.score_diff>0?"+":"")+row.score_diff);
+    description+="\n\n**Clasificación**\n"+(lines.join("\n")||"Aún no hay resultados confirmados.");
+  }
+  return description.length>3800?description.slice(0,3790)+"\n…":description;
 }
 async function listTournaments(guildId) {
   return (await pool.query("SELECT * FROM tournaments WHERE guild_id=$1 AND status IN ('registration','in_progress') ORDER BY created_at DESC LIMIT 10",[guildId])).rows;
