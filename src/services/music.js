@@ -1,7 +1,7 @@
 import { EmbedBuilder, SlashCommandBuilder, ChannelType } from "discord.js";
 import { pool } from "../database/database.js";
 import {
-  createOrGetPlayer, getPlayer, loadTracks, playNext, pausePlayer,
+  createOrGetPlayer, getPlayer, loadTracks, playNext, skipPlayer, pausePlayer,
   stopPlayer, setPlayerVolume, disconnectPlayer
 } from "./audio/lavalink.js";
 
@@ -60,6 +60,7 @@ export async function handleMusicInteraction(interaction) {
         return interaction.editReply("No he encontrado ninguna pista reproducible para esa consulta.");
       }
       const player = await createOrGetPlayer(interaction.guild, voiceChannel, interaction.channel);
+      if (player.mode === "radio") await stopPlayer(player);
       player.mode = "music";
       const playlist = result.loadType === "playlist";
       const tracks = playlist ? (result.data?.tracks ?? []) : result.loadType === "search" ? (result.data ?? []) : [result.data].filter(Boolean);
@@ -92,9 +93,7 @@ export async function handleMusicInteraction(interaction) {
         await stopPlayer(player);
         return reply(interaction, "No había más canciones. La reproducción se ha detenido.", false);
       }
-      await stopPlayer(player);
-      player.queue.shift();
-      await playNext(player);
+      await skipPlayer(player);
       return reply(interaction, "⏭️ Canción saltada.", false);
     }
     if (interaction.commandName === "stop") {
