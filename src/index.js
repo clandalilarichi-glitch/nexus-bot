@@ -70,7 +70,7 @@ import { syncCommunityChannels } from "./services/community-channel-sync.js";
 import { bumpCommandDefinitions, handleBumpInteraction, handleBumpMessage, refreshBumpMilestoneRewards } from "./services/bump.js";
 import { syncBumpConfigurations } from "./services/bump-config-sync.js";
 import { syncBoostersConfigurations } from "./services/boosters-config-sync.js";
-import { boostersCommandDefinitions, handleBoosterMemberUpdate, handleBoostersInteraction } from "./services/boosters.js";
+import { boostersCommandDefinitions, handleBoosterMemberUpdate, handleBoosterMemberRemove, handleBoostersInteraction } from "./services/boosters.js";
 import { processVoteEvents } from "./services/votes-sync.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
@@ -473,6 +473,7 @@ client.on("roleUpdate", (oldRole, newRole) => {
 });
 
 client.on("guildMemberRemove", (member) => {
+  void handleBoosterMemberRemove(member,client).catch(error => console.error("[BOOSTERS] Error cerrando boost al salir:",error));
   void logModerationMemberEvent(member, false);
   void handleInviteMemberRemove(member);
   void handleCommunityMemberRemove(member);
