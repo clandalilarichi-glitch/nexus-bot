@@ -106,7 +106,7 @@ function inspectUrl(raw, config, premium) {
   if (premium && config.blockedDomains.some(domain => isDomainOrSubdomain(host, domain))) reasons.push("dominio incluido en la lista de bloqueo");
   if (config.blockShorteners && isTrustedHost(host, [...SHORTENERS]) && !allowlisted) reasons.push("acortador de enlaces que oculta el destino");
   if (config.blockPunycode && host.split(".").some(label => label.startsWith("xn--")) && !allowlisted) reasons.push("dominio internacional codificado (posible suplantación)");
-  if (config.blockIpHosts && /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) && !allowlisted) reasons.push("enlace dirigido a una dirección IP");
+  if (config.blockIpHosts && isIP(host.replace(/^\[|\]$/g, "")) !== 0 && !allowlisted) reasons.push("enlace dirigido a una dirección IP");
   if (config.detectImpersonation && !allowlisted) {
     const suspiciousPromo = /nitro|gift|verify|login|free|claim|boost/.test(full);
     const discordImpersonation = /discord/.test(host) && !isTrustedHost(host, DISCORD_OFFICIAL) && suspiciousPromo;
