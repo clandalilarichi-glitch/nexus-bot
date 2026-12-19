@@ -291,7 +291,6 @@ client.once("ready", async (readyClient) => {
   if (bumpSyncTimer) clearInterval(bumpSyncTimer);
   bumpSyncTimer = setInterval(() => { void syncBumpConfigurations(); }, 60 * 1000);
   bumpSyncTimer.unref?.();
-  if (boostersSyncTimer) clearInterval(boostersSyncTimer);
   boostersSyncTimer = setInterval(() => { void syncBoostersConfigurations(); }, 60 * 1000);
   boostersSyncTimer.unref?.();
   if (votesSyncTimer) clearInterval(votesSyncTimer);
@@ -534,6 +533,7 @@ async function shutdown(signal) {
   if (temporaryBanTimer) clearInterval(temporaryBanTimer);
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
+  if (boostersSyncTimer) clearInterval(boostersSyncTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   closeLavalink();
