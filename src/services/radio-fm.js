@@ -1,0 +1,147 @@
+import { SlashCommandBuilder, PermissionFlagsBits } from "discord.js";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import { pool } from "../database/database.js";
+import {
+  createOrGetPlayer, getPlayer, loadTracks, playEncoded, stopPlayer, disconnectPlayer
+} from "./audio/lavalink.js";
+
+export const radioFmCommandDefinitions = [
+  new SlashCommandBuilder().setName("radio").setDescription("Gestionar las emisoras de Radio FM.")
+    .addSubcommand(s => s.setName("play").setDescription("Escuchar una emisora guardada.").addStringOption(o => o.setName("emisora").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)))
+    .addSubcommand(s => s.setName("list").setDescription("Mostrar las emisoras guardadas."))
+    .addSubcommand(s => s.setName("add").setDescription("Añadir una emisora al catálogo del servidor.").addStringOption(o => o.setName("nombre").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)).addStringOption(o => o.setName("url").setDescription("URL pública del stream de radio (HTTPS recomendado).").setRequired(true).setMaxLength(500)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild))
+    .addSubcommand(s => s.setName("remove").setDescription("Eliminar una emisora del catálogo.").addStringOption(o => o.setName("nombre").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild))
+    .addSubcommand(s => s.setName("now").setDescription("Mostrar la emisora que está sonando."))
+    .addSubcommand(s => s.setName("stop").setDescription("Detener Radio FM."))
+    .addSubcommand(s => s.setName("favorite").setDescription("Guardar una emisora en tus favoritos.").addStringOption(o => o.setName("emisora").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)))
+    .addSubcommand(s => s.setName("favorites").setDescription("Mostrar tus emisoras favoritas."))
+].map(command => command.toJSON());
+
+function isPrivateAddress(address) {
+  if (isIP(address) === 4) {
+    const p = address.split(".").map(Number);
+    return p[0] === 10 || p[0] === 127 || p[0] === 0 || p[0] >= 224 ||
+      (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
+      (p[0] === 192 && p[1] === 168) ||
+      (p[0] === 169 && p[1] === 254);
+  }
+  if (isIP(address) === 6) {
+    const v = address.toLowerCase();
+    return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80:");
+  }
+  return true;
+}
+
+async function validateStreamUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error("La URL de la emisora no es válida."); }
+  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) {
+    throw new Error("La emisora debe usar una URL HTTP/HTTPS pública y no puede incluir credenciales.");
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) {
+    throw new Error("No se permiten direcciones locales o privadas.");
+  }
+  const addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => []);
+  if (!addresses.length || addresses.some(item => isPrivateAddress(item.address))) {
+    throw new Error("La emisora debe resolver exclusivamente a direcciones IP públicas.");
+  }
+  return url.toString();
+}
+
+async function reply(interaction, content, ephemeral = true) {
+  if (interaction.deferred || interaction.replied) return interaction.followUp({ content, ephemeral });
+  return interaction.reply({ content, ephemeral });
+}
+
+async function isPremium(guildId) {
+  const result = await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id = $1", [guildId]);
+  return result.rows[0]?.premium_status === "premium_permanent";
+}
+
+async function getStation(guildId, name) {
+  const result = await pool.query(
+    "SELECT id, name, stream_url FROM radio_fm_stations WHERE guild_id = $1 AND LOWER(name) = LOWER($2)",
+    [guildId, name]
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function handleRadioFmInteraction(interaction) {
+  if (!interaction.isChatInputCommand() || interaction.commandName !== "radio") return;
+  if (!interaction.guildId) return reply(interaction, "Radio FM solo está disponible dentro de un servidor.");
+  const sub = interaction.options.getSubcommand();
+  try {
+    const settings = await pool.query("SELECT enabled FROM radio_fm_settings WHERE guild_id = $1", [interaction.guildId]);
+    if (settings.rows[0]?.enabled === false) return reply(interaction, "El módulo Radio FM está desactivado en este servidor.");
+    if (sub === "add") {
+      const name = interaction.options.getString("nombre", true).trim();
+      const url = await validateStreamUrl(interaction.options.getString("url", true).trim());
+      const premium = await isPremium(interaction.guildId);
+      const count = await pool.query("SELECT COUNT(*)::int AS total FROM radio_fm_stations WHERE guild_id = $1", [interaction.guildId]);
+      const limit = premium ? 100 : 3;
+      if (count.rows[0].total >= limit) return reply(interaction, premium ? "El catálogo ha alcanzado el límite de 100 emisoras." : "El plan FREE permite guardar hasta 3 emisoras. NEXUS PREMIUM amplía el límite a 100.");
+      await pool.query(
+        "INSERT INTO radio_fm_stations (guild_id, name, stream_url, added_by) VALUES ($1, $2, $3, $4) ON CONFLICT (guild_id, name) DO UPDATE SET stream_url = EXCLUDED.stream_url, added_by = EXCLUDED.added_by",
+        [interaction.guildId, name, url, interaction.user.id]
+      );
+      return reply(interaction, `📻 Emisora **${name}** guardada en Radio FM.`, false);
+    }
+    if (sub === "list") {
+      const rows = await pool.query("SELECT name FROM radio_fm_stations WHERE guild_id = $1 ORDER BY name LIMIT 100", [interaction.guildId]);
+      return reply(interaction, rows.rows.length ? "**Emisoras de Radio FM:**\n" + rows.rows.map((row, i) => `${i + 1}. ${row.name}`).join("\n") : "Todavía no hay emisoras guardadas. Un administrador puede añadirlas con /radio add.", false);
+    }
+    if (sub === "remove") {
+      const name = interaction.options.getString("nombre", true);
+      const result = await pool.query("DELETE FROM radio_fm_stations WHERE guild_id = $1 AND LOWER(name) = LOWER($2)", [interaction.guildId, name]);
+      return reply(interaction, result.rowCount ? `Emisora **${name}** eliminada.` : "No he encontrado esa emisora.", false);
+    }
+    if (sub === "favorite") {
+      const station = await getStation(interaction.guildId, interaction.options.getString("emisora", true));
+      if (!station) return reply(interaction, "No encuentro esa emisora. Consulta /radio list.");
+      await pool.query("INSERT INTO radio_fm_favorites (guild_id, user_id, station_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [interaction.guildId, interaction.user.id, station.id]);
+      return reply(interaction, `⭐ **${station.name}** añadida a tus favoritos.`, false);
+    }
+    if (sub === "favorites") {
+      const rows = await pool.query(
+        "SELECT s.name FROM radio_fm_favorites f JOIN radio_fm_stations s ON s.id = f.station_id WHERE f.guild_id = $1 AND f.user_id = $2 ORDER BY s.name",
+        [interaction.guildId, interaction.user.id]
+      );
+      return reply(interaction, rows.rows.length ? "**Tus emisoras favoritas:**\n" + rows.rows.map(row => `• ${row.name}`).join("\n") : "Todavía no tienes emisoras favoritas.", false);
+    }
+    if (sub === "now") {
+      const player = getPlayer(interaction.guildId);
+      if (!player || player.mode !== "radio" || !player.current) return reply(interaction, "No hay ninguna emisora de Radio FM sonando.");
+      return reply(interaction, `📻 Ahora suena **${player.current.info?.title || player.radioName || "Radio FM"}**.`, false);
+    }
+    if (sub === "stop") {
+      const player = getPlayer(interaction.guildId);
+      if (!player || player.mode !== "radio") return reply(interaction, "No hay ninguna emisora de Radio FM activa.");
+      const memberChannel = interaction.member?.voice?.channelId;
+      if (memberChannel !== player.voiceChannelId) return reply(interaction, "Debes estar en el mismo canal de voz que NEXUS BOT.");
+      await stopPlayer(player);
+      await disconnectPlayer(player);
+      return reply(interaction, "📻 Radio FM detenida.", false);
+    }
+    if (sub === "play") {
+      const voiceChannel = interaction.member?.voice?.channel;
+      if (!voiceChannel) return reply(interaction, "Entra primero en un canal de voz.");
+      const station = await getStation(interaction.guildId, interaction.options.getString("emisora", true));
+      if (!station) return reply(interaction, "No encuentro esa emisora. Consulta /radio list o pide a un administrador que la añada.");
+      await interaction.deferReply();
+      const loaded = await loadTracks(station.stream_url);
+      const track = loaded.data?.encoded ? loaded.data : loaded.data?.tracks?.[0];
+      if (!track?.encoded) return interaction.editReply("Lavalink no ha podido abrir este stream. Comprueba que la URL sea un flujo de audio compatible.");
+      const player = await createOrGetPlayer(interaction.guild, voiceChannel, interaction.channel);
+      player.queue = [];
+      player.current = track;
+      player.radioName = station.name;
+      await playEncoded(player, track.encoded, "radio");
+      return interaction.editReply(`📻 Conectado a **${station.name}**.`);
+    }
+  } catch (error) {
+    console.error("[RADIO FM] Error procesando comando:", error);
+    return reply(interaction, error.message || "No se ha podido completar la operación de Radio FM.");
+  }
+}
