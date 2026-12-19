@@ -308,30 +308,37 @@ export async function initializeDatabase() {
 
     -- Corrige instalaciones antiguas donde control_updated_at quedó como JSONB.
     -- Conserva fechas ISO válidas y convierte valores numéricos Unix; otros valores pasan a NULL.
-    DO $$
+    DO $nexus_levels_migration$
     DECLARE
+      target_schema TEXT;
       existing_type TEXT;
     BEGIN
-      SELECT data_type INTO existing_type
+      SELECT table_schema, data_type
+        INTO target_schema, existing_type
       FROM information_schema.columns
-      WHERE table_schema = current_schema()
-        AND table_name = 'levels_settings'
-        AND column_name = 'control_updated_at';
+      WHERE table_name = 'levels_settings'
+        AND column_name = 'control_updated_at'
+        AND table_schema = ANY(current_schemas(true))
+      ORDER BY CASE WHEN table_schema = current_schema() THEN 0 ELSE 1 END
+      LIMIT 1;
 
       IF existing_type = 'jsonb' THEN
-        ALTER TABLE levels_settings
-          ALTER COLUMN control_updated_at TYPE TIMESTAMPTZ
-          USING CASE
-            WHEN control_updated_at IS NULL THEN NULL
-            WHEN jsonb_typeof(control_updated_at) = 'string'
-              AND (control_updated_at #>> '{}') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
-              THEN (control_updated_at #>> '{}')::TIMESTAMPTZ
-            WHEN jsonb_typeof(control_updated_at) = 'number'
-              THEN to_timestamp((control_updated_at #>> '{}')::DOUBLE PRECISION)
-            ELSE NULL
-          END;
+        EXECUTE format(
+          'ALTER TABLE %I.levels_settings ALTER COLUMN control_updated_at TYPE TIMESTAMPTZ USING CASE
+             WHEN control_updated_at IS NULL THEN NULL
+             WHEN jsonb_typeof(control_updated_at) = ''string''
+               AND (control_updated_at #>> ''{}'') ~ ''^[0-9]{4}-[0-9]{2}-[0-9]{2}''
+               THEN (control_updated_at #>> ''{}'')::TIMESTAMPTZ
+             WHEN jsonb_typeof(control_updated_at) = ''number''
+               THEN to_timestamp((control_updated_at #>> ''{}'')::DOUBLE PRECISION)
+             ELSE NULL
+           END',
+          target_schema
+        );
+        RAISE NOTICE 'NEXUS: levels_settings.control_updated_at migrado de JSONB a TIMESTAMPTZ en %', target_schema;
       END IF;
-    END $$;
+    END
+    $nexus_levels_migration$;
 
     CREATE TABLE IF NOT EXISTS levels_members (
       guild_id VARCHAR(20) NOT NULL
