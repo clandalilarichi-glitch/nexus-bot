@@ -29,9 +29,13 @@ Para activar un módulo, entra en NEXUS CONTROL, abre el servidor y activa Músi
 - `CONTROL_RADIO_FM_CONFIG_URL`: endpoint interno de configuración de Radio FM (opcional; tiene valor por defecto).
 - `BOT_STATS_SECRET`: secreto compartido para consultar los endpoints internos de NEXUS CONTROL.
 
-## Plugins del nodo
+## Plugins y plantilla del nodo
 
-Configura los plugins YouTube Source y LavaSrc según la documentación oficial de Lavalink. LavaSrc debe resolver Spotify hacia una fuente reproducible permitida; el bot no descarga audio de Spotify.
+La plantilla de referencia está en `docs/lavalink-application.yml.example`. Está fijada a YouTube Source 1.18.2 y LavaSrc 4.8.3. El plugin YouTube sustituye a la fuente YouTube integrada, que se deja desactivada. Revisa las versiones antes de instalar, porque los plugins publican actualizaciones por separado.
+
+LavaSrc resuelve enlaces y playlists de Spotify mediante metadatos y una fuente espejo reproducible; NEXUS BOT no accede directamente al audio de Spotify ni lo descarga. Las búsquedas de Spotify que requieran `spsearch` pueden necesitar credenciales de Spotify Developer; la plantilla no incluye secretos.
+
+La fuente HTTP es necesaria para Radio FM. Mantén el nodo aislado, usa una contraseña larga y limita el puerto 2333 en el firewall para que solo pueda conectarse el host del bot. No expongas el nodo abierto a Internet.
 
 ## Música
 
