@@ -137,7 +137,7 @@ function applicationActionRow(id) {
 async function buildApplicationEmbed(application, answers = null) {
   const embed = makeEmbed("📨 Postulación #" + application.id + " · " + application.position_name,
     "**Solicitante:** <@" + application.user_id + ">\n**Puesto:** " + application.position_name +
-    "\n**Estado:** " + application.status +
+    "\n**Estado:** " + statusLabel(application.status) +
     (application.assigned_to ? "\n**Responsable:** <@" + application.assigned_to + ">" : ""));
   const values = answers || application.answers || [];
   for (const answer of values.slice(0, 5)) {
