@@ -262,7 +262,8 @@ async function handleStaffCommand(interaction, config, premium, subcommand) {
   if (subcommand === "tomar") {
     if (["resolved","dismissed"].includes(report.status)) return staffReply(interaction,"Reporte cerrado","Este reporte ya está cerrado y no se puede volver a asignar.",ALERT);
     if (report.status !== "open" && report.assigned_to !== interaction.user.id) return staffReply(interaction,"Reporte ya asignado","Este reporte ya está siendo gestionado por otro moderador.",ALERT);
-    const updated = await pool.query("UPDATE member_reports SET status='claimed',assigned_to=$2,updated_at=NOW() WHERE id=$1 RETURNING *",[report.id,interaction.user.id]);
+    const updated = await pool.query("UPDATE member_reports SET status='claimed',assigned_to=$2,updated_at=NOW() WHERE id=$1 AND (status='open' OR (status='claimed' AND assigned_to=$2)) RETURNING *",[report.id,interaction.user.id]);
+    if (!updated.rowCount) return staffReply(interaction,"Reporte ya asignado","Otro moderador ha tomado este reporte antes que tú.",ALERT);
     await addEvent(report.id,interaction.user.id,"claimed",{});
     await refreshReportMessage(interaction.guild,updated.rows[0],config,premium);
     return staffReply(interaction,"Reporte asignado","Ahora eres responsable del reporte **#" + report.id + "**.");
@@ -272,7 +273,8 @@ async function handleStaffCommand(interaction, config, premium, subcommand) {
     const reason = interaction.options.getString("motivo",true).trim();
     if (reason.length < 3) return staffReply(interaction,"Motivo demasiado corto","Añade un motivo de al menos 3 caracteres.",ALERT);
     const status = subcommand === "resolver" ? "resolved" : "dismissed";
-    const updated = await pool.query("UPDATE member_reports SET status=$2,resolution_reason=$3,assigned_to=COALESCE(assigned_to,$4),resolved_at=NOW(),updated_at=NOW() WHERE id=$1 RETURNING *",[report.id,status,reason,interaction.user.id]);
+    const updated = await pool.query("UPDATE member_reports SET status=$2,resolution_reason=$3,assigned_to=COALESCE(assigned_to,$4),resolved_at=NOW(),updated_at=NOW() WHERE id=$1 AND status IN ('open','claimed') RETURNING *",[report.id,status,reason,interaction.user.id]);
+    if (!updated.rowCount) return staffReply(interaction,"Reporte cerrado","Otro moderador ya ha cerrado este reporte.",ALERT);
     await addEvent(report.id,interaction.user.id,status,{reason});
     await refreshReportMessage(interaction.guild,updated.rows[0],config,premium);
     return staffReply(interaction,status === "resolved" ? "Reporte resuelto" : "Reporte descartado","El reporte **#" + report.id + "** se ha actualizado correctamente.");
