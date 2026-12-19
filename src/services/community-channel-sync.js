@@ -17,6 +17,7 @@ function getCommunityChannelsUrl() {
 let syncInProgress = false;
 
 export async function syncCommunityChannels(client) {
+  console.log('[COMUNIDAD] community-channel-sync build=role-sync-runtime-fix-2026-12-19');
   const url = getCommunityChannelsUrl();
   if (!url || !client) return { skipped: true };
   if (syncInProgress) return { skipped: true, reason: "sync_in_progress" };
@@ -69,6 +70,7 @@ export async function syncCommunityChannels(client) {
       }
     }
 
+    console.log(`[COMUNIDAD] Preparando envío a CONTROL: ${guilds.length} servidor(es) con ${guilds.reduce((sum, item) => sum + item.roles.length, 0)} roles y ${guilds.reduce((sum, item) => sum + item.channels.length, 0)} canales.`);
     const response = await fetch(url, {
       method: "POST",
       headers: {
