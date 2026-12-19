@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import { SlashCommandBuilder } from "discord.js";
 import { settleGlobalCasinoBet } from "../database/economy-rpg.js";
 
@@ -97,7 +98,7 @@ export async function handleEconomyCasinoInteraction(interaction) {
     const choice = (interaction.options.getString("opcion") || "").trim().toLowerCase();
     const outcome = playGame(game, choice);
     if (outcome.error) {
-      await interaction.reply({ content: outcome.error, ephemeral: true });
+      await replyEmbed(interaction, { content: outcome.error, ephemeral: true });
       return;
     }
 
@@ -112,7 +113,7 @@ export async function handleEconomyCasinoInteraction(interaction) {
       idempotencyKey: "casino:" + interaction.id
     });
     if (!settled.success) {
-      await interaction.reply({
+      await replyEmbed(interaction, {
         content: "No tienes suficientes monedas para esa apuesta. Tu saldo global es **" +
           settled.balance.toLocaleString("es-ES") + " 🪙**.",
         ephemeral: true
@@ -124,7 +125,7 @@ export async function handleEconomyCasinoInteraction(interaction) {
     const status = result.net > 0 ? "🎉 Has ganado **" + result.net.toLocaleString("es-ES") + " 🪙** netas." :
       result.net < 0 ? "Has perdido **" + Math.abs(result.net).toLocaleString("es-ES") + " 🪙**." :
       "Has recuperado exactamente tu apuesta.";
-    await interaction.reply({
+    await replyEmbed(interaction, {
       content: "**🎰 NEXUS CASINO · " + game.toUpperCase() + "**\n" + outcome.description +
         "\n\n" + status + "\nSaldo actual: **" + result.balanceAfter.toLocaleString("es-ES") + " 🪙**.",
       allowedMentions: { parse: [] }
@@ -132,7 +133,7 @@ export async function handleEconomyCasinoInteraction(interaction) {
   } catch (error) {
     console.error("[ECONOMÍA] Error en casino:", error);
     const message = "No se pudo completar la partida. Inténtalo de nuevo más tarde.";
-    if (interaction.replied || interaction.deferred) await interaction.followUp({ content: message, ephemeral: true }).catch(() => {});
-    else await interaction.reply({ content: message, ephemeral: true }).catch(() => {});
+    if (interaction.replied || interaction.deferred) await followUpEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+    else await replyEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
   }
 }
