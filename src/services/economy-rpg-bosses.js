@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 import { recordWeeklyMissionProgress } from "./economy.js";
@@ -26,7 +27,7 @@ async function listBosses(interaction) {
     pool.query("SELECT boss_key,name,description,required_level,max_hp,attack_min,attack_max,energy_cost,cooldown_seconds,reward_coins,reward_xp FROM economy_bosses WHERE active=TRUE ORDER BY required_level,name"),
     pool.query("SELECT level FROM economy_profiles WHERE user_id=$1",[interaction.user.id])
   ]);
-  if(!bosses.rowCount){await interaction.reply({content:"Todavía no hay jefes configurados en el mundo RPG.",ephemeral:true});return;}
+  if(!bosses.rowCount){await replyEmbed(interaction, {content:"Todavía no hay jefes configurados en el mundo RPG.",ephemeral:true});return;}
   const level=Number(profile.rows[0]?.level||1);
   const lines=bosses.rows.map(b=>{
     const locked=level<Number(b.required_level);
@@ -34,7 +35,7 @@ async function listBosses(interaction) {
       b.description+"\nEnergía: "+b.energy_cost+" · Ataque: "+b.attack_min+"–"+b.attack_max+" · Recompensa: "+Number(b.reward_coins).toLocaleString("es-ES")+" monedas y "+b.reward_xp+" XP"+
       (locked?"\nNecesitas "+(Number(b.required_level)-level)+" niveles más.":"");
   });
-  await interaction.reply({content:"**JEFES DEL MUNDO RPG**\nTu nivel: "+level+"\n\n"+lines.join("\n\n").slice(0,3900),ephemeral:true});
+  await replyEmbed(interaction, {content:"**JEFES DEL MUNDO RPG**\nTu nivel: "+level+"\n\n"+lines.join("\n\n").slice(0,3900),ephemeral:true});
 }
 
 function randomInt(min,max) { return Math.floor(Math.random()*(max-min+1))+min; }
@@ -50,7 +51,7 @@ async function fightBoss(interaction) {
     const rpg=guild.rows[0]?.settings?.rpg;
     if(rpg?.enabled===false||rpg?.activities?.hunting?.enabled===false){
       await db.query("ROLLBACK");
-      await interaction.reply({content:"Las cacerías y los jefes RPG están desactivados en este servidor.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Las cacerías y los jefes RPG están desactivados en este servidor.",ephemeral:true});
       return;
     }
     await db.query("INSERT INTO economy_profiles(user_id) VALUES($1) ON CONFLICT DO NOTHING",[userId]);
@@ -58,13 +59,13 @@ async function fightBoss(interaction) {
     const bossResult=await db.query("SELECT * FROM economy_bosses WHERE boss_key=$1 AND active=TRUE FOR SHARE",[bossKey]);
     if(!bossResult.rowCount){
       await db.query("ROLLBACK");
-      await interaction.reply({content:"Ese jefe no existe o está desactivado.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Ese jefe no existe o está desactivado.",ephemeral:true});
       return;
     }
     const boss=bossResult.rows[0],player=profile.rows[0],level=Number(player.level);
     if(level<Number(boss.required_level)){
       await db.query("ROLLBACK");
-      await interaction.reply({content:"Necesitas alcanzar el nivel "+boss.required_level+" para combatir contra **"+boss.name+"**.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Necesitas alcanzar el nivel "+boss.required_level+" para combatir contra **"+boss.name+"**.",ephemeral:true});
       return;
     }
     const cooldownKey="boss:"+bossKey;
@@ -73,7 +74,7 @@ async function fightBoss(interaction) {
     if(cooldown.rows[0].active){
       const timestamp=Math.floor(new Date(cooldown.rows[0].expires_at).getTime()/1000);
       await db.query("ROLLBACK");
-      await interaction.reply({content:"Ya has combatido contra este jefe recientemente. Podrás volver a intentarlo <t:"+timestamp+":R>.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Ya has combatido contra este jefe recientemente. Podrás volver a intentarlo <t:"+timestamp+":R>.",ephemeral:true});
       return;
     }
     const now=Date.now(),updatedAt=new Date(player.energy_updated_at).getTime();
@@ -82,7 +83,7 @@ async function fightBoss(interaction) {
     if(recovered<Number(boss.energy_cost)){
       await db.query("UPDATE economy_profiles SET energy=$2,energy_updated_at=$3 WHERE user_id=$1",[userId,recovered,energyTimestamp]);
       await db.query("COMMIT");
-      await interaction.reply({content:"No tienes energía suficiente. Tienes **"+recovered+"/"+player.max_energy+"** y necesitas **"+boss.energy_cost+"**.",ephemeral:true});
+      await replyEmbed(interaction, {content:"No tienes energía suficiente. Tienes **"+recovered+"/"+player.max_energy+"** y necesitas **"+boss.energy_cost+"**.",ephemeral:true});
       return;
     }
     let bossHp=Number(boss.max_hp),playerHp=100+level*12,rounds=0;
@@ -131,7 +132,7 @@ async function fightBoss(interaction) {
   }catch(error){
     await db.query("ROLLBACK").catch(()=>{});
     console.error("[JEFES RPG] Error en combate:",error);
-    await interaction.reply({content:"No se pudo completar el combate. No se ha aplicado ninguna recompensa.",ephemeral:true}).catch(()=>{});
+    await replyEmbed(interaction, {content:"No se pudo completar el combate. No se ha aplicado ninguna recompensa.",ephemeral:true}).catch(()=>{});
     return;
   }finally{db.release();}
   await recordWeeklyMissionProgress({guildId:interaction.guildId,userId,type:"hunting",amount:1});
@@ -147,7 +148,7 @@ async function fightBoss(interaction) {
       {name:"Energía",value:outcome.energyAfter+"/"+outcome.maxEnergy,inline:true},
       ...(outcome.victory?[{name:"Monedas",value:"+"+outcome.coins.toLocaleString("es-ES")+" 🪙\nSaldo: "+outcome.balanceAfter.toLocaleString("es-ES"),inline:true},{name:"Botín",value:outcome.loot.join("\n")||"Sin objetos adicionales.",inline:true}]:[{name:"Recompensa",value:"Has recibido una pequeña cantidad de XP por el esfuerzo.",inline:true}])
     ).setFooter({text:"Los jefes, cooldowns y recompensas usan tu progreso global entre servidores."});
-  await interaction.reply({embeds:[embed]});
+  await replyEmbed(interaction, {embeds:[embed]});
 }
 
 export async function handleEconomyRpgBossInteraction(interaction) {
@@ -162,6 +163,6 @@ export async function handleEconomyRpgBossInteraction(interaction) {
     else if(sub==="fight")await fightBoss(interaction);
   }catch(error){
     console.error("[JEFES RPG] Error:",error);
-    await interaction.reply({content:"No se pudo procesar el comando de jefes RPG.",ephemeral:true}).catch(()=>{});
+    await replyEmbed(interaction, {content:"No se pudo procesar el comando de jefes RPG.",ephemeral:true}).catch(()=>{});
   }
 }
