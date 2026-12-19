@@ -1,5 +1,6 @@
 import { pool } from "../database/database.js";
 import { applyGlobalEconomyTransaction } from "../database/economy-rpg.js";
+import { recordRpgMissionProgress } from "./economy.js";
 
 const DEFAULTS = {
   chat: { enabled: true, reward: 5, cooldown_seconds: 60, daily_limit: 300 },
@@ -87,6 +88,10 @@ async function awardActivity({ guildId, userId, type, config, seedOnly = false }
       [guildId,userId,type,dayKey,earnedToday + setting.reward]
     );
     await client.query("COMMIT");
+    if (type === "voice") {
+      await recordRpgMissionProgress({ guildId, userId, type: "voice_minutes", amount: setting.interval_minutes })
+        .catch(error => console.error("[LOGROS] No se pudo registrar la actividad de voz:", error));
+    }
     return { awarded:true, amount:setting.reward, balance:globalResult.balance };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
