@@ -175,8 +175,10 @@ async function openTicket(interaction, type) {
   const embed = new EmbedBuilder().setColor(0x397de8).setTitle(`${TYPE_EMOJIS[type]} ${TYPE_LABELS[type]}`)
     .setDescription(`Hola <@${interaction.user.id}>. El equipo de NEXUS BOT atenderá tu solicitud aquí.\n\nExplica el motivo con el mayor detalle posible. Un miembro del staff podrá reclamar el ticket.`)
     .addFields({name:"Estado",value:"Abierto",inline:true},{name:"Solicitante",value:`<@${interaction.user.id}>`,inline:true});
+  const staffMentions=staffRoles.map(id=>`<@&${id}>`).join(" ");
+  if(staffMentions)embed.setDescription(embed.data.description+"\\n\\n**Aviso al equipo:** "+staffMentions);
   try {
-    await channel.send({content:`<@${interaction.user.id}> ${staffRoles.map(id=>`<@&${id}>`).join(" ")}`.trim(),embeds:[embed],components:[ticketControls(ticketId)],allowedMentions:{users:[interaction.user.id],roles:staffRoles}});
+    await channel.send({embeds:[embed],components:[ticketControls(ticketId)],allowedMentions:{users:[interaction.user.id],roles:staffRoles}});
   } catch(error) {
     await pool.query("DELETE FROM ticket_events WHERE ticket_id=$1",[ticketId]).catch(()=>{});
     await pool.query("DELETE FROM tickets WHERE id=$1",[ticketId]).catch(()=>{});
@@ -247,7 +249,6 @@ async function beginClose(client, ticket, actorId, channel, automatic=false) {
       .addFields({name:"Solicitante",value:`<@${ticket.user_id}>`,inline:true},{name:"Ticket",value:`#${ticket.id}`,inline:true})
       .setFooter({text:"NEXUS TICKETS · Tu opinión nos ayuda a mejorar"});
     await channel.send({
-      content: `<@${ticket.user_id}>`,
       embeds: [closeEmbed],
       components: [ratingControls(ticket.id)],
       allowedMentions: { users: [ticket.user_id] }
