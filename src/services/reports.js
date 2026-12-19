@@ -150,13 +150,45 @@ async function refreshReportMessage(guild, report, config, premium) {
   await message.edit({ embeds:[reportEmbed], allowedMentions:{ parse:[] } }).catch(error => console.error("[REPORTES] No se pudo actualizar el embed:", error));
 }
 
+function hasUntrustedChannelAccess(channel, guild, config) {
+  const everyone = channel.permissionsFor(guild.roles.everyone);
+  if (everyone?.has(PermissionFlagsBits.ViewChannel)) return true;
+  const trustedRoles = new Set(config.staffRoleIds || []);
+  for (const role of guild.roles.cache.values()) {
+    if (role.id === guild.id || trustedRoles.has(role.id)) continue;
+    if (role.permissions.has(PermissionFlagsBits.Administrator)
+      || role.permissions.has(PermissionFlagsBits.ManageGuild)
+      || role.permissions.has(PermissionFlagsBits.ManageMessages)) continue;
+    if (channel.permissionsFor(role)?.has(PermissionFlagsBits.ViewChannel)) return true;
+  }
+  for (const overwrite of channel.permissionOverwrites?.cache?.values?.() || []) {
+    if (overwrite.type === 1 && overwrite.id !== guild.client.user.id
+      && overwrite.allow.has(PermissionFlagsBits.ViewChannel)) return true;
+  }
+  return false;
+}
+
 async function createReport(interaction, config, premium, data) {
   if (!config.enabled) return interaction.reply({ embeds:[embed("Reportes desactivados","El sistema de reportes no está activado en este servidor.",ALERT)], ephemeral:true });
   if (!config.reportChannelId) return interaction.reply({ embeds:[embed("Canal sin configurar","El equipo de administración todavía no ha configurado el canal privado de reportes.",ALERT)], ephemeral:true });
+
+  const channel = await interaction.guild.channels.fetch(config.reportChannelId).catch(() => null);
+  const botMember = interaction.guild.members.me;
+  if (!channel?.isTextBased() || !botMember) {
+    return interaction.reply({ embeds:[embed("Canal no válido","El canal configurado no es un canal de texto compatible.",ALERT)], ephemeral:true });
+  }
+  const permissions = channel.permissionsFor(botMember);
+  if (!permissions?.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) {
+    return interaction.reply({ embeds:[embed("Permisos insuficientes","El bot necesita permisos para enviar mensajes y enlaces de embed en el canal de reportes.",ALERT)], ephemeral:true });
+  }
+  if (hasUntrustedChannelAccess(channel, interaction.guild, config)) {
+    return interaction.reply({ embeds:[embed("Canal de reportes no privado","El canal permite el acceso a @everyone o a roles/personas ajenos al equipo autorizado. No se ha guardado el reporte. Configura un canal privado y vuelve a intentarlo.",ALERT)], ephemeral:true });
+  }
   if (data.targetUserId === interaction.user.id) return interaction.reply({ embeds:[embed("Reporte no válido","No puedes reportarte a ti mismo.",ALERT)], ephemeral:true });
   const category = normalizeCategory(data.category, config, premium);
   if (!category) return interaction.reply({ embeds:[embed("Categoría no válida","Usa una categoría disponible: " + [...FREE_CATEGORIES, ...(premium ? config.customCategories : [])].join(", ") + ".",ALERT)], ephemeral:true });
   if (data.evidence && !validEvidence(data.evidence)) return interaction.reply({ embeds:[embed("Prueba no válida","El enlace de evidencia debe ser una URL HTTP o HTTPS válida.",ALERT)], ephemeral:true });
+
   const recent = await pool.query("SELECT COUNT(*)::int AS total FROM member_reports WHERE guild_id=$1 AND reporter_id=$2 AND created_at>NOW()-INTERVAL '1 hour'",[interaction.guildId,interaction.user.id]);
   const limit = premium ? 20 : 5;
   if (recent.rows[0]?.total >= limit) return interaction.reply({ embeds:[embed("Límite de reportes alcanzado","Has alcanzado el límite de reportes por hora (" + limit + ").",ALERT)], ephemeral:true });
@@ -164,31 +196,39 @@ async function createReport(interaction, config, premium, data) {
     const duplicate = await pool.query("SELECT id FROM member_reports WHERE guild_id=$1 AND reporter_id=$2 AND target_user_id=$3 AND status IN ('open','claimed') AND created_at>NOW()-INTERVAL '10 minutes' ORDER BY created_at DESC LIMIT 1",[interaction.guildId,interaction.user.id,data.targetUserId]);
     if (duplicate.rowCount) return interaction.reply({ embeds:[embed("Reporte ya registrado","Ya existe un reporte abierto sobre ese miembro: **#" + duplicate.rows[0].id + "**.",ALERT)], ephemeral:true });
   }
-  const saved = await pool.query(
-    "INSERT INTO member_reports(guild_id,reporter_id,target_user_id,message_url,category,reason,evidence_url) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",
-    [interaction.guildId,interaction.user.id,data.targetUserId || null,data.messageUrl || null,category,data.reason.trim(),validEvidence(data.evidence)]
-  );
-  const report = saved.rows[0];
-  await addEvent(report.id, interaction.user.id, "created", { category, targetUserId:data.targetUserId || null });
-  const channel = await interaction.guild.channels.fetch(config.reportChannelId).catch(() => null);
-  const botMember = interaction.guild.members.me;
-  if (!channel?.isTextBased() || !botMember || !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages) || !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) {
-    return interaction.reply({ embeds:[embed("Reporte guardado","Tu reporte **#" + report.id + "** se ha guardado, pero el bot no puede publicar embeds en el canal configurado. Avisa al equipo de administración.",ALERT)], ephemeral:true });
+
+  const db = await pool.connect();
+  let report;
+  try {
+    await db.query("BEGIN");
+    const saved = await db.query(
+      "INSERT INTO member_reports(guild_id,reporter_id,target_user_id,message_url,category,reason,evidence_url) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",
+      [interaction.guildId,interaction.user.id,data.targetUserId || null,data.messageUrl || null,category,data.reason.trim(),validEvidence(data.evidence)]
+    );
+    report = saved.rows[0];
+    await db.query("INSERT INTO member_report_events(report_id,actor_id,event_type,details) VALUES($1,$2,'created',$3::jsonb)",[report.id,interaction.user.id,JSON.stringify({category,targetUserId:data.targetUserId || null})]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    db.release();
   }
-  const everyonePermissions = channel.permissionsFor(interaction.guild.roles.everyone);
-  if (everyonePermissions?.has(PermissionFlagsBits.ViewChannel)) {
-    return interaction.reply({ embeds:[embed("Canal de reportes público","El reporte **#" + report.id + "** se ha guardado, pero no se ha publicado porque el canal configurado es visible para todos. Configura un canal privado para proteger la identidad del reportante.",ALERT)], ephemeral:true });
-  }
-  const reportEmbed = await buildReportEmbed(report, config, premium);
+
   let posted;
   try {
+    const reportEmbed = await buildReportEmbed(report, config, premium);
     posted = await channel.send({ embeds:[reportEmbed], allowedMentions:{ parse:[] } });
+    const linked = await pool.query("UPDATE member_reports SET report_channel_id=$2,report_message_id=$3,updated_at=NOW() WHERE id=$1 RETURNING id",[report.id,channel.id,posted.id]);
+    if (!linked.rowCount) throw new Error("No se pudo vincular el mensaje al reporte.");
   } catch (error) {
-    console.error("[REPORTES] No se pudo publicar el reporte:", error);
-    return interaction.reply({ embeds:[embed("Reporte guardado","Tu reporte **#" + report.id + "** se ha guardado, pero no se pudo publicar en el canal de moderación. Avisa al equipo de administración.",ALERT)], ephemeral:true });
+    console.error("[REPORTES] No se pudo publicar o vincular el reporte:", error);
+    if (posted) await posted.delete().catch(() => {});
+    await pool.query("DELETE FROM member_reports WHERE id=$1 AND report_message_id IS NULL",[report.id]).catch(() => {});
+    return interaction.reply({ embeds:[embed("No se pudo enviar el reporte","No se ha podido publicar el caso en el canal privado. Comprueba la configuración e inténtalo de nuevo.",ALERT)], ephemeral:true });
   }
-  await pool.query("UPDATE member_reports SET report_channel_id=$2,report_message_id=$3,updated_at=NOW() WHERE id=$1",[report.id,channel.id,posted.id]);
-  return interaction.reply({ embeds:[embed("Reporte enviado","Tu reporte se ha enviado de forma privada al equipo de moderación.\n**Referencia:** #" + report.id)], ephemeral:true });
+
+  return interaction.reply({ embeds:[embed("Reporte enviado","Tu reporte se ha enviado de forma privada al equipo de moderación.\\n**Referencia:** #" + report.id)], ephemeral:true });
 }
 
 async function getReport(guildId, id) {
@@ -222,7 +262,8 @@ async function handleStaffCommand(interaction, config, premium, subcommand) {
   if (subcommand === "tomar") {
     if (["resolved","dismissed"].includes(report.status)) return staffReply(interaction,"Reporte cerrado","Este reporte ya está cerrado y no se puede volver a asignar.",ALERT);
     if (report.status !== "open" && report.assigned_to !== interaction.user.id) return staffReply(interaction,"Reporte ya asignado","Este reporte ya está siendo gestionado por otro moderador.",ALERT);
-    const updated = await pool.query("UPDATE member_reports SET status='claimed',assigned_to=$2,updated_at=NOW() WHERE id=$1 RETURNING *",[report.id,interaction.user.id]);
+    const updated = await pool.query("UPDATE member_reports SET status='claimed',assigned_to=$2,updated_at=NOW() WHERE id=$1 AND (status='open' OR (status='claimed' AND assigned_to=$2)) RETURNING *",[report.id,interaction.user.id]);
+    if (!updated.rowCount) return staffReply(interaction,"Reporte ya asignado","Otro moderador ha tomado este reporte antes que tú.",ALERT);
     await addEvent(report.id,interaction.user.id,"claimed",{});
     await refreshReportMessage(interaction.guild,updated.rows[0],config,premium);
     return staffReply(interaction,"Reporte asignado","Ahora eres responsable del reporte **#" + report.id + "**.");
@@ -232,7 +273,8 @@ async function handleStaffCommand(interaction, config, premium, subcommand) {
     const reason = interaction.options.getString("motivo",true).trim();
     if (reason.length < 3) return staffReply(interaction,"Motivo demasiado corto","Añade un motivo de al menos 3 caracteres.",ALERT);
     const status = subcommand === "resolver" ? "resolved" : "dismissed";
-    const updated = await pool.query("UPDATE member_reports SET status=$2,resolution_reason=$3,assigned_to=COALESCE(assigned_to,$4),resolved_at=NOW(),updated_at=NOW() WHERE id=$1 RETURNING *",[report.id,status,reason,interaction.user.id]);
+    const updated = await pool.query("UPDATE member_reports SET status=$2,resolution_reason=$3,assigned_to=COALESCE(assigned_to,$4),resolved_at=NOW(),updated_at=NOW() WHERE id=$1 AND status IN ('open','claimed') RETURNING *",[report.id,status,reason,interaction.user.id]);
+    if (!updated.rowCount) return staffReply(interaction,"Reporte cerrado","Otro moderador ya ha cerrado este reporte.",ALERT);
     await addEvent(report.id,interaction.user.id,status,{reason});
     await refreshReportMessage(interaction.guild,updated.rows[0],config,premium);
     return staffReply(interaction,status === "resolved" ? "Reporte resuelto" : "Reporte descartado","El reporte **#" + report.id + "** se ha actualizado correctamente.");
