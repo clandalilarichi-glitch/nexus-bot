@@ -176,7 +176,13 @@ async function createReport(interaction, config, premium, data) {
     return interaction.reply({ embeds:[embed("Reporte guardado","Tu reporte **#" + report.id + "** se ha guardado, pero el bot no puede publicar en el canal configurado. Avisa al equipo de administración.",ALERT)], ephemeral:true });
   }
   const reportEmbed = await buildReportEmbed(report, config, premium);
-  const posted = await channel.send({ embeds:[reportEmbed], allowedMentions:{ parse:[] } });
+  let posted;
+  try {
+    posted = await channel.send({ embeds:[reportEmbed], allowedMentions:{ parse:[] } });
+  } catch (error) {
+    console.error("[REPORTES] No se pudo publicar el reporte:", error);
+    return interaction.reply({ embeds:[embed("Reporte guardado","Tu reporte **#" + report.id + "** se ha guardado, pero no se pudo publicar en el canal de moderación. Avisa al equipo de administración.",ALERT)], ephemeral:true });
+  }
   await pool.query("UPDATE member_reports SET report_channel_id=$2,report_message_id=$3,updated_at=NOW() WHERE id=$1",[report.id,channel.id,posted.id]);
   return interaction.reply({ embeds:[embed("Reporte enviado","Tu reporte se ha enviado de forma privada al equipo de moderación.\n**Referencia:** #" + report.id)], ephemeral:true });
 }
