@@ -120,7 +120,7 @@ async function disableRegistrationPanel(client,tournamentId) {
   const channel=await client.channels.fetch(tournament.registration_channel_id).catch(()=>null);
   const message=channel?.messages?.fetch?await channel.messages.fetch(tournament.registration_message_id).catch(()=>null):null;
   if(!message)return;
-  const participants=await pool.query("SELECT id FROM tournament_participants WHERE tournament_id=$1 AND status='active'",[tournamentId]);
+  const participants=await pool.query("SELECT id FROM tournament_participants WHERE tournament_id=$1 AND status IN ('registered','active')",[tournamentId]);
   await message.edit({embeds:[tournamentEmbed(tournament,participants.rows)],components:[]}).catch(()=>{});
 }
 async function getTournament(guildId,id) {
