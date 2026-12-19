@@ -243,8 +243,26 @@ async function submitInfo(i,id){
 const date = value => new Date(value).toLocaleDateString("es-ES",{dateStyle:"medium"});
 async function managementCommand(i){
   await i.deferReply({ephemeral:true});
-  const c=await getConfig(i.guildId);if(!await canManage(i,c)){await i.editReply(reply("🔒 Acceso restringido","Solo el propietario, administradores o el equipo autorizado pueden gestionar Afiliaciones.","#e05252"));return;}
+  const c=await getConfig(i.guildId);
   const sub=i.options.getSubcommand();
+  if(sub==="responder"){
+    const id=i.options.getString("id",true);
+    const information=i.options.getString("informacion",true).trim();
+    const row=(await pool.query("SELECT * FROM affiliations_applications WHERE id=$1 AND guild_id=$2 AND status='pending'",[id,i.guildId])).rows[0];
+    if(!row||![row.requester_id,row.representative_user_id].includes(i.user.id)){await i.editReply(reply("🔒 Solicitud no disponible","Solo el solicitante o su representante pueden responder a una solicitud pendiente.","#e05252"));return;}
+    const reviewChannel=c?.review_channel_id?await i.guild.channels.fetch(c.review_channel_id).catch(()=>null):null;
+    if(reviewChannel?.isTextBased()&&!reviewChannel.isDMBased())await reviewChannel.send({embeds:[makeEmbed("📩 Información adicional · Solicitud #"+id,"**Servidor:** "+row.server_name+"\\n**Respuesta de:** <@"+i.user.id+">\\n\\n"+information,c?.embed_config)],allowedMentions:{parse:[]}});
+    if(row.requires_partner_approval&&row.server_id){
+      const partnerConfig=await getConfig(row.server_id);
+      const partnerGuild=await i.client.guilds.fetch(row.server_id).catch(()=>null);
+      const partnerChannel=partnerGuild&&partnerConfig?.review_channel_id?await partnerGuild.channels.fetch(partnerConfig.review_channel_id).catch(()=>null):null;
+      if(partnerChannel?.isTextBased()&&!partnerChannel.isDMBased())await partnerChannel.send({embeds:[makeEmbed("📩 Información adicional · Solicitud #"+id,"**Servidor:** "+row.server_name+"\\n**Respuesta de:** <@"+i.user.id+">\\n\\n"+information,partnerConfig?.embed_config)],allowedMentions:{parse:[]}});
+    }
+    await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'applicant_response',$3::jsonb)",[id,i.user.id,JSON.stringify({information})]);
+    await i.editReply(reply("✅ Información enviada","Tu respuesta se ha enviado al equipo que revisa la solicitud."));
+    return;
+  }
+  if(!await canManage(i,c)){await i.editReply(reply("🔒 Acceso restringido","Solo el propietario, administradores o el equipo autorizado pueden gestionar Afiliaciones.","#e05252"));return;}
   if(sub==="activas"||sub==="historial"){
     const limit=i.options.getInteger("limite")||10;
     const status=i.options.getString("estado");
@@ -294,6 +312,9 @@ async function managementCommand(i){
 }
 export const affiliationsCommandDefinitions=[new SlashCommandBuilder().setName("afiliaciones").setDescription("Gestionar las afiliaciones del servidor.")
   .addSubcommand(s=>s.setName("activas").setDescription("Consultar afiliaciones aprobadas."))
+  .addSubcommand(s=>s.setName("responder").setDescription("Enviar información solicitada sobre una afiliación.")
+    .addStringOption(o=>o.setName("id").setDescription("ID interno de la solicitud.").setRequired(true))
+    .addStringOption(o=>o.setName("informacion").setDescription("Información adicional para el equipo.").setRequired(true).setMaxLength(1000)))
   .addSubcommand(s=>s.setName("historial").setDescription("Consultar solicitudes y afiliaciones.")
     .addIntegerOption(o=>o.setName("limite").setDescription("Registros (1 a 20).").setMinValue(1).setMaxValue(20))
     .addStringOption(o=>o.setName("estado").setDescription("Filtrar por estado (PREMIUM).").addChoices({name:"Pendiente",value:"pending"},{name:"Aprobada",value:"approved"},{name:"Rechazada",value:"rejected"},{name:"Cerrada",value:"closed"}))
