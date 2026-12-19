@@ -190,12 +190,30 @@ async function handleRsvp(interaction, id, joining) {
     return replyEmbed(interaction, { content: "Este evento ya no admite nuevas confirmaciones.", ephemeral: true });
   }
   if (joining) {
-    if (event.capacity) {
-      const current = await participantCount(id);
-      if (current >= event.capacity) return replyEmbed(interaction, { content: "El aforo de este evento está completo.", ephemeral: true });
+    const db = await pool.connect();
+    let result;
+    try {
+      await db.query("BEGIN");
+      const locked = await db.query("SELECT capacity FROM calendar_events WHERE id=$1 AND guild_id=$2 AND status='scheduled' FOR UPDATE", [id, interaction.guildId]);
+      if (!locked.rowCount) {
+        await db.query("ROLLBACK");
+        return replyEmbed(interaction, { content: "Este evento ya no admite nuevas confirmaciones.", ephemeral: true });
+      }
+      if (locked.rows[0].capacity) {
+        const current = await db.query("SELECT COUNT(*)::int AS count FROM calendar_event_rsvps WHERE event_id=$1", [id]);
+        if (current.rows[0].count >= locked.rows[0].capacity) {
+          await db.query("ROLLBACK");
+          return replyEmbed(interaction, { content: "El aforo de este evento está completo.", ephemeral: true });
+        }
+      }
+      result = await db.query("INSERT INTO calendar_event_rsvps(event_id,guild_id,user_id) VALUES($1,$2,$3) ON CONFLICT(event_id,user_id) DO NOTHING RETURNING user_id", [id, interaction.guildId, interaction.user.id]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      db.release();
     }
-    const result = await pool.query("INSERT INTO calendar_event_rsvps(event_id,guild_id,user_id) VALUES($1,$2,$3) ON CONFLICT(event_id,user_id) DO NOTHING RETURNING user_id",
-      [id, interaction.guildId, interaction.user.id]);
     if (!result.rowCount) return replyEmbed(interaction, { content: "Ya has confirmado tu asistencia.", ephemeral: true });
     await recordEvent(id, interaction.user.id, "rsvp_joined");
   } else {
