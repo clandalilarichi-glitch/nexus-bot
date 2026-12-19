@@ -35,7 +35,7 @@ function panelComponents() {
     new ButtonBuilder().setCustomId("nexus_alliance_apply").setLabel("Solicitar alianza").setEmoji("🤝").setStyle(ButtonStyle.Primary)
   )];
 }
-function applicationComponents(id) {
+function representativeComponents(id) {\n  return [new ActionRowBuilder().addComponents(\n    new ButtonBuilder().setCustomId("nexus_alliance_rep_accept:" + id).setLabel("Aceptar alianza").setStyle(ButtonStyle.Success),\n    new ButtonBuilder().setCustomId("nexus_alliance_rep_reject:" + id).setLabel("Rechazar").setStyle(ButtonStyle.Danger)\n  )];\n}\nfunction applicationComponents(id) {
   return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("nexus_alliance_approve:" + id).setLabel("Aprobar").setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId("nexus_alliance_reject:" + id).setLabel("Rechazar").setStyle(ButtonStyle.Danger)
@@ -146,7 +146,19 @@ async function submitApplication(interaction) {
   await rep?.send({ embeds: [makeEmbed("📨 Invitación a colaborar con " + interaction.guild.name,
     "El servidor **" + interaction.guild.name + "** ha enviado una propuesta de alianza con **" + serverName + "**.\n\n**Propuesta:**\n" + description +
     "\n\nLa solicitud está pendiente de revisión por el equipo del servidor de origen.", config.embed_config || DEFAULT_EMBED)] }).catch(() => {});
-  await interaction.editReply(replyEmbed("✅ Solicitud enviada", "Tu propuesta se ha enviado al equipo para su revisión. Recibirás una respuesta cuando se gestione."));
+  await interaction.editReply(replyEmbed("✅ Solicitud enviada", "Tu propuesta se ha enviado al equipo para su revisión. " + (dmSent ? "El representante también ha recibido una solicitud de confirmación por mensaje privado." : "No se pudo enviar el mensaje privado al representante; el equipo deberá verificar la autorización manualmente.")));
+}
+async function activateAlliance(interaction, application, config) {
+  const channel = config.announcement_channel_id ? await interaction.guild.channels.fetch(config.announcement_channel_id).catch(() => null) : null;
+  if (channel?.isTextBased() && !channel.isDMBased()) {
+    await channel.send({ embeds: [makeEmbed("🤝 Nueva alianza: " + application.server_name,
+      "**Comunidad:** " + application.server_name + "\\n**Invitación:** " + application.invite_url +
+      "\\n\\n" + application.description, config.embed_config || DEFAULT_EMBED)] });
+  }
+  await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type,details) VALUES($1,$2,'activated',$3::jsonb)",
+    [application.id, interaction.user.id, JSON.stringify({ announcementChannelId: channel?.id || null })]);
+  const applicant = await interaction.client.users.fetch(application.requester_id).catch(() => null);
+  await applicant?.send({ embeds: [makeEmbed("✅ Alianza activada", "La propuesta con **" + application.server_name + "** ha sido aceptada por ambas partes en **" + interaction.guild.name + "**.", config.embed_config || DEFAULT_EMBED)] }).catch(() => {});
 }
 async function approve(interaction, id) {
   await interaction.deferReply({ ephemeral: true });
@@ -156,24 +168,55 @@ async function approve(interaction, id) {
     return;
   }
   const application = (await pool.query(
-    "UPDATE alliances_applications SET status='active',reviewed_by=$3,updated_at=NOW() WHERE id=$1 AND guild_id=$2 AND status='pending' RETURNING *",
+    "UPDATE alliances_applications SET staff_approved=TRUE,reviewed_by=$3,updated_at=NOW() WHERE id=$1 AND guild_id=$2 AND status='pending' RETURNING *",
     [id, interaction.guildId, interaction.user.id]
   )).rows[0];
   if (!application) {
     await interaction.editReply(replyEmbed("⚠️ Solicitud no disponible", "Esta solicitud ya se ha gestionado o no existe.", "#e0a12b"));
     return;
   }
-  const channel = config.announcement_channel_id ? await interaction.guild.channels.fetch(config.announcement_channel_id).catch(() => null) : null;
-  if (channel?.isTextBased() && !channel.isDMBased()) {
-    await channel.send({ embeds: [makeEmbed("🤝 Nueva alianza: " + application.server_name,
-      "**Comunidad:** " + application.server_name + "\n**Invitación:** " + application.invite_url +
-      "\n\n" + application.description, config.embed_config || DEFAULT_EMBED)] });
+  if (!application.representative_accepted) {
+    await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type) VALUES($1,$2,'staff_approved')", [application.id, interaction.user.id]);
+    await interaction.editReply(replyEmbed("⏳ Aprobación del equipo registrada", "El equipo ha aprobado la propuesta. La alianza se activará cuando el representante confirme su aceptación."));
+    return;
   }
-  await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type,details) VALUES($1,$2,'approved',$3::jsonb)",
-    [application.id, interaction.user.id, JSON.stringify({ announcementChannelId: channel?.id || null })]);
+  const activated = (await pool.query("UPDATE alliances_applications SET status='active',updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *", [application.id])).rows[0];
+  await activateAlliance(interaction, activated || application, config);
   await interaction.editReply(replyEmbed("✅ Alianza aprobada", "La alianza con **" + application.server_name + "** se ha activado."));
-  const applicant = await interaction.client.users.fetch(application.requester_id).catch(() => null);
-  await applicant?.send({ embeds: [makeEmbed("✅ Alianza aprobada", "La propuesta con **" + application.server_name + "** ha sido aprobada en **" + interaction.guild.name + "**.", config.embed_config || DEFAULT_EMBED)] }).catch(() => {});
+}
+async function representativeDecision(interaction, id, accepted) {
+  const application = (await pool.query(
+    "SELECT * FROM alliances_applications WHERE id=$1 AND status='pending' AND representative_user_id=$2",
+    [id, interaction.user.id]
+  )).rows[0];
+  if (!application) {
+    await interaction.reply({ embeds: [makeEmbed("⚠️ Solicitud no disponible", "Esta invitación ya se ha gestionado o no corresponde a tu cuenta.")] });
+    return;
+  }
+  if (!accepted) {
+    await pool.query("UPDATE alliances_applications SET status='rejected',updated_at=NOW() WHERE id=$1 AND status='pending'", [id]);
+    await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type) VALUES($1,$2,'representative_rejected')", [id, interaction.user.id]);
+    await interaction.reply({ embeds: [makeEmbed("❌ Alianza rechazada", "Has rechazado la invitación de colaboración.")] });
+    const applicant = await interaction.client.users.fetch(application.requester_id).catch(() => null);
+    await applicant?.send({ embeds: [makeEmbed("❌ Invitación rechazada", "El representante de **" + application.server_name + "** ha rechazado la propuesta de alianza.")] }).catch(() => {});
+    return;
+  }
+  const updated = (await pool.query(
+    "UPDATE alliances_applications SET representative_accepted=TRUE,updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *",
+    [id]
+  )).rows[0];
+  await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type) VALUES($1,$2,'representative_accepted')", [id, interaction.user.id]);
+  if (updated?.staff_approved) {
+    const config = await getConfig(updated.guild_id);
+    const guild = await interaction.client.guilds.fetch(updated.guild_id).catch(() => null);
+    if (guild) {
+      const activated = (await pool.query("UPDATE alliances_applications SET status='active',updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *", [id])).rows[0];
+      if (activated) await activateAlliance({ guild, client: interaction.client, user: interaction.user }, activated, config || {});
+    }
+    await interaction.reply({ embeds: [makeEmbed("✅ Alianza aceptada", "Has aceptado la propuesta. La alianza queda activada porque el equipo del otro servidor ya la había aprobado.")] });
+  } else {
+    await interaction.reply({ embeds: [makeEmbed("✅ Aceptación registrada", "Has aceptado la propuesta. La alianza se activará cuando el equipo del servidor de origen la apruebe.")] });
+  }
 }
 async function reject(interaction, id) {
   await interaction.deferReply({ ephemeral: true });
