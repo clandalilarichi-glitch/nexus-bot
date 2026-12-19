@@ -1,6 +1,43 @@
 import { pool } from "./database.js";
 
+async function ensureLevelsControlTimestampType() {
+  await pool.query(`
+    DO $nexus_levels_runtime$
+    DECLARE
+      target_schema TEXT;
+      existing_type TEXT;
+    BEGIN
+      SELECT table_schema, data_type
+        INTO target_schema, existing_type
+      FROM information_schema.columns
+      WHERE table_name = 'levels_settings'
+        AND column_name = 'control_updated_at'
+        AND table_schema = ANY(current_schemas(true))
+      ORDER BY CASE WHEN table_schema = current_schema() THEN 0 ELSE 1 END
+      LIMIT 1;
+
+      IF existing_type = 'jsonb' THEN
+        EXECUTE format(
+          'ALTER TABLE %I.levels_settings ALTER COLUMN control_updated_at TYPE TIMESTAMPTZ USING CASE
+             WHEN control_updated_at IS NULL THEN NULL
+             WHEN jsonb_typeof(control_updated_at) = ''string''
+               AND (control_updated_at #>> ''{}'') ~ ''^[0-9]{4}-[0-9]{2}-[0-9]{2}''
+               THEN (control_updated_at #>> ''{}'')::TIMESTAMPTZ
+             WHEN jsonb_typeof(control_updated_at) = ''number''
+               THEN to_timestamp((control_updated_at #>> ''{}'')::DOUBLE PRECISION)
+             ELSE NULL
+           END',
+          target_schema
+        );
+        RAISE NOTICE 'NEXUS: migración runtime control_updated_at aplicada en %', target_schema;
+      END IF;
+    END
+    $nexus_levels_runtime$;
+  `);
+}
+
 export async function applyLevelsControlConfig(guildId, config, updatedAt) {
+  await ensureLevelsControlTimestampType();
   const timestamp = new Date(updatedAt);
   if (Number.isNaN(timestamp.getTime())) throw new TypeError("La fecha de configuración de Niveles no es válida.");
   const settings = {
@@ -30,8 +67,8 @@ export async function applyLevelsControlConfig(guildId, config, updatedAt) {
     `UPDATE levels_settings SET
        enabled = $2, xp_min = $3, xp_max = $4, message_cooldown_seconds = $5,
        level_up_channel_id = $6, level_up_message = $7, level_up_image_url = $8, role_rewards = $9::JSONB,
-       control_updated_at = $10, updated_at = NOW()
-     WHERE guild_id = $1 AND (control_updated_at IS NULL OR control_updated_at < $10)
+       control_updated_at = $10::TIMESTAMPTZ, updated_at = NOW()
+     WHERE guild_id = $1 AND (control_updated_at IS NULL OR control_updated_at < $10::TIMESTAMPTZ)
      RETURNING guild_id`,
     [guildId, settings.enabled, settings.xp_min, settings.xp_max, settings.message_cooldown_seconds,
       settings.level_up_channel_id, settings.level_up_message, settings.level_up_image_url, JSON.stringify(settings.role_rewards), settings.control_updated_at]
