@@ -176,7 +176,7 @@ async function openTicket(interaction, type) {
     .setDescription(`Hola <@${interaction.user.id}>. El equipo de NEXUS BOT atenderá tu solicitud aquí.\n\nExplica el motivo con el mayor detalle posible. Un miembro del staff podrá reclamar el ticket.`)
     .addFields({name:"Estado",value:"Abierto",inline:true},{name:"Solicitante",value:`<@${interaction.user.id}>`,inline:true});
   const staffMentions=staffRoles.map(id=>`<@&${id}>`).join(" ");
-  if(staffMentions)embed.setDescription(embed.data.description+"\\n\\n**Aviso al equipo:** "+staffMentions);
+  if(staffMentions)embed.setDescription(embed.data.description+"\n\n**Aviso al equipo:** "+staffMentions);
   try {
     await channel.send({embeds:[embed],components:[ticketControls(ticketId)],allowedMentions:{users:[interaction.user.id],roles:staffRoles}});
   } catch(error) {
@@ -245,7 +245,7 @@ async function beginClose(client, ticket, actorId, channel, automatic=false) {
     const closeEmbed=new EmbedBuilder()
       .setColor(0x397de8)
       .setTitle("🔒 Ticket cerrado")
-      .setDescription(`Tu ticket se ha cerrado${automatic?" automáticamente":""}.\n\n**Persona que atendió:** ${staffText}\n\n**Valora la atención recibida seleccionando de 1 a 5 estrellas:**`)
+      .setDescription(`Tu ticket se ha cerrado${automatic?" automáticamente":""}.\n\n**Persona que atendió:** ${staffText}\n\n**Valora la atención recibida seleccionando de 1 a 5 estrellas:**\n\n<@${ticket.user_id}>`)
       .addFields({name:"Solicitante",value:`<@${ticket.user_id}>`,inline:true},{name:"Ticket",value:`#${ticket.id}`,inline:true})
       .setFooter({text:"NEXUS TICKETS · Tu opinión nos ayuda a mejorar"});
     await channel.send({
