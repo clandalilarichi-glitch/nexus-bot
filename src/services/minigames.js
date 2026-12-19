@@ -253,7 +253,7 @@ async function createGame(interaction,config,premium,gameType){
     if(gameType==="dice"){
       const userRoll=randomInt(1,7),botRoll=randomInt(1,7);
       const outcome=userRoll>botRoll?"win":userRoll===botRoll?"draw":"loss";
-      const rewards=getRewards(outcome,premium,config);
+      const rewards=getSessionRewards(session,outcome,premium,config);
       postedMessage=await interaction.channel.send({embeds:[makeEmbed("🎲 Duelo de dados · #"+session.id,"Preparando el resultado…")]});
       await pool.query("UPDATE minigame_sessions SET channel_id=$2,message_id=$3 WHERE id=$1",[session.id,interaction.channelId,postedMessage.id]);
       messageLinked=true;
@@ -316,7 +316,7 @@ async function handleGameAnswer(interaction,gameType){
   await interaction.deferUpdate();
   const config=configs.get(interaction.guildId)||{freeRewards:{winCoins:20,winXp:10,drawCoins:5,drawXp:2},premium:{winCoins:35,winXp:15,drawCoins:10,drawXp:5}};
   const premium=await hasPermanentPremium(interaction.guildId).catch(()=>false);
-  const rewards=getRewards(outcome,premium,config);
+  const rewards=getSessionRewards(session,outcome,premium,config);
   const finalized=await finalizeSession(session.id,outcome,details,rewards);
   if(!finalized.success){
     const latest=await getSession(interaction.guildId,session.id);
@@ -369,7 +369,7 @@ async function showStats(interaction){
     [interaction.guildId,interaction.user.id]
   );
   const row=result.rows[0]||{};
-  let description="**Partidas:** "+(row.games||0)+"\\n**Victorias:** "+(row.wins||0)+"\\n**Empates:** "+(row.draws||0)+"\\n**Monedas ganadas:** "+Number(row.coins||0).toLocaleString("es-ES")+" 🪙\\n**XP ganada:** "+Number(row.xp||0);
+  let description="**Partidas:** "+(row.games||0)+"\n**Victorias:** "+(row.wins||0)+"\n**Empates:** "+(row.draws||0)+"\n**Monedas ganadas:** "+Number(row.coins||0).toLocaleString("es-ES")+" 🪙\n**XP ganada:** "+Number(row.xp||0);
   if(await hasPermanentPremium(interaction.guildId)){
     const breakdown=await pool.query("SELECT game_type,COUNT(*)::int AS games,SUM(reward_coins)::bigint AS coins FROM minigame_sessions WHERE guild_id=$1 AND user_id=$2 AND status='completed' GROUP BY game_type ORDER BY games DESC",[interaction.guildId,interaction.user.id]);
     const labels={dice:"Dados",rps:"Piedra, papel o tijera",guess:"Adivina el número",trivia:"Trivia",calculation:"Cálculo rápido"};
