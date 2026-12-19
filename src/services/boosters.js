@@ -1,5 +1,6 @@
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
 import { pool } from "../database/database.js";
+import { recordRpgMissionProgress } from "./economy.js";
 
 const DEFAULT_START = "¡Gracias {user} por impulsar {server}! Ahora tenemos {boost_count} boosts.";
 const DEFAULT_END = "Gracias por haber impulsado {server}, {user}. ¡Esperamos verte pronto de nuevo!";
@@ -123,6 +124,7 @@ export async function handleBoosterMemberUpdate(oldMember,newMember,client) {
   if(newStart!==null){
     const reward=await startBoost(newMember,config);
     if(reward.duplicate)return;
+    await recordRpgMissionProgress({guildId:newMember.guild.id,userId:newMember.id,type:"boost"}).catch(error=>console.warn("[BOOSTERS] No se pudo actualizar el progreso de logros:",error.message));
     const count=newMember.guild.premiumSubscriptionCount??0;
     await publish(client,config.announcement_channel_id,"💎 ¡Nuevo booster!",renderMessage(config.boost_start_message||DEFAULT_START,newMember,count),newMember.id);
     if(reward.granted&&config.benefits_channel_id){
