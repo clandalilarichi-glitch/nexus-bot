@@ -543,6 +543,7 @@ async function shutdown(signal) {
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
   if (boostersSyncTimer) clearInterval(boostersSyncTimer);
+  if (giveawaysTimer) clearInterval(giveawaysTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   closeLavalink();
