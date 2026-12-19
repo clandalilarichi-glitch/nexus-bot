@@ -1,6 +1,6 @@
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder,
-  ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits
+  ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits, SlashCommandBuilder
 } from "discord.js";
 import { pool } from "../database/database.js";
 
@@ -12,6 +12,19 @@ const DEFAULT_EMBED = {
   thumbnail_url: "",
   footer: "NEXUS BOT · ALIANZAS"
 };
+export const alliancesCommandDefinitions = [
+  new SlashCommandBuilder()
+    .setName("alianzas")
+    .setDescription("Gestionar las alianzas de este servidor.")
+    .addSubcommand(sub => sub.setName("activas").setDescription("Consultar las alianzas activas."))
+    .addSubcommand(sub => sub.setName("historial").setDescription("Consultar las últimas solicitudes y alianzas.")
+      .addIntegerOption(option => option.setName("limite").setDescription("Número de registros (1 a 20).").setMinValue(1).setMaxValue(20).setRequired(false)))
+    .addSubcommand(sub => sub.setName("estadisticas").setDescription("Ver las estadísticas de Alianzas."))
+    .addSubcommand(sub => sub.setName("finalizar").setDescription("Finalizar una alianza activa.")
+      .addStringOption(option => option.setName("id").setDescription("ID interno de la alianza.").setRequired(true).setMaxLength(20))
+      .addStringOption(option => option.setName("motivo").setDescription("Motivo de la finalización.").setRequired(true).setMaxLength(1000)))
+].map(command => command.toJSON());
+
 const validId = value => /^\d{17,20}$/.test(String(value || ""));
 const safeColor = value => /^#[0-9a-f]{6}$/i.test(String(value || "")) ? Number.parseInt(value.slice(1),16) : 0x397de8;
 const makeEmbed = (title, description, config = {}) => {
@@ -334,7 +347,114 @@ async function reject(interaction, id) {
   const applicant = await interaction.client.users.fetch(application.requester_id).catch(() => null);
   await applicant?.send({ embeds: [makeEmbed("❌ Solicitud de alianza no aprobada", "La propuesta con **" + application.server_name + "** no ha sido aprobada.", config.embed_config || DEFAULT_EMBED)] }).catch(() => {});
 }
+function allianceDate(value) {
+  if (!value) return "—";
+  const timestamp = Math.floor(new Date(value).getTime() / 1000);
+  return Number.isFinite(timestamp) ? "<t:" + timestamp + ":d>" : "—";
+}
+function allianceStatusLabel(status) {
+  return ({ pending: "Pendiente", active: "Activa", rejected: "Rechazada", ended: "Finalizada" })[status] || status;
+}
+async function handleAlliancesManagementCommand(interaction) {
+  await interaction.deferReply({ ephemeral: true });
+  const config = await getConfig(interaction.guildId);
+  if (!await canManage(interaction, config)) {
+    await interaction.editReply(replyEmbed("🔒 Acceso restringido", "Solo el propietario, administradores o el equipo autorizado pueden gestionar las alianzas.", "#e05252"));
+    return;
+  }
+  const subcommand = interaction.options.getSubcommand();
+  if (subcommand === "activas") {
+    const rows = (await pool.query(
+      "SELECT id,server_name,representative_user_id,created_at,target_guild_id FROM alliances_applications WHERE guild_id=$1 AND status='active' ORDER BY updated_at DESC LIMIT 20",
+      [interaction.guildId]
+    )).rows;
+    const embed = makeEmbed("🤝 Alianzas activas", rows.length
+      ? rows.map(row => "**#" + row.id + " · " + String(row.server_name).slice(0,100) + "**\nRepresentante: <@" + row.representative_user_id + "> · Desde: " + allianceDate(row.created_at)).join("\n\n")
+      : "Este servidor todavía no tiene alianzas activas.", config?.embed_config || DEFAULT_EMBED);
+    embed.setFooter({ text: "NEXUS BOT · ALIANZAS · Máximo 20 registros" });
+    await interaction.editReply({ embeds: [embed] });
+    return;
+  }
+  if (subcommand === "historial") {
+    const limit = interaction.options.getInteger("limite") || 10;
+    const rows = (await pool.query(
+      "SELECT id,server_name,status,created_at,updated_at,end_reason FROM alliances_applications WHERE guild_id=$1 ORDER BY updated_at DESC LIMIT $2",
+      [interaction.guildId, limit]
+    )).rows;
+    const embed = makeEmbed("📚 Historial de alianzas", rows.length
+      ? rows.map(row => "**#" + row.id + " · " + String(row.server_name).slice(0,90) + "** — " + allianceStatusLabel(row.status) +
+        "\nFecha: " + allianceDate(row.updated_at || row.created_at) +
+        (row.end_reason ? "\nMotivo de finalización: " + String(row.end_reason).slice(0,300) : "")).join("\n\n")
+      : "Todavía no hay solicitudes ni alianzas registradas.", config?.embed_config || DEFAULT_EMBED);
+    embed.setFooter({ text: "NEXUS BOT · ALIANZAS · " + rows.length + " registro(s)" });
+    await interaction.editReply({ embeds: [embed] });
+    return;
+  }
+  if (subcommand === "estadisticas") {
+    const result = (await pool.query(
+      "SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status='pending')::int AS pending, COUNT(*) FILTER (WHERE status='active')::int AS active, COUNT(*) FILTER (WHERE status='rejected')::int AS rejected, COUNT(*) FILTER (WHERE status='ended')::int AS ended FROM alliances_applications WHERE guild_id=$1",
+      [interaction.guildId]
+    )).rows[0];
+    const embed = makeEmbed("📊 Estadísticas de Alianzas", "Resumen de la actividad de este servidor.", config?.embed_config || DEFAULT_EMBED)
+      .addFields(
+        { name: "Solicitudes totales", value: String(result.total), inline: true },
+        { name: "Pendientes", value: String(result.pending), inline: true },
+        { name: "Activas", value: String(result.active), inline: true },
+        { name: "Rechazadas", value: String(result.rejected), inline: true },
+        { name: "Finalizadas", value: String(result.ended), inline: true }
+      );
+    await interaction.editReply({ embeds: [embed] });
+    return;
+  }
+  if (subcommand === "finalizar") {
+    const id = interaction.options.getString("id", true).trim();
+    const reason = interaction.options.getString("motivo", true).trim();
+    if (!/^\d{1,20}$/.test(id) || !reason) {
+      await interaction.editReply(replyEmbed("❌ Datos no válidos", "Indica un ID de alianza válido y el motivo de la finalización.", "#e05252"));
+      return;
+    }
+    const application = (await pool.query(
+      "UPDATE alliances_applications SET status='ended',end_reason=$3,ended_at=NOW(),reviewed_by=$4,updated_at=NOW() WHERE id=$1 AND guild_id=$2 AND status='active' RETURNING *",
+      [id, interaction.guildId, reason, interaction.user.id]
+    )).rows[0];
+    if (!application) {
+      await interaction.editReply(replyEmbed("⚠️ Alianza no encontrada", "No existe una alianza activa con ese ID en este servidor.", "#e0a12b"));
+      return;
+    }
+    await pool.query(
+      "INSERT INTO alliances_events(application_id,actor_id,event_type,details) VALUES($1,$2,'ended',$3::jsonb)",
+      [application.id, interaction.user.id, JSON.stringify({ reason })]
+    );
+    const embed = makeEmbed("⛔ Alianza finalizada: " + application.server_name,
+      "**Motivo:** " + reason + "\n**Gestionado por:** <@" + interaction.user.id + ">",
+      config?.embed_config || DEFAULT_EMBED);
+    const announcement = config?.announcement_channel_id
+      ? await interaction.guild.channels.fetch(config.announcement_channel_id).catch(() => null) : null;
+    if (announcement?.isTextBased() && !announcement.isDMBased()) {
+      await announcement.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(error => console.error("[ALIANZAS] No se pudo publicar el cierre:", error));
+    }
+    const applicant = await interaction.client.users.fetch(application.requester_id).catch(() => null);
+    const representative = await interaction.client.users.fetch(application.representative_user_id).catch(() => null);
+    const notice = { embeds: [makeEmbed("⛔ Alianza finalizada", "La alianza con **" + interaction.guild.name + "** ha finalizado.\n**Motivo:** " + reason, config?.embed_config || DEFAULT_EMBED)] };
+    await applicant?.send(notice).catch(() => {});
+    if (representative && representative.id !== applicant?.id) await representative.send(notice).catch(() => {});
+    if (application.target_bot_installed && application.target_guild_id) {
+      const targetGuild = await interaction.client.guilds.fetch(application.target_guild_id).catch(() => null);
+      const targetConfig = targetGuild ? await getConfig(targetGuild.id) : null;
+      const targetChannel = targetConfig?.announcement_channel_id
+        ? await targetGuild.channels.fetch(targetConfig.announcement_channel_id).catch(() => null) : null;
+      if (targetChannel?.isTextBased() && !targetChannel.isDMBased()) {
+        await targetChannel.send({ embeds: [makeEmbed("⛔ Alianza finalizada", "La colaboración con **" + interaction.guild.name + "** ha finalizado.\n**Motivo:** " + reason, targetConfig.embed_config || DEFAULT_EMBED)], allowedMentions: { parse: [] } }).catch(error => console.error("[ALIANZAS] No se pudo notificar el cierre en el servidor aliado:", error));
+      }
+    }
+    await interaction.editReply({ embeds: [makeEmbed("✅ Alianza finalizada", "La alianza **" + application.server_name + "** (ID #" + application.id + ") se ha finalizado.\n**Motivo:** " + reason, config?.embed_config || DEFAULT_EMBED)] });
+  }
+}
 export async function handleAlliancesInteraction(interaction) {
+  if (interaction.isChatInputCommand() && interaction.commandName === "alianzas") {
+    await handleAlliancesManagementCommand(interaction);
+    return;
+  }
   try {
     if (interaction.isButton() && interaction.customId === "nexus_alliance_apply") {
       const config = await getConfig(interaction.guildId);
