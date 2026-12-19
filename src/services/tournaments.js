@@ -414,6 +414,7 @@ export async function handleTournamentsInteraction(interaction) {
       const db=await pool.connect();
       try{await db.query("BEGIN");const found=await db.query("SELECT id FROM tournaments WHERE guild_id=$1 AND id=$2 AND status IN ('registration','in_progress') FOR UPDATE",[interaction.guildId,id]);if(!found.rowCount)throw new Error("No hay un torneo activo con ese ID.");await db.query("UPDATE tournaments SET status='cancelled',updated_at=NOW(),finished_at=NOW() WHERE id=$1",[id]);await logEvent(db,id,interaction.user.id,"tournament_cancelled",{reason});await db.query("COMMIT");}
       catch(error){await db.query("ROLLBACK").catch(()=>{});throw error;}finally{db.release();}
+      await disableRegistrationPanel(interaction.client,id);
       await interaction.reply({content:"Torneo cancelado. Motivo: "+reason,ephemeral:true});return;
     }
   } catch(error) {
