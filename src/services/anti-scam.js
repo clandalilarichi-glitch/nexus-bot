@@ -1,4 +1,5 @@
 import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
+import { isIP } from "node:net";
 import { pool } from "../database/database.js";
 import { getGuildSettings } from "../database/guilds.js";
 
@@ -103,9 +104,9 @@ function inspectUrl(raw, config, premium) {
   const reasons = [];
 
   if (premium && config.blockedDomains.some(domain => isDomainOrSubdomain(host, domain))) reasons.push("dominio incluido en la lista de bloqueo");
-  if (config.blockShorteners && SHORTENERS.has(host) && !allowlisted) reasons.push("acortador de enlaces que oculta el destino");
+  if (config.blockShorteners && isTrustedHost(host, [...SHORTENERS]) && !allowlisted) reasons.push("acortador de enlaces que oculta el destino");
   if (config.blockPunycode && host.split(".").some(label => label.startsWith("xn--")) && !allowlisted) reasons.push("dominio internacional codificado (posible suplantación)");
-  if (config.blockIpHosts && /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) && !allowlisted) reasons.push("enlace dirigido a una dirección IP");
+  if (config.blockIpHosts && isIP(host.replace(/^\[|\]$/g, "")) !== 0 && !allowlisted) reasons.push("enlace dirigido a una dirección IP");
   if (config.detectImpersonation && !allowlisted) {
     const suspiciousPromo = /nitro|gift|verify|login|free|claim|boost/.test(full);
     const discordImpersonation = /discord/.test(host) && !isTrustedHost(host, DISCORD_OFFICIAL) && suspiciousPromo;
@@ -117,10 +118,22 @@ function inspectUrl(raw, config, premium) {
   return [...new Set(reasons)];
 }
 
+function extractMessageText(message) {
+  const parts = [message.content || ""];
+  for (const embed of message.embeds || []) {
+    parts.push(embed.url, embed.title, embed.description, embed.author?.url, embed.footer?.text);
+    for (const field of embed.fields || []) parts.push(field.name, field.value);
+  }
+  for (const row of message.components || []) {
+    for (const component of row.components || []) parts.push(component.url);
+  }
+  return parts.filter(value => typeof value === "string" && value.trim()).join("\\n");
+}
+
 function analyzeText(content, config, premium) {
   const findings = [];
   for (const raw of extractUrls(content)) {
-    const reasons = inspectUrl(raw.replace(/[),.!?]+$/g, ""), config, premium);
+    const reasons = inspectUrl(raw.replace(/[),.!?\\]}>]+$/g, ""), config, premium);
     if (reasons.length) findings.push({ url: raw.slice(0, 500), reasons });
   }
   return findings;
@@ -130,7 +143,9 @@ async function sendSecurityLog(message, config, findings) {
   if (!config.logChannelId) return;
   const channel = await message.guild.channels.fetch(config.logChannelId).catch(() => null);
   const botMember = message.guild.members.me;
-  if (!channel?.isTextBased() || !botMember || !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)) return;
+  if (!channel?.isTextBased() || !botMember) return;
+  const permissions = channel.permissionsFor(botMember);
+  if (!permissions?.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) return;
   const description = findings.map(item => "• " + item.reasons.join("; ") + "\n" + item.url).join("\n\n").slice(0, 3500);
   const embed = makeEmbed("🚨 Alerta de posible phishing", "**Miembro:** <@" + message.author.id + ">\n**Canal:** <#" + message.channel.id + ">\n\n" + description, ALERT);
   await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(error => console.error("[ANTI-ESTAFAS] No se pudo enviar el registro:", error));
@@ -148,7 +163,8 @@ async function warnMember(message, findings) {
 }
 
 export async function handleAntiScamMessage(message) {
-  if (!message.guild || message.author.bot || message.webhookId || !message.member || message.system || !message.content) return;
+  if (!message.guild || message.author.bot || message.webhookId || !message.member || message.system) return;
+  if (!message.content && !message.embeds?.length && !message.components?.length) return;
   if (message.guild.ownerId === message.author.id) return;
   const permissions = message.member.permissions;
   if ([PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ModerateMembers, PermissionFlagsBits.KickMembers, PermissionFlagsBits.BanMembers, PermissionFlagsBits.ManageRoles].some(bit => permissions.has(bit))) return;
@@ -160,7 +176,7 @@ export async function handleAntiScamMessage(message) {
   const key = message.guild.id + ":" + message.author.id;
   const last = cooldowns.get(key) || 0;
   const shouldNotify = now - last >= COOLDOWN_MS;
-  const findings = analyzeText(message.content, config, premium);
+  const findings = analyzeText(extractMessageText(message), config, premium);
   if (!findings.length) return;
   if (config.deleteSuspiciousLinks && message.deletable) await message.delete().catch(error => console.error("[ANTI-ESTAFAS] No se pudo eliminar el mensaje:", error));
   if (!shouldNotify) return;
