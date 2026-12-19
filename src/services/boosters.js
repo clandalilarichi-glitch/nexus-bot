@@ -139,6 +139,14 @@ export async function handleBoosterMemberUpdate(oldMember,newMember,client) {
   await publish(client,config.announcement_channel_id,"💙 Gracias por tu apoyo",renderMessage(config.boost_end_message||DEFAULT_END,newMember,newMember.guild.premiumSubscriptionCount??0),newMember.id);
 }
 
+export async function handleBoosterMemberRemove(member,client) {
+  if(!member.guild||member.user?.bot||!member.premiumSince)return;
+  const config=await getConfig(member.guild.id);
+  if(!config?.enabled)return;
+  await endBoost(member,config,member);
+  await publish(client,config.announcement_channel_id,"💙 Gracias por tu apoyo",renderMessage(config.boost_end_message||DEFAULT_END,member,member.guild.premiumSubscriptionCount??0),member.id);
+}
+
 export async function handleBoostersInteraction(interaction) {
   if(!interaction.isChatInputCommand()||interaction.commandName!=="boosters")return;
   if(!interaction.inGuild()){await interaction.reply({content:"Este comando solo se puede utilizar dentro de un servidor.",ephemeral:true});return;}
