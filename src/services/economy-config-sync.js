@@ -300,7 +300,7 @@ export async function syncEconomyConfigurations(discordClient = null) {
     if (payload.rpg_missions !== undefined && payload.rpg_missions !== null) {
       if (!Array.isArray(payload.rpg_missions) || payload.rpg_missions.length > 500) throw new Error("Catálogo global de misiones RPG no válido.");
       const keys = new Set();
-      const objectives = ["fishing","mining","exploration","woodcutting","hunting","crafting","pet_adventure","profession_work","trading","club_contribution","golem_collect","messages","daily","xp_earned","level_up","voice_minutes","invite_valid","bump","vote"];
+      const objectives = ["fishing","mining","exploration","woodcutting","hunting","crafting","pet_adventure","profession_work","trading","club_contribution","golem_collect","messages","daily","xp_earned","level_up","voice_minutes","bump","vote"];
       for (const mission of payload.rpg_missions) {
         if (!mission || !/^[a-z0-9_]{2,100}$/.test(mission.mission_key || "") || keys.has(mission.mission_key) ||
             typeof mission.title !== "string" || !mission.title.trim() || mission.title.length > 160 ||
@@ -347,7 +347,7 @@ export async function syncEconomyConfigurations(discordClient = null) {
                ends_at=EXCLUDED.ends_at,active=EXCLUDED.active,metadata=EXCLUDED.metadata`,
             [mission.mission_key,mission.title.trim(),mission.description,mission.mission_type,mission.objective_type,
              mission.target,mission.reward_coins,mission.reward_xp,JSON.stringify(mission.reward_items),
-             mission.starts_at || null,mission.ends_at || null,mission.active,JSON.stringify({source:"nexus_control"})]
+             mission.starts_at || null,mission.ends_at || null,mission.active,JSON.stringify(mission.metadata || {})]
           );
         }
         await client.query("UPDATE economy_missions SET active=FALSE WHERE NOT (mission_key = ANY($1::varchar[]))", [payload.rpg_missions.map(m => m.mission_key)]);
