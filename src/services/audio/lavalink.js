@@ -8,6 +8,7 @@ let sessionId = null;
 let reconnectTimer = null;
 let reconnectDelay = 5000;
 let intentionalClose = false;
+let nodeReadyHandler = null;
 
 function configured() {
   return Boolean(env.lavalinkHost && env.lavalinkPassword);
@@ -59,6 +60,11 @@ function handleNodeMessage(raw) {
     reconnectDelay = 5000;
     console.log("[LAVALINK] Sesión de audio preparada.");
     for (const player of players.values()) sendVoiceData(player);
+    if (nodeReadyHandler) {
+      Promise.resolve().then(() => nodeReadyHandler()).catch(error =>
+        console.error("[LAVALINK] Error restaurando sesiones persistentes:", error)
+      );
+    }
     return;
   }
   if (payload.op === "event") {
@@ -120,6 +126,10 @@ function connectNode() {
     console.warn("[LAVALINK] Conexión cerrada; se intentará reconectar.");
     scheduleReconnect();
   });
+}
+
+export function setLavalinkReadyHandler(handler) {
+  nodeReadyHandler = typeof handler === "function" ? handler : null;
 }
 
 export function initializeLavalink(discordClient) {
