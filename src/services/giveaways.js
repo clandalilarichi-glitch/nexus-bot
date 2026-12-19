@@ -116,8 +116,10 @@ async function createGiveaway(interaction) {
   const minServerAge = interaction.options.getInteger("antiguedad_servidor") || 0;
   if (!channel?.isTextBased() || !channel.send) return interaction.reply(replyEmbed("Canal no válido", "Selecciona un canal de texto donde el bot pueda publicar."));
   if (duration * 60000 > MAX_DURATION_MS) return interaction.reply(replyEmbed("Duración no válida", "La duración máxima es de 30 días."));
-  if (!premium && (winnerCount > 3 || requiredRole || minAccountAge || minServerAge)) {
-    return interaction.reply(replyEmbed("Función PREMIUM", "FREE permite hasta 3 ganadores. Los roles y requisitos de antigüedad personalizados están disponibles con NEXUS BOT PREMIUM."));
+  if ((!premium && (winnerCount > 3 || requiredRole || minAccountAge || minServerAge))
+    || (premium && winnerCount > 3 && !settings?.premium_options?.multiple_winners)
+    || (premium && (requiredRole || minAccountAge || minServerAge) && !settings?.premium_options?.custom_requirements)) {
+    return interaction.reply(replyEmbed("Función PREMIUM", "FREE permite hasta 3 ganadores. Las opciones avanzadas de ganadores y requisitos personalizados deben activarse en NEXUS CONTROL y requieren PREMIUM permanente."));
   }
   const active = await pool.query("SELECT COUNT(*)::int AS count FROM giveaways WHERE guild_id=$1 AND status='active'", [interaction.guildId]);
   const activeLimit = premium && settings?.premium_options?.expanded_active_limit ? 25 : 1;
