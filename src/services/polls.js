@@ -93,10 +93,10 @@ async function buildPollEmbed(poll) {
     const votes=counts.get(index)||0;
     const percent=total?Math.round(votes/total*100):0;
     const bar="█".repeat(Math.round(percent/10))+"░".repeat(10-Math.round(percent/10));
-    return "**"+(index+1)+". "+option+"**\n"+bar+"  "+votes+" votos ("+percent+"%)";
+    return "**"+(index+1)+". "+option.slice(0,70)+"**\n"+bar+"  "+votes+" votos ("+percent+"%)";
   });
   const endsAt=Math.floor(new Date(poll.ends_at).getTime()/1000);
-  const description=poll.question+"\n\n"+lines.join("\n\n")+"\n\n**Votos totales:** "+total+"\n**Cierre:** "+(poll.status==="active"?"<t:"+endsAt+":R>":poll.status==="expired"?"Encuesta finalizada por tiempo":"Encuesta cerrada");
+  const description=(poll.question.slice(0,1000)+"\n\n"+lines.join("\n\n")+"\n\n**Votos totales:** "+total+"\n**Cierre:** "+(poll.status==="active"?"<t:"+endsAt+":R>":poll.status==="expired"?"Encuesta finalizada por tiempo":"Encuesta cerrada")).slice(0,4000);
   const embed=makeEmbed("📊 Encuesta #"+poll.id,description,poll.status==="active"?COLOR:0x747f8d);
   if(poll.multi_select) embed.addFields({name:"Tipo de votación",value:"Selección múltiple",inline:true});
   if(poll.anonymous) embed.addFields({name:"Privacidad",value:"Votación anónima",inline:true});
