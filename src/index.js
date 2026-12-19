@@ -322,13 +322,13 @@ client.once("ready", async (readyClient) => {
   void processDueGiveaways(client);
   if (calendarTimer) clearInterval(calendarTimer);
   if (calendarSyncTimer) clearInterval(calendarSyncTimer);
-  calendarTimer = setInterval(() => { void processCalendarEvents(client);
+  calendarTimer = setInterval(() => { void processCalendarEvents(client); }, 30000);
   if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
   if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
-  temporaryRolesTimer = setInterval(() => { void processExpiredTemporaryRoles(client); }, 60 * 1000);
+  temporaryRolesTimer = setInterval(() => { void processExpiredTemporaryRoles(client).catch(error => console.error("[ROLES TEMPORALES] Error en expiraciones:", error)); }, 60 * 1000);
   temporaryRolesSyncTimer = setInterval(() => { void syncTemporaryRolesConfigurations(client); }, 60 * 1000);
   temporaryRolesTimer.unref?.();
-  temporaryRolesSyncTimer.unref?.(); }, 30000);
+  temporaryRolesSyncTimer.unref?.();
   calendarSyncTimer = setInterval(() => { void syncCalendarConfigurations(client); }, 60000);
   calendarTimer.unref?.();
   calendarSyncTimer.unref?.();
