@@ -271,7 +271,7 @@ export async function processCalendarEvents(client) {
   }
 
   // El anuncio de inicio también se reintenta si el canal no estaba disponible.
-  const announcements = await pool.query("SELECT * FROM calendar_events WHERE status='started' AND start_announcement_sent_at IS NULL ORDER BY starts_at LIMIT 100");
+  const announcements = await pool.query("SELECT * FROM calendar_events WHERE status='started' AND start_announcement_sent_at IS NULL AND ends_at>NOW() ORDER BY starts_at LIMIT 100");
   for (const event of announcements.rows) {
     try {
       const channel = await client.channels.fetch(event.channel_id).catch(() => null);
