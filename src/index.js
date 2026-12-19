@@ -364,7 +364,7 @@ client.once("ready", async (readyClient) => {
   if (calendarSyncTimer) clearInterval(calendarSyncTimer);
   if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
   if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
-  calendarTimer = setInterval(() => { void processCalendarEvents(client); }, 30000);
+  calendarTimer = setInterval(() => { void processCalendarEvents(client).catch(error => console.error("[CALENDARIO] Error en el programador:", error)); }, 30000);
   if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
   if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
   temporaryRolesTimer = setInterval(() => { void processExpiredTemporaryRoles(client).catch(error => console.error("[ROLES TEMPORALES] Error en expiraciones:", error)); }, 60 * 1000);
@@ -404,7 +404,7 @@ client.once("ready", async (readyClient) => {
   calendarSyncTimer = setInterval(() => { void syncCalendarConfigurations(client); }, 60000);
   calendarTimer.unref?.();
   calendarSyncTimer.unref?.();
-  void processCalendarEvents(client);
+  void processCalendarEvents(client).catch(error => console.error("[CALENDARIO] Error en el programador inicial:", error));
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
   votesSyncTimer.unref?.();
   let votesConfigSyncTimer = setInterval(() => { void syncVotesConfigurations(); }, 60000);
