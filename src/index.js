@@ -14,6 +14,7 @@ import { initializeAlliancesDatabase } from "./database/alliances.js";
 import { initializeAffiliationsDatabase } from "./database/affiliations.js";
 import { initializeTournamentsDatabase } from "./database/tournaments.js";
 import { initializeBoostersDatabase } from "./database/boosters.js";
+import { initializeGiveawaysDatabase } from "./database/giveaways.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
 import { initializeEconomyRpgDatabase } from "./database/economy-rpg.js";
 import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissionProgress } from "./services/economy.js";
@@ -71,6 +72,8 @@ import { bumpCommandDefinitions, handleBumpInteraction, handleBumpMessage, refre
 import { syncBumpConfigurations } from "./services/bump-config-sync.js";
 import { syncBoostersConfigurations } from "./services/boosters-config-sync.js";
 import { boostersCommandDefinitions, handleBoosterMemberUpdate, handleBoosterMemberRemove, handleBoostersInteraction } from "./services/boosters.js";
+import { giveawaysCommandDefinitions, handleGiveawaysInteraction, processDueGiveaways } from "./services/giveaways.js";
+import { syncGiveawaysConfigurations } from "./services/giveaways-config-sync.js";
 import { processVoteEvents } from "./services/votes-sync.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
@@ -108,6 +111,8 @@ let economySyncTimer = null;
 let verificationSyncTimer = null;
 let bumpSyncTimer = null;
 let boostersSyncTimer = null;
+let giveawaysTimer = null;
+let giveawaysConfigSyncTimer = null;
 let votesSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
@@ -167,7 +172,7 @@ client.once("ready", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -203,6 +208,7 @@ client.once("ready", async (readyClient) => {
   await syncAlliancesConfigurations(readyClient);
   await syncAffiliationsConfigurations(readyClient);
   await syncTournamentsConfigurations(readyClient);
+  await syncGiveawaysConfigurations(readyClient);
   await runAffiliationsAutomations(readyClient).catch(error => console.error('[AFILIACIONES] Error en automatizaciones:', error));
   await processPartnerRenewals(readyClient);
   await syncInvitesConfigurations(readyClient, false, true);
@@ -294,6 +300,13 @@ client.once("ready", async (readyClient) => {
   boostersSyncTimer = setInterval(() => { void syncBoostersConfigurations(); }, 60 * 1000);
   boostersSyncTimer.unref?.();
   if (votesSyncTimer) clearInterval(votesSyncTimer);
+  if (giveawaysTimer) clearInterval(giveawaysTimer);
+  giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
+  if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
+  giveawaysConfigSyncTimer = setInterval(() => { void syncGiveawaysConfigurations(client); }, 60000);
+  giveawaysConfigSyncTimer.unref?.();
+  giveawaysTimer.unref?.();
+  void processDueGiveaways(client);
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
   votesSyncTimer.unref?.();
   let votesConfigSyncTimer = setInterval(() => { void syncVotesConfigurations(); }, 60000);
@@ -366,6 +379,7 @@ client.on("interactionCreate", (interaction) => {
   void handleInvitesInteraction(interaction);
   void handleBumpInteraction(interaction);
   void handleBoostersInteraction(interaction).catch(error => console.error("[BOOSTERS] Error procesando comando:", error));
+  void handleGiveawaysInteraction(interaction);
   void handleEconomyInteraction(interaction);
   void handleEconomyExtraInteraction(interaction);
   void handleEconomyCasinoInteraction(interaction);
@@ -535,6 +549,8 @@ async function shutdown(signal) {
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
   if (boostersSyncTimer) clearInterval(boostersSyncTimer);
+  if (giveawaysTimer) clearInterval(giveawaysTimer);
+  if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   closeLavalink();
@@ -561,6 +577,7 @@ async function start() {
     await initializeAffiliationsDatabase();
     await initializeTournamentsDatabase();
     await initializeBoostersDatabase();
+    await initializeGiveawaysDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
