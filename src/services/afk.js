@@ -45,7 +45,8 @@ export async function handleAfkInteraction(interaction) {
   );
 
   await interaction.reply({
-    embeds: [afkEmbed("🌙 Estado AFK activado", `Tu ausencia está activada.\n**Motivo:** ${reason}\n\nCuando vuelvas a escribir en este servidor, NEXUS BOT retirará automáticamente tu estado AFK.`)]
+    embeds: [afkEmbed("🌙 Estado AFK activado", `Tu ausencia está activada.\n**Motivo:** ${reason}\n\nCuando vuelvas a escribir en este servidor, NEXUS BOT retirará automáticamente tu estado AFK.`)],
+    allowedMentions: { parse: [] }
   });
 }
 
