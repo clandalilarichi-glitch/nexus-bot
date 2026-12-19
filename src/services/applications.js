@@ -148,8 +148,8 @@ async function refreshApplicationMessage(guild, application) {
   if (!application.channel_id) return;
   const channel = await guild.channels.fetch(application.channel_id).catch(() => null);
   if (!channel?.isTextBased()) return;
-  const messages = await channel.messages.fetch({ limit: 20 }).catch(() => null);
-  const original = messages?.find(message => message.author.id === guild.client.user.id && message.embeds[0]?.title?.includes("Postulación #" + application.id));
+  if (!application.application_message_id) return;
+  const original = await channel.messages.fetch(application.application_message_id).catch(() => null);
   if (!original) return;
   await original.edit({ embeds:[await buildApplicationEmbed(application)], components: application.status === "accepted" || application.status === "rejected" || application.status === "closed" ? [] : [applicationActionRow(application.id)], allowedMentions:{ parse:[] } }).catch(() => {});
 }
@@ -225,7 +225,8 @@ async function submitApplication(interaction, config, positionId) {
     const application = saved.rows[0];
     applicationId = application.id;
     await addEvent(application.id,interaction.user.id,"created",{positionId:position.id});
-    await channel.send({ embeds:[await buildApplicationEmbed(application,answers)],components:[applicationActionRow(application.id)],allowedMentions:{parse:[]} });
+    const posted = await channel.send({ embeds:[await buildApplicationEmbed(application,answers)],components:[applicationActionRow(application.id)],allowedMentions:{parse:[]} });
+    await pool.query("UPDATE applications SET application_message_id=$2,updated_at=NOW() WHERE id=$1",[application.id,posted.id]);
     return interaction.editReply({ embeds:[makeEmbed("Postulación creada","Tu postulación para **" + position.name + "** está lista. Continúa en <#" + channel.id + ">\n**Referencia:** #" + application.id)] });
   } catch (error) {
     if (applicationId) await pool.query("DELETE FROM applications WHERE id=$1",[applicationId]).catch(() => {});
