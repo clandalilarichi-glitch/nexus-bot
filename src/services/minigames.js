@@ -10,6 +10,7 @@ import { getGlobalEconomyWallet } from "../database/economy-rpg.js";
 const COLOR=0x5865f2;
 const ALERT=0xed4245;
 const configs=new Map();
+let processingMinigameExpirations=false;
 const RPS_CHOICES=["piedra","papel","tijera"];
 const TRIVIA=[
   {question:"¿Qué planeta es conocido como el planeta rojo?",options:["Venus","Marte","Júpiter","Mercurio"],answer:1},
@@ -139,6 +140,13 @@ function getRewards(outcome,premium,config){
   if(outcome==="draw")return {coins:rewards.drawCoins,xp:rewards.drawXp};
   return {coins:0,xp:0};
 }
+function getSessionRewards(session,outcome,premium,config){
+  const snapshot=session.payload?.rewardConfig;
+  const rewardConfig=snapshot&&typeof snapshot==="object"?snapshot:(premium?config.premium:config.freeRewards);
+  if(outcome==="win")return {coins:clamp(rewardConfig.winCoins,0,500,0),xp:clamp(rewardConfig.winXp,0,200,0)};
+  if(outcome==="draw")return {coins:clamp(rewardConfig.drawCoins,0,100,0),xp:clamp(rewardConfig.drawXp,0,50,0)};
+  return {coins:0,xp:0};
+}
 async function finalizeSession(sessionId,outcome,details,rewards){
   const initial=await pool.query("SELECT user_id FROM minigame_sessions WHERE id=$1",[sessionId]);
   if(!initial.rowCount)return {success:false,reason:"not_found"};
@@ -214,6 +222,8 @@ async function createGame(interaction,config,premium,gameType){
   if(!config.enabled)return interaction.editReply({embeds:[makeEmbed("Módulo desactivado","Activa Minijuegos desde NEXUS CONTROL.",ALERT)]});
   if(!config.channelId)return interaction.editReply({embeds:[makeEmbed("Canal sin configurar","Selecciona un canal para jugar desde NEXUS CONTROL.",ALERT)]});
   if(interaction.channelId!==config.channelId)return interaction.editReply({embeds:[makeEmbed("Canal incorrecto","Los minijuegos están disponibles en <#"+config.channelId+">.",ALERT)]});
+  const botMember=interaction.guild.members.me;
+  if(!interaction.channel?.isTextBased()||!botMember||!interaction.channel.permissionsFor(botMember)?.has(PermissionFlagsBits.ViewChannel)||!interaction.channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!interaction.channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks))return interaction.editReply({embeds:[makeEmbed("Permisos insuficientes","El bot necesita ver el canal y enviar mensajes con embeds para iniciar partidas.",ALERT)]});
   if(["trivia","calculation"].includes(gameType)&&!premium)return interaction.editReply({embeds:[makeEmbed("Función PREMIUM","Este minijuego requiere NEXUS BOT PREMIUM.",ALERT)]});
   const cooldown=premium?config.premium.cooldownSeconds:30;
   const dailyLimit=premium?config.premium.dailyLimit:10;
@@ -234,6 +244,7 @@ async function createGame(interaction,config,premium,gameType){
     payload={question:question.question,options:question.options,answer:question.answer};
   }
   if(gameType==="calculation")payload=makeCalculation();
+  payload.rewardConfig={...(premium?config.premium:config.freeRewards)};
   let session;
   let postedMessage=null;
   let messageLinked=false;
@@ -275,10 +286,6 @@ async function handleGameAnswer(interaction,gameType){
   if(!session)return interaction.reply({embeds:[makeEmbed("Partida no encontrada","No existe esa partida.",ALERT)],ephemeral:true});
   if(session.user_id!==interaction.user.id)return interaction.reply({embeds:[makeEmbed("Esta partida no es tuya","Solo quien inició la partida puede responder.",ALERT)],ephemeral:true});
   if(session.status!=="active")return interaction.reply({embeds:[makeEmbed("Partida finalizada","Esta partida ya se ha completado.",ALERT)],ephemeral:true});
-  if(new Date(session.expires_at).getTime()<=Date.now()){
-    await expireSession(interaction.client,session);
-    return interaction.reply({embeds:[makeEmbed("Tiempo agotado","La partida ha caducado.",ALERT)],ephemeral:true});
-  }
   if(session.game_type!==gameType)return interaction.reply({embeds:[makeEmbed("Respuesta no válida","La respuesta no corresponde a esta partida.",ALERT)],ephemeral:true});
   let outcome="loss",details="";
   if(gameType==="rps"){
@@ -312,7 +319,14 @@ async function handleGameAnswer(interaction,gameType){
   const rewards=getRewards(outcome,premium,config);
   const finalized=await finalizeSession(session.id,outcome,details,rewards);
   if(!finalized.success){
-    const message=finalized.reason==="expired"?"La partida ha caducado.":"Esta partida ya ha sido procesada.";
+    const latest=await getSession(interaction.guildId,session.id);
+    if(latest?.status==="completed"){
+      const saved=latest.result&&typeof latest.result==="object"?latest.result:{};
+      const savedRewards={coins:Number(latest.reward_coins||0),xp:Number(latest.reward_xp||0)};
+      await interaction.message.edit({embeds:[buildResultEmbed(latest,saved.outcome||"loss",saved.details||"Resultado registrado.",savedRewards)],components:[]}).catch(()=>{});
+      return interaction.followUp({embeds:[makeEmbed("Partida ya procesada","Esta partida ya se había completado y sus recompensas están registradas.")],ephemeral:true});
+    }
+    const message=latest?.status==="expired"||finalized.reason==="expired"?"La partida ha caducado.":"Esta partida ya ha sido procesada.";
     await interaction.message.edit({embeds:[makeEmbed("Partida finalizada",message,ALERT)],components:[]}).catch(()=>{});
     return interaction.followUp({embeds:[makeEmbed("Partida finalizada",message,ALERT)],ephemeral:true});
   }
@@ -332,10 +346,15 @@ async function expireSession(client,session){
   return true;
 }
 export async function processMinigameExpirations(client){
-  const due=await pool.query("SELECT * FROM minigame_sessions WHERE status='active' AND expires_at<=NOW() ORDER BY expires_at LIMIT 100");
-  for(const session of due.rows)await expireSession(client,session);
-  return due.rowCount;
+  if(processingMinigameExpirations)return 0;
+  processingMinigameExpirations=true;
+  try{
+    const due=await pool.query("SELECT * FROM minigame_sessions WHERE status='active' AND expires_at<=NOW() ORDER BY expires_at LIMIT 100");
+    for(const session of due.rows)await expireSession(client,session);
+    return due.rowCount;
+  }finally{processingMinigameExpirations=false;}
 }
+
 async function showTop(interaction){
   const result=await pool.query(
     "SELECT user_id,COUNT(*)::int AS games,SUM(reward_coins)::bigint AS coins,SUM(reward_xp)::bigint AS xp FROM minigame_sessions WHERE guild_id=$1 AND status='completed' GROUP BY user_id ORDER BY coins DESC,xp DESC,games DESC LIMIT 10",
