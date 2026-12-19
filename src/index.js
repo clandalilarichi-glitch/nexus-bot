@@ -97,6 +97,9 @@ import { syncPollsConfigurations } from "./services/polls-config-sync.js";
 import { initializeConfessionsDatabase } from "./database/confessions.js";
 import { confessionsCommandDefinitions, handleConfessionsInteraction } from "./services/confessions.js";
 import { syncConfessionsConfigurations } from "./services/confessions-config-sync.js";
+import { initializeMinigamesDatabase } from "./database/minigames.js";
+import { minigamesCommandDefinitions, handleMinigamesInteraction, processMinigameExpirations } from "./services/minigames.js";
+import { syncMinigamesConfigurations } from "./services/minigames-config-sync.js";
 import { processVoteEvents } from "./services/votes-sync.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
@@ -148,6 +151,8 @@ let suggestionsSyncTimer = null;
 let pollsTimer = null;
 let pollsSyncTimer = null;
 let confessionsSyncTimer = null;
+let minigamesTimer = null;
+let minigamesSyncTimer = null;
 let votesSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
@@ -207,7 +212,7 @@ client.once("ready", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -253,6 +258,8 @@ client.once("ready", async (readyClient) => {
   await syncSuggestionsConfigurations(readyClient);
   await syncPollsConfigurations(readyClient);
   await syncConfessionsConfigurations(readyClient);
+  await syncMinigamesConfigurations(readyClient);
+  await processMinigameExpirations(readyClient).catch(error => console.error("[MINIJUEGOS] Error en cierre inicial:", error));
   await processPollExpirations(readyClient).catch(error => console.error("[ENCUESTAS] Error en cierre inicial:", error));
   await processApplicationInterviewReminders(readyClient);
   await runAffiliationsAutomations(readyClient).catch(error => console.error('[AFILIACIONES] Error en automatizaciones:', error));
@@ -382,6 +389,12 @@ client.once("ready", async (readyClient) => {
   if (confessionsSyncTimer) clearInterval(confessionsSyncTimer);
   confessionsSyncTimer = setInterval(() => { void syncConfessionsConfigurations(client); }, 60 * 1000);
   confessionsSyncTimer.unref?.();
+  if (minigamesSyncTimer) clearInterval(minigamesSyncTimer);
+  minigamesSyncTimer = setInterval(() => { void syncMinigamesConfigurations(client); }, 60 * 1000);
+  minigamesSyncTimer.unref?.();
+  if (minigamesTimer) clearInterval(minigamesTimer);
+  minigamesTimer = setInterval(() => { void processMinigameExpirations(client).catch(error => console.error("[MINIJUEGOS] Error expirando partidas:", error)); }, 60 * 1000);
+  minigamesTimer.unref?.();
   if (pollsTimer) clearInterval(pollsTimer);
   pollsTimer = setInterval(() => { void processPollExpirations(client).catch(error => console.error("[ENCUESTAS] Error cerrando encuestas:", error)); }, 60 * 1000);
   pollsTimer.unref?.();
@@ -473,6 +486,7 @@ client.on("interactionCreate", (interaction) => {
   void handleSuggestionsInteraction(interaction).catch(error => console.error("[SUGERENCIAS] Error procesando interacción:", error));
   void handlePollsInteraction(interaction).catch(error => console.error("[ENCUESTAS] Error procesando interacción:", error));
   void handleConfessionsInteraction(interaction).catch(error => console.error("[CONFESIONES] Error procesando interacción:", error));
+  void handleMinigamesInteraction(interaction).catch(error => console.error("[MINIJUEGOS] Error procesando interacción:", error));
   void handleEconomyInteraction(interaction);
   void handleEconomyExtraInteraction(interaction);
   void handleEconomyCasinoInteraction(interaction);
@@ -658,6 +672,8 @@ async function shutdown(signal) {
   if (pollsSyncTimer) clearInterval(pollsSyncTimer);
   if (pollsTimer) clearInterval(pollsTimer);
   if (confessionsSyncTimer) clearInterval(confessionsSyncTimer);
+  if (minigamesSyncTimer) clearInterval(minigamesSyncTimer);
+  if (minigamesTimer) clearInterval(minigamesTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   closeLavalink();
@@ -692,6 +708,7 @@ async function start() {
     await initializeSuggestionsDatabase();
     await initializePollsDatabase();
     await initializeConfessionsDatabase();
+    await initializeMinigamesDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
