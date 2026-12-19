@@ -158,15 +158,16 @@ export async function handleAntiScamMessage(message) {
   const now = Date.now();
   const key = message.guild.id + ":" + message.author.id;
   const last = cooldowns.get(key) || 0;
-  if (now - last < COOLDOWN_MS) return;
+  const shouldNotify = now - last >= COOLDOWN_MS;
   const findings = analyzeText(message.content, config, premium);
   if (!findings.length) return;
+  if (config.deleteSuspiciousLinks && message.deletable) await message.delete().catch(error => console.error("[ANTI-ESTAFAS] No se pudo eliminar el mensaje:", error));
+  if (!shouldNotify) return;
   cooldowns.set(key, now);
   if (cooldowns.size > 5000) {
     const first = cooldowns.keys().next().value;
     if (first) cooldowns.delete(first);
   }
-  if (config.deleteSuspiciousLinks && message.deletable) await message.delete().catch(error => console.error("[ANTI-ESTAFAS] No se pudo eliminar el mensaje:", error));
   if (config.warnMember) {
     await warnMember(message, findings).catch(error => console.error("[ANTI-ESTAFAS] No se pudo registrar el aviso:", error));
   }
