@@ -250,45 +250,51 @@ async function manageEvent(interaction, sub) {
 }
 
 async function handleRsvp(interaction, id, joining) {
-  const found = await pool.query("SELECT * FROM calendar_events WHERE id=$1 AND guild_id=$2", [id, interaction.guildId]);
-  const event = found.rows[0];
-  if (!event || event.status !== "scheduled" || new Date(event.starts_at).getTime() <= Date.now()) {
-    return replyEmbed(interaction, { content: "Este evento ya no admite nuevas confirmaciones.", ephemeral: true });
-  }
-  if (joining) {
-    const db = await pool.connect();
-    let result;
-    try {
-      await db.query("BEGIN");
-      const locked = await db.query("SELECT capacity FROM calendar_events WHERE id=$1 AND guild_id=$2 AND status='scheduled' FOR UPDATE", [id, interaction.guildId]);
-      if (!locked.rowCount) {
-        await db.query("ROLLBACK");
-        return replyEmbed(interaction, { content: "Este evento ya no admite nuevas confirmaciones.", ephemeral: true });
-      }
-      if (locked.rows[0].capacity) {
+  const settings = await getSettings(interaction.guildId);
+  if (!settings?.enabled) return replyEmbed(interaction, { content: "El módulo Calendario está desactivado y no admite nuevas confirmaciones.", ephemeral: true });
+  const db = await pool.connect();
+  let changed = false;
+  try {
+    await db.query("BEGIN");
+    const locked = await db.query("SELECT * FROM calendar_events WHERE id=$1 AND guild_id=$2 AND status='scheduled' AND starts_at>NOW() FOR UPDATE", [id, interaction.guildId]);
+    const event = locked.rows[0];
+    if (!event) {
+      await db.query("ROLLBACK");
+      return replyEmbed(interaction, { content: "Este evento ya no admite nuevas confirmaciones.", ephemeral: true });
+    }
+    if (joining) {
+      if (event.capacity) {
         const current = await db.query("SELECT COUNT(*)::int AS count FROM calendar_event_rsvps WHERE event_id=$1", [id]);
-        if (current.rows[0].count >= locked.rows[0].capacity) {
+        if (current.rows[0].count >= event.capacity) {
           await db.query("ROLLBACK");
           return replyEmbed(interaction, { content: "El aforo de este evento está completo.", ephemeral: true });
         }
       }
-      result = await db.query("INSERT INTO calendar_event_rsvps(event_id,guild_id,user_id) VALUES($1,$2,$3) ON CONFLICT(event_id,user_id) DO NOTHING RETURNING user_id", [id, interaction.guildId, interaction.user.id]);
-      await db.query("COMMIT");
-    } catch (error) {
-      await db.query("ROLLBACK").catch(() => {});
-      throw error;
-    } finally {
-      db.release();
+      const result = await db.query("INSERT INTO calendar_event_rsvps(event_id,guild_id,user_id) VALUES($1,$2,$3) ON CONFLICT(event_id,user_id) DO NOTHING RETURNING user_id", [id, interaction.guildId, interaction.user.id]);
+      if (!result.rowCount) {
+        await db.query("ROLLBACK");
+        return replyEmbed(interaction, { content: "Ya has confirmado tu asistencia.", ephemeral: true });
+      }
+      await db.query("INSERT INTO calendar_event_logs(event_id,actor_id,action,details) VALUES($1,$2,'rsvp_joined','{}'::jsonb)", [id, interaction.user.id]);
+    } else {
+      const result = await db.query("DELETE FROM calendar_event_rsvps WHERE event_id=$1 AND user_id=$2 RETURNING user_id", [id, interaction.user.id]);
+      if (!result.rowCount) {
+        await db.query("ROLLBACK");
+        return replyEmbed(interaction, { content: "No tenías una asistencia confirmada.", ephemeral: true });
+      }
+      await db.query("INSERT INTO calendar_event_logs(event_id,actor_id,action,details) VALUES($1,$2,'rsvp_left','{}'::jsonb)", [id, interaction.user.id]);
     }
-    if (!result.rowCount) return replyEmbed(interaction, { content: "Ya has confirmado tu asistencia.", ephemeral: true });
-    await recordEvent(id, interaction.user.id, "rsvp_joined");
-  } else {
-    const result = await pool.query("DELETE FROM calendar_event_rsvps WHERE event_id=$1 AND user_id=$2 RETURNING user_id", [id, interaction.user.id]);
-    if (!result.rowCount) return replyEmbed(interaction, { content: "No tenías una asistencia confirmada.", ephemeral: true });
-    await recordEvent(id, interaction.user.id, "rsvp_left");
-  }
-  await publishEvent(interaction.client, event, await participantCount(id));
-  return replyEmbed(interaction, { content: joining ? "✅ Has confirmado tu asistencia." : "Has retirado tu confirmación.", ephemeral: true });
+    await db.query("COMMIT");
+    changed = true;
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { db.release(); }
+  if (!changed) return;
+  const current = (await pool.query("SELECT * FROM calendar_events WHERE id=$1 AND guild_id=$2", [id, interaction.guildId])).rows[0];
+  const refreshed = current ? await publishEvent(interaction.client, current, await participantCount(id)).catch(() => false) : false;
+  const message = joining ? "✅ Has confirmado tu asistencia." : "Has retirado tu confirmación.";
+  return replyEmbed(interaction, { content: refreshed ? message : message + " No se pudo refrescar el embed del evento; el equipo puede comprobar los permisos del canal.", ephemeral: true });
 }
 
 export async function processCalendarEvents(client) {
