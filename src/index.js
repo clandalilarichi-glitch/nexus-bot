@@ -309,8 +309,6 @@ client.once("ready", async (readyClient) => {
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
-  if (calendarTimer) clearInterval(calendarTimer);
-  if (calendarSyncTimer) clearInterval(calendarSyncTimer);
   giveawaysConfigSyncTimer = setInterval(() => { void syncGiveawaysConfigurations(client); }, 60000);
   giveawaysConfigSyncTimer.unref?.();
   giveawaysTimer.unref?.();
@@ -567,6 +565,8 @@ async function shutdown(signal) {
   if (boostersSyncTimer) clearInterval(boostersSyncTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
+  if (calendarTimer) clearInterval(calendarTimer);
+  if (calendarSyncTimer) clearInterval(calendarSyncTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   closeLavalink();
