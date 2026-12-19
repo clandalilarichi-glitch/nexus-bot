@@ -134,12 +134,6 @@ async function getSession(guildId,id){
   const result=await pool.query("SELECT * FROM minigame_sessions WHERE guild_id=$1 AND id=$2",[guildId,id]);
   return result.rows[0]||null;
 }
-function getRewards(outcome,premium,config){
-  const rewards=premium?config.premium:config.freeRewards;
-  if(outcome==="win")return {coins:rewards.winCoins,xp:rewards.winXp};
-  if(outcome==="draw")return {coins:rewards.drawCoins,xp:rewards.drawXp};
-  return {coins:0,xp:0};
-}
 function getSessionRewards(session,outcome,premium,config){
   const snapshot=session.payload?.rewardConfig;
   const rewardConfig=snapshot&&typeof snapshot==="object"?snapshot:(premium?config.premium:config.freeRewards);
