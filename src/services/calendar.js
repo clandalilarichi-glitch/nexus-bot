@@ -122,10 +122,6 @@ async function createEvent(interaction) {
   const settings = await getSettings(interaction.guildId);
   if (!settings?.enabled) return replyEmbed(interaction, { content: "El módulo Calendario está desactivado. Un administrador puede activarlo desde NEXUS CONTROL.", ephemeral: true });
   const premium = await isPremium(interaction.guildId);
-  const active = await pool.query("SELECT COUNT(*)::int AS count FROM calendar_events WHERE guild_id=$1 AND status IN ('scheduled','started')", [interaction.guildId]);
-  const limit = premium && settings.premium_options?.expanded_limit ? 25 : 3;
-  if (active.rows[0].count >= limit) return replyEmbed(interaction, { content: premium ? "Este servidor ha alcanzado el límite de 25 eventos activos." : "FREE permite hasta 3 eventos activos. PREMIUM amplía este límite.", ephemeral: true });
-
   const title = interaction.options.getString("titulo", true).trim();
   if (title.length < 3) return replyEmbed(interaction, { content: "El título debe tener al menos 3 caracteres.", ephemeral: true });
   const startsAt = parseDate(interaction.options.getString("fecha", true));
@@ -137,18 +133,42 @@ async function createEvent(interaction) {
   const capacity = interaction.options.getInteger("aforo");
   if (!startsAt) return replyEmbed(interaction, { content: "La fecha no es válida o ya ha pasado. Usa ISO 8601 e incluye la zona horaria, por ejemplo 2026-12-20T19:00:00+01:00.", ephemeral: true });
   if (!channel?.isTextBased() || !channel.send) return replyEmbed(interaction, { content: "Selecciona un canal de texto donde el bot pueda publicar.", ephemeral: true });
+  const botMember = interaction.guild.members.me;
+  const permissions = botMember ? channel.permissionsFor(botMember) : null;
+  if (!permissions?.has(PermissionFlagsBits.ViewChannel) || !permissions.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) {
+    return replyEmbed(interaction, { content: "El bot necesita ver el canal y tener permisos para enviar mensajes y embeds.", ephemeral: true });
+  }
 
   const endsAt = new Date(startsAt.getTime() + duration * 60000);
-  const inserted = await pool.query("INSERT INTO calendar_events(guild_id,channel_id,title,description,starts_at,ends_at,created_by,capacity) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
-    [interaction.guildId, channel.id, title, description, startsAt, endsAt, interaction.user.id, capacity]);
-  const event = inserted.rows[0];
+  const limit = premium && settings.premium_options?.expanded_limit ? 25 : 3;
+  const db = await pool.connect();
+  let event;
+  try {
+    await db.query("BEGIN");
+    await db.query("SELECT id FROM guilds WHERE id=$1 FOR UPDATE", [interaction.guildId]);
+    const active = await db.query("SELECT COUNT(*)::int AS count FROM calendar_events WHERE guild_id=$1 AND status IN ('scheduled','started')", [interaction.guildId]);
+    if (active.rows[0].count >= limit) {
+      await db.query("ROLLBACK");
+      return replyEmbed(interaction, { content: premium ? "Este servidor ha alcanzado el límite de eventos activos." : "FREE permite hasta 3 eventos activos. PREMIUM amplía este límite.", ephemeral: true });
+    }
+    const inserted = await db.query("INSERT INTO calendar_events(guild_id,channel_id,title,description,starts_at,ends_at,created_by,capacity) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
+      [interaction.guildId, channel.id, title, description, startsAt, endsAt, interaction.user.id, capacity]);
+    event = inserted.rows[0];
+    await db.query("INSERT INTO calendar_event_logs(event_id,actor_id,action,details) VALUES($1,$2,'created',$3::jsonb)",
+      [event.id, interaction.user.id, JSON.stringify({ channel_id: channel.id, starts_at: startsAt.toISOString() })]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    db.release();
+  }
   try {
     if (!(await publishEvent(interaction.client, event, 0))) throw new Error("No se pudo acceder al canal del evento.");
   } catch (error) {
-    await pool.query("DELETE FROM calendar_events WHERE id=$1", [event.id]);
+    await pool.query("DELETE FROM calendar_events WHERE id=$1", [event.id]).catch(() => {});
     throw error;
   }
-  await recordEvent(event.id, interaction.user.id, "created", { channel_id: channel.id, starts_at: startsAt.toISOString() });
   return replyEmbed(interaction, { content: "✅ Evento #" + event.id + " publicado en <#" + channel.id + ">.", ephemeral: true });
 }
 
