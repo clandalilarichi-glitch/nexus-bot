@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed, sendEmbed } from "./embed-messages.js";
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 import { recordRpgMissionProgress } from "./economy.js";
@@ -59,7 +60,7 @@ async function handleRank(interaction) {
   const progress = result.rows[0];
 
   if (!progress) {
-    await interaction.reply({
+    await replyEmbed(interaction, {
       content: target.id === interaction.user.id
         ? "Todavía no tienes experiencia registrada en este servidor."
         : "Ese miembro todavía no tiene experiencia registrada.",
@@ -92,7 +93,7 @@ async function handleRank(interaction) {
       { name: 'Racha actual', value: `${currentStreak} días`, inline: true },
       { name: 'Mejor racha', value: `${progress.longest_streak} días`, inline: true }
     );
-  await interaction.reply({ embeds: [embed] });
+  await replyEmbed(interaction, { embeds: [embed] });
 }
 
 async function handleLeaderboard(interaction) {
@@ -115,7 +116,7 @@ async function handleLeaderboard(interaction) {
   const result = await pool.query(query, periodConfig.keyColumn ? [interaction.guildId, periodConfig.key] : [interaction.guildId]);
 
   if (result.rowCount === 0) {
-    await interaction.reply({ content: "Todavía no hay experiencia registrada en este servidor.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Todavía no hay experiencia registrada en este servidor.", ephemeral: true });
     return;
   }
 
@@ -129,7 +130,7 @@ async function handleLeaderboard(interaction) {
     .setColor(0x5865f2)
     .setTitle(`Clasificación ${periodConfig.label} · ${interaction.guild.name}`)
     .setDescription(lines.join("\n"));
-  await interaction.reply({ embeds: [embed] });
+  await replyEmbed(interaction, { embeds: [embed] });
 }
 
 export async function handleLevelsInteraction(interaction) {
@@ -143,9 +144,9 @@ export async function handleLevelsInteraction(interaction) {
     console.error("[NIVELES] Error procesando comando:", error);
     const message = "No se pudo consultar el progreso. Inténtalo de nuevo más tarde.";
     if (interaction.deferred || interaction.replied) {
-      await interaction.followUp({ content: message, ephemeral: true }).catch(() => {});
+      await followUpEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
     } else {
-      await interaction.reply({ content: message, ephemeral: true }).catch(() => {});
+      await replyEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
     }
   }
 }
