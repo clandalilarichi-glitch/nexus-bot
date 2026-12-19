@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import { initializeLavalink, handleDiscordRawPacket, closeLavalink } from "./services/audio/lavalink.js";
 import { musicCommandDefinitions, handleMusicInteraction } from "./services/music.js";
 import { radioFmCommandDefinitions, handleRadioFmInteraction } from "./services/radio-fm.js";
+import { syncAudioConfigurations } from "./services/audio-config-sync.js";
 import {
   closeDatabase,
   connectDatabase
@@ -76,6 +77,7 @@ const client = new Client({
 const STATS_SYNC_INTERVAL = 15 * 60 * 1000;
 const PREMIUM_SYNC_INTERVAL = 5 * 60 * 1000;
 let statsSyncTimer = null;
+let audioConfigSyncTimer = null;
 let premiumSyncTimer = null;
 let communitySyncTimer = null;
 let communityChannelsSyncTimer = null;
@@ -176,6 +178,7 @@ client.once("ready", async (readyClient) => {
 
   await syncGlobalStats();
   await syncPremiumEntitlements();
+  await syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error));
   await syncCommunityConfigurations(readyClient);
   await syncLevelsConfigurations(readyClient);
   await processLevelsAdminActions(readyClient);
@@ -309,6 +312,7 @@ client.once("ready", async (readyClient) => {
   premiumSyncTimer.unref?.();
 
   if (statsSyncTimer) clearInterval(statsSyncTimer);
+  if (audioConfigSyncTimer) clearInterval(audioConfigSyncTimer);
   statsSyncTimer = setInterval(() => {
     void syncGlobalStats();
   }, STATS_SYNC_INTERVAL);
