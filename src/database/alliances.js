@@ -31,6 +31,8 @@ export async function initializeAlliancesDatabase() {
     );
     ALTER TABLE alliances_applications ADD COLUMN IF NOT EXISTS representative_accepted BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE alliances_applications ADD COLUMN IF NOT EXISTS staff_approved BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE alliances_applications ADD COLUMN IF NOT EXISTS target_bot_installed BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE alliances_applications ADD COLUMN IF NOT EXISTS target_staff_approved BOOLEAN NOT NULL DEFAULT FALSE;
     CREATE INDEX IF NOT EXISTS idx_alliances_applications_pending
       ON alliances_applications(guild_id,status,created_at DESC);
     CREATE TABLE IF NOT EXISTS alliances_events (
