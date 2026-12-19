@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 
@@ -30,7 +31,7 @@ async function listRaces(interaction) {
     pool.query("SELECT race_key,name,description,required_level,energy_cost,cooldown_seconds,entry_fee,reward_coins,reward_xp,pet_bonus_percent FROM economy_races WHERE active=TRUE ORDER BY required_level,name"),
     pool.query("SELECT level,energy,max_energy FROM economy_profiles WHERE user_id=$1",[interaction.user.id])
   ]);
-  if(!races.rowCount){await interaction.reply({content:"Todavía no hay circuitos configurados en el mundo RPG.",ephemeral:true});return;}
+  if(!races.rowCount){await replyEmbed(interaction, {content:"Todavía no hay circuitos configurados en el mundo RPG.",ephemeral:true});return;}
   const player=profile.rows[0]||{level:1,energy:100,max_energy:100};
   const lines=races.rows.map(r=>{
     const locked=Number(player.level)<Number(r.required_level);
@@ -39,7 +40,7 @@ async function listRaces(interaction) {
       (Number(r.pet_bonus_percent)>0?" · Bonus mascota: hasta "+r.pet_bonus_percent+"%":"")+
       (locked?"\nTe faltan "+(Number(r.required_level)-Number(player.level))+" niveles.":"");
   });
-  await interaction.reply({content:"**CIRCUITOS RPG**\nNivel "+player.level+" · Energía "+player.energy+"/"+player.max_energy+"\n\n"+lines.join("\n\n").slice(0,3900),ephemeral:true});
+  await replyEmbed(interaction, {content:"**CIRCUITOS RPG**\nNivel "+player.level+" · Energía "+player.energy+"/"+player.max_energy+"\n\n"+lines.join("\n\n").slice(0,3900),ephemeral:true});
 }
 
 async function runRace(interaction) {
@@ -53,7 +54,7 @@ async function runRace(interaction) {
     const rpg=guild.rows[0]?.settings?.rpg;
     if(rpg?.enabled===false||rpg?.activities?.races?.enabled===false){
       await db.query("ROLLBACK");
-      await interaction.reply({content:"Las carreras RPG están desactivadas en este servidor.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Las carreras RPG están desactivadas en este servidor.",ephemeral:true});
       return;
     }
     await db.query("INSERT INTO economy_profiles(user_id) VALUES($1) ON CONFLICT DO NOTHING",[userId]);
@@ -61,13 +62,13 @@ async function runRace(interaction) {
     const raceResult=await db.query("SELECT * FROM economy_races WHERE race_key=$1 AND active=TRUE FOR SHARE",[raceKey]);
     if(!raceResult.rowCount){
       await db.query("ROLLBACK");
-      await interaction.reply({content:"Ese circuito no existe o está desactivado.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Ese circuito no existe o está desactivado.",ephemeral:true});
       return;
     }
     const race=raceResult.rows[0],player=profile.rows[0],level=Number(player.level);
     if(level<Number(race.required_level)){
       await db.query("ROLLBACK");
-      await interaction.reply({content:"Necesitas alcanzar el nivel "+race.required_level+" para competir en **"+race.name+"**.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Necesitas alcanzar el nivel "+race.required_level+" para competir en **"+race.name+"**.",ephemeral:true});
       return;
     }
     const cooldownKey="race:"+raceKey;
@@ -76,7 +77,7 @@ async function runRace(interaction) {
     if(cooldown.rows[0]?.active){
       const timestamp=Math.floor(new Date(cooldown.rows[0].expires_at).getTime()/1000);
       await db.query("ROLLBACK");
-      await interaction.reply({content:"Necesitas descansar antes de repetir este circuito. Podrás competir <t:"+timestamp+":R>.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Necesitas descansar antes de repetir este circuito. Podrás competir <t:"+timestamp+":R>.",ephemeral:true});
       return;
     }
     const now=Date.now(),updatedAt=new Date(player.energy_updated_at).getTime();
@@ -85,7 +86,7 @@ async function runRace(interaction) {
     if(recovered<Number(race.energy_cost)){
       await db.query("UPDATE economy_profiles SET energy=$2,energy_updated_at=$3 WHERE user_id=$1",[userId,recovered,energyTimestamp]);
       await db.query("COMMIT");
-      await interaction.reply({content:"No tienes energía suficiente. Tienes **"+recovered+"/"+player.max_energy+"** y necesitas **"+race.energy_cost+"**.",ephemeral:true});
+      await replyEmbed(interaction, {content:"No tienes energía suficiente. Tienes **"+recovered+"/"+player.max_energy+"** y necesitas **"+race.energy_cost+"**.",ephemeral:true});
       return;
     }
     await db.query("INSERT INTO economy_global_wallets(user_id) VALUES($1) ON CONFLICT DO NOTHING",[userId]);
@@ -93,7 +94,7 @@ async function runRace(interaction) {
     const balance=Number(wallet.rows[0].balance),fee=Number(race.entry_fee);
     if(balance<fee){
       await db.query("ROLLBACK");
-      await interaction.reply({content:"Necesitas "+fee.toLocaleString("es-ES")+" 🪙 para inscribirte. Tu saldo es "+balance.toLocaleString("es-ES")+" 🪙.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Necesitas "+fee.toLocaleString("es-ES")+" 🪙 para inscribirte. Tu saldo es "+balance.toLocaleString("es-ES")+" 🪙.",ephemeral:true});
       return;
     }
     const activePet=await db.query(
@@ -143,7 +144,7 @@ async function runRace(interaction) {
   } catch(error) {
     await db.query("ROLLBACK").catch(()=>{});
     console.error("[CARRERAS RPG] Error en carrera:",error);
-    await interaction.reply({content:"No se pudo completar la carrera. No se ha aplicado ningún cobro ni recompensa.",ephemeral:true}).catch(()=>{});
+    await replyEmbed(interaction, {content:"No se pudo completar la carrera. No se ha aplicado ningún cobro ni recompensa.",ephemeral:true}).catch(()=>{});
     return;
   } finally { db.release(); }
   const seconds=(outcome.resultScore/1000).toFixed(2).replace(".",",");
@@ -158,13 +159,13 @@ async function runRace(interaction) {
       {name:"Saldo global",value:outcome.balanceAfter.toLocaleString("es-ES")+" 🪙",inline:true},
       {name:"Premios adicionales",value:outcome.loot.join("\n")||"Sin objetos adicionales.",inline:false}
     ).setFooter({text:"Tu monedero, energía, experiencia y mascota activa se comparten entre servidores."});
-  await interaction.reply({embeds:[embed]});
+  await replyEmbed(interaction, {embeds:[embed]});
 }
 
 async function raceLeaderboard(interaction) {
   const raceKey=interaction.options.getString("circuito",true);
   const race=await pool.query("SELECT name FROM economy_races WHERE race_key=$1 AND active=TRUE",[raceKey]);
-  if(!race.rowCount){await interaction.reply({content:"Ese circuito no existe o está desactivado.",ephemeral:true});return;}
+  if(!race.rowCount){await replyEmbed(interaction, {content:"Ese circuito no existe o está desactivado.",ephemeral:true});return;}
   const rows=await pool.query(
     `SELECT DISTINCT ON (rr.user_id) rr.user_id,rr.result_score,rr.created_at
      FROM economy_race_runs rr WHERE rr.race_key=$1
@@ -172,9 +173,9 @@ async function raceLeaderboard(interaction) {
     [raceKey]
   );
   const top=rows.rows.sort((a,b)=>Number(a.result_score)-Number(b.result_score)).slice(0,10);
-  if(!top.length){await interaction.reply({content:"Todavía no hay tiempos registrados en **"+race.rows[0].name+"**.",ephemeral:true});return;}
+  if(!top.length){await replyEmbed(interaction, {content:"Todavía no hay tiempos registrados en **"+race.rows[0].name+"**.",ephemeral:true});return;}
   const lines=top.map((row,index)=>((index===0?"🥇":index===1?"🥈":index===2?"🥉":(index+1)+".")+" <@"+row.user_id+"> — **"+(Number(row.result_score)/1000).toFixed(2).replace(".",",")+" s**"));
-  await interaction.reply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("🏆 Clasificación · "+race.rows[0].name).setDescription(lines.join("\n")).setFooter({text:"Se muestra el mejor tiempo personal de cada participante."})],ephemeral:true});
+  await replyEmbed(interaction, {embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("🏆 Clasificación · "+race.rows[0].name).setDescription(lines.join("\n")).setFooter({text:"Se muestra el mejor tiempo personal de cada participante."})],ephemeral:true});
 }
 
 export async function handleEconomyRpgRaceInteraction(interaction) {
@@ -190,6 +191,6 @@ export async function handleEconomyRpgRaceInteraction(interaction) {
     else if(sub==="leaderboard")await raceLeaderboard(interaction);
   } catch(error) {
     console.error("[CARRERAS RPG] Error:",error);
-    await interaction.reply({content:"No se pudo procesar el comando de carreras RPG.",ephemeral:true}).catch(()=>{});
+    await replyEmbed(interaction, {content:"No se pudo procesar el comando de carreras RPG.",ephemeral:true}).catch(()=>{});
   }
 }
