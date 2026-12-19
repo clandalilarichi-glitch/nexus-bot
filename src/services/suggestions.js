@@ -147,17 +147,20 @@ async function submitSuggestion(interaction,config,premium) {
   if(!channel?.isTextBased()||!botMember||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) return interaction.reply({embeds:[makeEmbed("Canal no disponible","El bot no puede publicar embeds en el canal configurado.",ALERT)],ephemeral:true});
   const saved=await pool.query("INSERT INTO suggestions(guild_id,author_id,category,content) VALUES($1,$2,$3,$4) RETURNING *",[interaction.guildId,interaction.user.id,category,content]);
   const suggestion=saved.rows[0];
+  let posted=null;
   try {
     await addEvent(suggestion.id,interaction.user.id,"created",{category});
     const counts=await getVoteCounts(suggestion.id);
-    const posted=await channel.send({embeds:[await buildSuggestionEmbed(suggestion,config,premium)],components:[voteRow(suggestion.id,counts.upvotes,counts.downvotes,suggestion.status)],allowedMentions:{parse:[]}});
-    await pool.query("UPDATE suggestions SET channel_id=$2,message_id=$3,updated_at=NOW() WHERE id=$1",[suggestion.id,channel.id,posted.id]);
+    posted=await channel.send({embeds:[await buildSuggestionEmbed(suggestion,config,premium)],components:[voteRow(suggestion.id,counts.upvotes,counts.downvotes,suggestion.status)],allowedMentions:{parse:[]}});
+    const linked=await pool.query("UPDATE suggestions SET channel_id=$2,message_id=$3,updated_at=NOW() WHERE id=$1 RETURNING id",[suggestion.id,channel.id,posted.id]);
+    if(!linked.rowCount) throw new Error("No se pudo vincular el mensaje a la sugerencia.");
   } catch(error) {
+    if(posted) await posted.delete().catch(()=>{});
     await pool.query("DELETE FROM suggestions WHERE id=$1",[suggestion.id]).catch(()=>{});
     console.error("[SUGERENCIAS] No se pudo publicar la sugerencia:",error);
     return interaction.reply({embeds:[makeEmbed("No se pudo publicar","No se pudo enviar la sugerencia al canal configurado. Comprueba los permisos del bot.",ALERT)],ephemeral:true});
   }
-  return interaction.reply({embeds:[makeEmbed("Sugerencia enviada","Tu propuesta se ha publicado correctamente.\n**Referencia:** #"+suggestion.id)],ephemeral:true});
+  return interaction.reply({embeds:[makeEmbed("Sugerencia enviada","Tu propuesta se ha publicado correctamente.\\n**Referencia:** #"+suggestion.id)],ephemeral:true});
 }
 
 async function handleVote(interaction,config,premium) {
@@ -165,6 +168,7 @@ async function handleVote(interaction,config,premium) {
   const action=prefix.endsWith("_up")?"up":"down";
   const suggestion=await getSuggestion(interaction.guildId,id);
   if(!suggestion) return interaction.reply({embeds:[makeEmbed("Sugerencia no encontrada","No existe esa sugerencia.",ALERT)],ephemeral:true});
+  if(!config.enabled) return interaction.reply({embeds:[makeEmbed("Votaciones desactivadas","El módulo Sugerencias está desactivado en este servidor.",ALERT)],ephemeral:true});
   if(["accepted","rejected","implemented","closed"].includes(suggestion.status)) return interaction.reply({embeds:[makeEmbed("Votación cerrada","Esta sugerencia ya no admite votos.",ALERT)],ephemeral:true});
   if(suggestion.author_id===interaction.user.id) return interaction.reply({embeds:[makeEmbed("No puedes votar tu propuesta","Puedes consultar el estado, pero no votar tu propia sugerencia.",ALERT)],ephemeral:true});
   const vote=action==="up"?1:-1;
@@ -179,8 +183,8 @@ async function handleVote(interaction,config,premium) {
   await addEvent(suggestion.id,interaction.user.id,"voted",{vote:newVote});
   let current=await getSuggestion(interaction.guildId,id);
   const counts=await getVoteCounts(suggestion.id);
-  if(premium&&config.autoCloseNegativeVotes&&counts.downvotes>=config.negativeVoteThreshold&&current.status==="pending") {
-    const updated=await pool.query("UPDATE suggestions SET status='closed',decision_reason='Cierre automático por alcanzar el umbral de votos negativos.',closed_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *",[suggestion.id]);
+  if(premium&&config.autoCloseNegativeVotes&&counts.downvotes>=config.negativeVoteThreshold&&["pending","review"].includes(current.status)) {
+    const updated=await pool.query("UPDATE suggestions SET status='closed',decision_reason='Cierre automático por alcanzar el umbral de votos negativos.',closed_at=NOW(),updated_at=NOW() WHERE id=$1 AND status IN ('pending','review') RETURNING *",[suggestion.id]);
     if(updated.rowCount) {
       current=updated.rows[0];
       await addEvent(suggestion.id,null,"closed",{automatic:true,downvotes:counts.downvotes});
@@ -225,7 +229,8 @@ async function staffCommand(interaction,config,premium,subcommand) {
   const reason=interaction.options.getString("motivo")?.trim()||null;
   if(subcommand==="rechazar"&&(!reason||reason.length<3)) return interaction.reply({embeds:[makeEmbed("Motivo obligatorio","Explica el motivo del rechazo con al menos 3 caracteres.",ALERT)],ephemeral:true});
   if(["rejected","implemented","closed"].includes(suggestion.status) || suggestion.status==="accepted"&&!["implementar","cerrar"].includes(subcommand)) return interaction.reply({embeds:[makeEmbed("Sugerencia cerrada","Esta sugerencia ya tiene un estado final para esa acción.",ALERT)],ephemeral:true});
-  const updated=await pool.query("UPDATE suggestions SET status=$2,decision_reason=$3,decided_by=$4,closed_at=CASE WHEN $2 IN ('rejected','implemented','closed') THEN NOW() ELSE NULL END,updated_at=NOW() WHERE id=$1 RETURNING *",[suggestion.id,transition.status,reason,interaction.user.id]);
+  const updated=await pool.query("UPDATE suggestions SET status=$2,decision_reason=$3,decided_by=$4,closed_at=CASE WHEN $2 IN ('rejected','implemented','closed') THEN NOW() ELSE NULL END,updated_at=NOW() WHERE id=$1 AND status=$5 RETURNING *",[suggestion.id,transition.status,reason,interaction.user.id,suggestion.status]);
+  if(!updated.rowCount) return interaction.reply({embeds:[makeEmbed("Sugerencia actualizada","Otro moderador ha cambiado esta sugerencia antes que tú.",ALERT)],ephemeral:true});
   await addEvent(suggestion.id,interaction.user.id,transition.event,{reason});
   await refreshSuggestionMessage(interaction.guild,updated.rows[0],config,premium);
   return interaction.reply({embeds:[makeEmbed(transition.title,"Se ha actualizado la sugerencia **#"+suggestion.id+"**.")],ephemeral:true});
