@@ -1,10 +1,15 @@
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 import { env } from "./config/env.js";
+import { initializeLavalink, handleDiscordRawPacket, closeLavalink, setLavalinkReadyHandler } from "./services/audio/lavalink.js";
+import { musicCommandDefinitions, handleMusicInteraction } from "./services/music.js";
+import { radioFmCommandDefinitions, handleRadioFmInteraction, restoreAlwaysOnRadios, handleRadioBotVoiceStateUpdate } from "./services/radio-fm.js";
+import { syncAudioConfigurations } from "./services/audio-config-sync.js";
 import {
   closeDatabase,
   connectDatabase
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
+import { initializeAudioDatabase } from "./database/audio.js";
 import { initializeAlliancesDatabase } from "./database/alliances.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
 import { initializeEconomyRpgDatabase } from "./database/economy-rpg.js";
@@ -72,6 +77,7 @@ const client = new Client({
 const STATS_SYNC_INTERVAL = 15 * 60 * 1000;
 const PREMIUM_SYNC_INTERVAL = 5 * 60 * 1000;
 let statsSyncTimer = null;
+let audioConfigSyncTimer = null;
 let premiumSyncTimer = null;
 let communitySyncTimer = null;
 let communityChannelsSyncTimer = null;
@@ -144,8 +150,10 @@ async function syncGlobalStats() {
 
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
+  setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
+  initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -171,6 +179,7 @@ client.once("ready", async (readyClient) => {
 
   await syncGlobalStats();
   await syncPremiumEntitlements();
+  await syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error));
   await syncCommunityConfigurations(readyClient);
   await syncLevelsConfigurations(readyClient);
   await processLevelsAdminActions(readyClient);
@@ -303,12 +312,17 @@ client.once("ready", async (readyClient) => {
   }, PREMIUM_SYNC_INTERVAL);
   premiumSyncTimer.unref?.();
 
+  if (audioConfigSyncTimer) clearInterval(audioConfigSyncTimer);
+  audioConfigSyncTimer = setInterval(() => { void syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error)); }, 60000);
+  audioConfigSyncTimer.unref?.();
   if (statsSyncTimer) clearInterval(statsSyncTimer);
   statsSyncTimer = setInterval(() => {
     void syncGlobalStats();
   }, STATS_SYNC_INTERVAL);
   statsSyncTimer.unref?.();
 });
+
+client.on("raw", packet => handleDiscordRawPacket(packet));
 
 client.on("interactionCreate", (interaction) => {
   void handleCommunityRoleInteraction(interaction);
@@ -336,6 +350,8 @@ client.on("interactionCreate", (interaction) => {
   void handleEconomyRpgCommunityInteraction(interaction).catch((error) => {
     console.error("[ECONOMÍA RPG · CLUBS/GÓLEMS] Error procesando comando:", error);
   });
+  void handleMusicInteraction(interaction).catch(error => console.error("[MÚSICA] Error procesando comando:", error));
+  void handleRadioFmInteraction(interaction).catch(error => console.error("[RADIO FM] Error procesando comando:", error));
   void handleModerationInteraction(interaction).catch((error) => {
     console.error("[MODERACIÓN] Error procesando comando:", error);
   });
@@ -379,6 +395,7 @@ client.on("messageCreate", (message) => {
 });
 
 client.on("voiceStateUpdate", (oldState, newState) => {
+  void handleRadioBotVoiceStateUpdate(oldState, newState, client).catch(error => console.error("[RADIO FM] Error revisando reconexión 24/7:", error));
   if (newState.channelId && (oldState.channelId !== newState.channelId || !oldState.channelId)) {
     void seedVoiceActivity(newState);
   }
@@ -462,6 +479,7 @@ async function shutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
 
+  if (audioConfigSyncTimer) clearInterval(audioConfigSyncTimer);
   if (statsSyncTimer) clearInterval(statsSyncTimer);
   if (premiumSyncTimer) clearInterval(premiumSyncTimer);
   if (communitySyncTimer) clearInterval(communitySyncTimer);
@@ -479,6 +497,7 @@ async function shutdown(signal) {
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
+  closeLavalink();
   client.destroy();
 
   try {
@@ -497,6 +516,7 @@ async function start() {
   try {
     await connectDatabase();
     await initializeDatabase();
+    await initializeAudioDatabase();
     await initializeAlliancesDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
