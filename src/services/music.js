@@ -36,7 +36,8 @@ function trackTitle(track) {
 }
 
 async function reply(interaction, content, ephemeral = true) {
-  if (interaction.deferred || interaction.replied) return interaction.followUp({ content, ephemeral });
+  if (interaction.deferred) return interaction.editReply({ content });
+  if (interaction.replied) return interaction.followUp({ content, ephemeral });
   return interaction.reply({ content, ephemeral });
 }
 
