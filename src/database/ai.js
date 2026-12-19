@@ -1,4 +1,5 @@
 import { pool } from "./database.js";
+import { env } from "../config/env.js";
 
 export const DEFAULT_AI_CONFIG = Object.freeze({
   enabled: false,
@@ -8,6 +9,18 @@ export const DEFAULT_AI_CONFIG = Object.freeze({
   premium_system_prompt: "",
   premium_temperature: 0.7
 });
+
+function resolveTimeZone(value) {
+  const candidate = typeof value === "string" && value.trim()
+    ? value.trim()
+    : env.defaultTimezone || "Europe/Madrid";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: candidate });
+    return candidate;
+  } catch {
+    return "Europe/Madrid";
+  }
+}
 
 export async function initializeAiDatabase() {
   await pool.query(`
@@ -20,7 +33,7 @@ export async function initializeAiDatabase() {
     CREATE TABLE IF NOT EXISTS ai_usage (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
       user_id VARCHAR(20) NOT NULL,
-      usage_date DATE NOT NULL DEFAULT CURRENT_DATE,
+      usage_date DATE NOT NULL,
       request_count INTEGER NOT NULL DEFAULT 0 CHECK (request_count >= 0),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (guild_id, user_id, usage_date)
@@ -36,7 +49,9 @@ export async function getAiConfig(guildId) {
   const cached = configCache.get(guildId);
   if (cached && Date.now() - cached.cachedAt < CONFIG_CACHE_TTL_MS) return cached.config;
   const result = await pool.query(
-    `SELECT ai_settings.config, COALESCE(guild_settings.premium_status, 'free') AS premium_status
+    `SELECT ai_settings.config,
+            COALESCE(guild_settings.premium_status, 'free') AS premium_status,
+            guild_settings.timezone
      FROM guilds
      LEFT JOIN ai_settings ON ai_settings.guild_id = guilds.id
      LEFT JOIN guild_settings ON guild_settings.guild_id = guilds.id
@@ -47,7 +62,8 @@ export async function getAiConfig(guildId) {
   const config = {
     ...DEFAULT_AI_CONFIG,
     ...(row.config || {}),
-    isPremium: row.premium_status === "premium_permanent"
+    isPremium: row.premium_status === "premium_permanent",
+    timeZone: resolveTimeZone(row.timezone)
   };
   configCache.set(guildId, { config, cachedAt: Date.now() });
   return config;
@@ -70,23 +86,33 @@ export async function applyAiControlConfig(guildId, config, updatedAt) {
   return result.rowCount > 0;
 }
 
-export async function consumeAiUsage(guildId, userId, dailyLimit) {
+export async function consumeAiUsage(guildId, userId, dailyLimit, timeZone = "Europe/Madrid") {
+  const zone = resolveTimeZone(timeZone);
   const result = await pool.query(
-    `INSERT INTO ai_usage (guild_id, user_id, usage_date, request_count, updated_at)
-     VALUES ($1, $2, CURRENT_DATE, 1, NOW())
+    `WITH local_day AS (
+       SELECT (NOW() AT TIME ZONE $4)::DATE AS usage_date
+     )
+     INSERT INTO ai_usage (guild_id, user_id, usage_date, request_count, updated_at)
+     SELECT $1, $2, local_day.usage_date, 1, NOW()
+     FROM local_day
      ON CONFLICT (guild_id, user_id, usage_date)
      DO UPDATE SET request_count = ai_usage.request_count + 1, updated_at = NOW()
        WHERE ai_usage.request_count < $3
-     RETURNING request_count`,
-    [guildId, userId, dailyLimit]
+     RETURNING request_count, usage_date::TEXT AS usage_date`,
+    [guildId, userId, dailyLimit, zone]
   );
-  return result.rows[0]?.request_count ?? null;
+  const row = result.rows[0];
+  return row ? { requestCount: row.request_count, usageDate: row.usage_date } : null;
 }
 
-export async function refundAiUsage(guildId, userId) {
-  await pool.query(
-    `UPDATE ai_usage SET request_count = GREATEST(0, request_count - 1), updated_at = NOW()
-     WHERE guild_id = $1 AND user_id = $2 AND usage_date = CURRENT_DATE`,
-    [guildId, userId]
+export async function refundAiUsage(guildId, userId, usageDate) {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(usageDate || "")) return false;
+  const result = await pool.query(
+    `UPDATE ai_usage
+     SET request_count = GREATEST(0, request_count - 1), updated_at = NOW()
+     WHERE guild_id = $1 AND user_id = $2 AND usage_date = $3::DATE
+     RETURNING request_count`,
+    [guildId, userId, usageDate]
   );
+  return result.rowCount > 0;
 }
