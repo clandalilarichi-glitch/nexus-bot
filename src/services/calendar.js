@@ -163,6 +163,7 @@ async function manageEvent(interaction, sub) {
     const duration = interaction.options.getInteger("duracion");
     const startsAt = dateText ? parseDate(dateText) : new Date(event.starts_at);
     if (dateText && !startsAt) return replyEmbed(interaction, { content: "La nueva fecha no es válida o ya ha pasado. Usa ISO 8601 con zona horaria.", ephemeral: true });
+    if (!title && description === null && !dateText && !duration) return replyEmbed(interaction, { content: "Indica al menos un campo que quieras modificar.", ephemeral: true });
     const endsAt = new Date(startsAt.getTime() + (duration || Math.round((new Date(event.ends_at) - new Date(event.starts_at)) / 60000)) * 60000);
     await pool.query("UPDATE calendar_events SET title=COALESCE($2,title),description=COALESCE($3,description),starts_at=$4,ends_at=$5,updated_at=NOW() WHERE id=$1",
       [id, title, description, startsAt, endsAt]);
