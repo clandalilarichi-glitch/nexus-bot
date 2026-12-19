@@ -10,7 +10,7 @@ export const radioFmCommandDefinitions = [
   new SlashCommandBuilder().setName("radio").setDescription("Gestionar las emisoras de Radio FM.")
     .addSubcommand(s => s.setName("play").setDescription("Escuchar una emisora guardada.").addStringOption(o => o.setName("emisora").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)))
     .addSubcommand(s => s.setName("list").setDescription("Mostrar las emisoras guardadas."))
-    .addSubcommand(s => s.setName("add").setDescription("Añadir una emisora al catálogo del servidor.").addStringOption(o => o.setName("nombre").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)).addStringOption(o => o.setName("url").setDescription("URL pública del stream de radio (HTTPS recomendado).").setRequired(true).setMaxLength(500)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild))
+    .addSubcommand(s => s.setName("add").setDescription("Añadir una emisora al catálogo del servidor.").addStringOption(o => o.setName("nombre").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)).addStringOption(o => o.setName("url").setDescription("URL pública del stream de radio (HTTPS recomendado).").setRequired(true).setMaxLength(500)))
     .addSubcommand(s => s.setName("remove").setDescription("Eliminar una emisora del catálogo.").addStringOption(o => o.setName("nombre").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)))
     .addSubcommand(s => s.setName("now").setDescription("Mostrar la emisora que está sonando."))
     .addSubcommand(s => s.setName("stop").setDescription("Detener Radio FM."))
