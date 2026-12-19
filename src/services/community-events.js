@@ -13,7 +13,7 @@ function formatMessage(template, member, guild) {
     .replaceAll("{membercount}", String(guild.memberCount));
 }
 
-async function sendCommunityMessage(guild, channelId, content, imageUrl = null) {
+async function sendCommunityMessage(guild, channelId, content, imageUrl = null, title = "NEXUS BOT · Comunidad") {
   if (!channelId || !content) return;
 
   try {
@@ -25,10 +25,14 @@ async function sendCommunityMessage(guild, channelId, content, imageUrl = null) 
       return;
     }
 
-    const message = imageUrl
-      ? { embeds: [new EmbedBuilder().setDescription(content).setImage(imageUrl)], allowedMentions: { parse: [] } }
-      : { content, allowedMentions: { parse: [] } };
-    await channel.send(message);
+    const embed = new EmbedBuilder()
+      .setColor(0x5865f2)
+      .setTitle(title)
+      .setDescription(String(content).slice(0, 4000))
+      .setFooter({ text: "NEXUS BOT · " + guild.name })
+      .setTimestamp();
+    if (imageUrl) embed.setImage(imageUrl);
+    await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
   } catch (error) {
     console.error(
       "[COMUNIDAD] No se pudo enviar un mensaje en " + guild.id + ":",
@@ -75,7 +79,8 @@ export async function handleCommunityMemberAdd(member) {
         member.guild,
         settings.welcome_channel_id,
         content,
-        settings.welcome_image_url
+        settings.welcome_image_url,
+        "👋 ¡Bienvenido/a a " + member.guild.name + "!"
       );
     }
   } catch (error) {
@@ -101,7 +106,8 @@ export async function handleCommunityMemberRemove(member) {
       member.guild,
       settings.goodbye_channel_id,
       content,
-      settings.goodbye_image_url
+      settings.goodbye_image_url,
+      "💙 Hasta pronto"
     );
   } catch (error) {
     console.error(
@@ -175,7 +181,13 @@ export async function handleCommunityPresentation(member) {
     const prompt = formatIntroduction(settings.presentation_prompt || "¡Demos la bienvenida a {username}!");
     const questions = formatIntroduction(settings.presentation_questions || "");
     const content = [prompt, questions].filter(Boolean).join("\n\n").slice(0, 2000);
-    await channel.send({ content, allowedMentions: { parse: [] } });
+    const embed = new EmbedBuilder()
+      .setColor(0x5865f2)
+      .setTitle("👋 ¡Preséntate en la comunidad!")
+      .setDescription(content)
+      .setFooter({ text: "NEXUS BOT · " + member.guild.name })
+      .setTimestamp();
+    await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
     console.log("[COMUNIDAD] Presentación publicada para " + member.id + " en " + member.guild.id + ".");
   } catch (error) {
     if (reserved) {

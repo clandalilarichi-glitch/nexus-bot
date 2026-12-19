@@ -1,3 +1,4 @@
+import { EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 
 let publishing = false;
@@ -31,11 +32,17 @@ export async function publishPendingCommunityGuide(client) {
           continue;
         }
 
-        await channel.send({
-          content: guide.guide_content,
-          embeds: guide.guide_image_url ? [{ image: { url: guide.guide_image_url } }] : [],
-          allowedMentions: { parse: [] }
+        const chunks = String(guide.guide_content).match(/[\s\S]{1,4000}/g) || ["Consulta la guía de este servidor."];
+        const embeds = chunks.slice(0, 10).map((description, index) => {
+          const embed = new EmbedBuilder()
+            .setColor(0x5865f2)
+            .setTitle(index === 0 ? "🧭 Guía del servidor" : "🧭 Guía · " + (index + 1))
+            .setDescription(description)
+            .setFooter({ text: "NEXUS BOT · Guía de la comunidad" });
+          if (index === 0 && guide.guide_image_url) embed.setImage(guide.guide_image_url);
+          return embed;
         });
+        await channel.send({ embeds, allowedMentions: { parse: [] } });
 
         await pool.query(
           `UPDATE community_settings
