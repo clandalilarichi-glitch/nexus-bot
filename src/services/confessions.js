@@ -83,7 +83,7 @@ function validateContent(value,config,premium){
   if(content.length<10) return {error:"La confesión debe tener al menos 10 caracteres."};
   if(content.length>maxLength) return {error:"Tu plan permite confesiones de hasta "+maxLength+" caracteres."};
   if(/@everyone|@here|<@!?\d{17,20}>|<@&\d{17,20}>/i.test(content)) return {error:"No se permiten menciones de usuarios, roles ni menciones masivas."};
-  if(/(?:https?:\/\/|www\.)|discord\.gg\//i.test(content)) return {error:"No se permiten enlaces ni invitaciones en las confesiones."};
+  if(/(?:https?:\/\/|www\.|discord\.gg\/|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?)/i.test(content)) return {error:"No se permiten enlaces ni invitaciones en las confesiones."};
   if(premium){
     const lower=content.toLowerCase();
     const blocked=config.customBlockedTerms.find(term=>lower.includes(term));
@@ -270,13 +270,13 @@ async function staffCommand(interaction,config,premium,subcommand){
   if(subcommand==="pendientes"){
     const limit=premium?50:15;
     const result=await pool.query("SELECT id,author_id,created_at FROM confessions WHERE guild_id=$1 AND status='pending' ORDER BY created_at ASC LIMIT $2",[interaction.guildId,limit]);
-    const description=result.rows.map(row=>"**#"+row.id+"** · <@"+row.author_id+"> · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay confesiones pendientes.";
+    const description=(result.rows.map(row=>"**#"+row.id+"** · <@"+row.author_id+"> · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay confesiones pendientes.";
     return interaction.reply({embeds:[makeEmbed("🕵️ Cola de revisión",description)],ephemeral:true,allowedMentions:{parse:[]}});
   }
   if(subcommand==="historial"){
     const limit=premium?100:20;
     const result=await pool.query("SELECT id,status,created_at FROM confessions WHERE guild_id=$1 ORDER BY created_at DESC LIMIT $2",[interaction.guildId,limit]);
-    const description=result.rows.map(row=>"**#"+row.id+"** · "+({pending:"Pendiente",published:"Publicada",rejected:"Rechazada"})[row.status]+" · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay confesiones en el historial.";
+    const description=(result.rows.map(row=>"**#"+row.id+"** · "+({pending:"Pendiente",published:"Publicada",rejected:"Rechazada"})[row.status]+" · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay confesiones en el historial.";
     return interaction.reply({embeds:[makeEmbed("📚 Historial de confesiones",description)],ephemeral:true});
   }
   if(subcommand==="estadisticas"){
