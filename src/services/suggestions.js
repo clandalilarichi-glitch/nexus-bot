@@ -166,30 +166,52 @@ async function submitSuggestion(interaction,config,premium) {
 async function handleVote(interaction,config,premium) {
   const [prefix,id]=interaction.customId.split(":");
   const action=prefix.endsWith("_up")?"up":"down";
-  const suggestion=await getSuggestion(interaction.guildId,id);
-  if(!suggestion) return interaction.reply({embeds:[makeEmbed("Sugerencia no encontrada","No existe esa sugerencia.",ALERT)],ephemeral:true});
-  if(!config.enabled) return interaction.reply({embeds:[makeEmbed("Votaciones desactivadas","El módulo Sugerencias está desactivado en este servidor.",ALERT)],ephemeral:true});
-  if(["accepted","rejected","implemented","closed"].includes(suggestion.status)) return interaction.reply({embeds:[makeEmbed("Votación cerrada","Esta sugerencia ya no admite votos.",ALERT)],ephemeral:true});
-  if(suggestion.author_id===interaction.user.id) return interaction.reply({embeds:[makeEmbed("No puedes votar tu propuesta","Puedes consultar el estado, pero no votar tu propia sugerencia.",ALERT)],ephemeral:true});
   const vote=action==="up"?1:-1;
-  const existing=await pool.query("SELECT vote FROM suggestion_votes WHERE suggestion_id=$1 AND user_id=$2",[suggestion.id,interaction.user.id]);
+  const db=await pool.connect();
+  let suggestion=null;
   let newVote=vote;
-  if(existing.rows[0]?.vote===vote) {
-    await pool.query("DELETE FROM suggestion_votes WHERE suggestion_id=$1 AND user_id=$2",[suggestion.id,interaction.user.id]);
-    newVote=0;
-  } else {
-    await pool.query("INSERT INTO suggestion_votes(suggestion_id,user_id,vote) VALUES($1,$2,$3) ON CONFLICT(suggestion_id,user_id) DO UPDATE SET vote=EXCLUDED.vote,updated_at=NOW()",[suggestion.id,interaction.user.id,vote]);
+  try {
+    await db.query("BEGIN");
+    const found=await db.query("SELECT * FROM suggestions WHERE guild_id=$1 AND id=$2 FOR UPDATE",[interaction.guildId,id]);
+    suggestion=found.rows[0]||null;
+    if(!suggestion) {
+      await db.query("ROLLBACK");
+      return interaction.reply({embeds:[makeEmbed("Sugerencia no encontrada","No existe esa sugerencia.",ALERT)],ephemeral:true});
+    }
+    if(!config.enabled) {
+      await db.query("ROLLBACK");
+      return interaction.reply({embeds:[makeEmbed("Votaciones desactivadas","El módulo Sugerencias está desactivado en este servidor.",ALERT)],ephemeral:true});
+    }
+    if(["accepted","rejected","implemented","closed"].includes(suggestion.status)) {
+      await db.query("ROLLBACK");
+      return interaction.reply({embeds:[makeEmbed("Votación cerrada","Esta sugerencia ya no admite votos.",ALERT)],ephemeral:true});
+    }
+    if(suggestion.author_id===interaction.user.id) {
+      await db.query("ROLLBACK");
+      return interaction.reply({embeds:[makeEmbed("No puedes votar tu propuesta","Puedes consultar el estado, pero no votar tu propia sugerencia.",ALERT)],ephemeral:true});
+    }
+    const existing=await db.query("SELECT vote FROM suggestion_votes WHERE suggestion_id=$1 AND user_id=$2 FOR UPDATE",[suggestion.id,interaction.user.id]);
+    if(existing.rows[0]?.vote===vote) {
+      await db.query("DELETE FROM suggestion_votes WHERE suggestion_id=$1 AND user_id=$2",[suggestion.id,interaction.user.id]);
+      newVote=0;
+    } else {
+      await db.query("INSERT INTO suggestion_votes(suggestion_id,user_id,vote) VALUES($1,$2,$3) ON CONFLICT(suggestion_id,user_id) DO UPDATE SET vote=EXCLUDED.vote,updated_at=NOW()",[suggestion.id,interaction.user.id,vote]);
+    }
+    await db.query("COMMIT");
+  } catch(error) {
+    await db.query("ROLLBACK").catch(()=>{});
+    throw error;
+  } finally {
+    db.release();
   }
   await addEvent(suggestion.id,interaction.user.id,"voted",{vote:newVote});
   let current=await getSuggestion(interaction.guildId,id);
   const counts=await getVoteCounts(suggestion.id);
   if(premium&&config.autoCloseNegativeVotes&&counts.downvotes>=config.negativeVoteThreshold&&["pending","review"].includes(current.status)) {
     const updated=await pool.query("UPDATE suggestions SET status='closed',decision_reason='Cierre automático por alcanzar el umbral de votos negativos.',closed_at=NOW(),updated_at=NOW() WHERE id=$1 AND status IN ('pending','review') RETURNING *",[suggestion.id]);
-    if(updated.rowCount) {
-      current=updated.rows[0];
-      await addEvent(suggestion.id,null,"closed",{automatic:true,downvotes:counts.downvotes});
-    }
+    if(updated.rowCount) await addEvent(suggestion.id,null,"closed",{automatic:true,downvotes:counts.downvotes});
   }
+  current=await getSuggestion(interaction.guildId,id);
   await refreshSuggestionMessage(interaction.guild,current,config,premium);
   return interaction.reply({embeds:[makeEmbed("Voto registrado",newVote===0?"Has retirado tu voto.":newVote===1?"Has votado a favor.":"Has votado en contra.")],ephemeral:true});
 }
