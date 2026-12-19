@@ -25,5 +25,10 @@ export const env = Object.freeze({
   botStatsSecret: process.env.BOT_STATS_SECRET?.trim() || "",
   defaultLanguage: process.env.DEFAULT_LANGUAGE?.trim() || "es",
   defaultTimezone: process.env.DEFAULT_TIMEZONE?.trim() || "Europe/Madrid",
-  nodeEnv: process.env.NODE_ENV?.trim() || "production"
+  nodeEnv: process.env.NODE_ENV?.trim() || "production",
+  lavalinkHost: process.env.LAVALINK_HOST?.trim() || "",
+  lavalinkPort: Number(process.env.LAVALINK_PORT || 2333),
+  lavalinkPassword: process.env.LAVALINK_PASSWORD?.trim() || "",
+  lavalinkSecure: process.env.LAVALINK_SECURE?.trim().toLowerCase() === "true",
+  lavalinkClientName: process.env.LAVALINK_CLIENT_NAME?.trim() || "NEXUS-BOT/1.0"
 });
