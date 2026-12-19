@@ -311,8 +311,10 @@ client.once("ready", async (readyClient) => {
   }, PREMIUM_SYNC_INTERVAL);
   premiumSyncTimer.unref?.();
 
-  if (statsSyncTimer) clearInterval(statsSyncTimer);
   if (audioConfigSyncTimer) clearInterval(audioConfigSyncTimer);
+  audioConfigSyncTimer = setInterval(() => { void syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error)); }, 60000);
+  audioConfigSyncTimer.unref?.();
+  if (statsSyncTimer) clearInterval(statsSyncTimer);
   statsSyncTimer = setInterval(() => {
     void syncGlobalStats();
   }, STATS_SYNC_INTERVAL);
@@ -475,6 +477,7 @@ async function shutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
 
+  if (audioConfigSyncTimer) clearInterval(audioConfigSyncTimer);
   if (statsSyncTimer) clearInterval(statsSyncTimer);
   if (premiumSyncTimer) clearInterval(premiumSyncTimer);
   if (communitySyncTimer) clearInterval(communitySyncTimer);
