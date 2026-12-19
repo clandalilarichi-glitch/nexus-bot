@@ -88,13 +88,14 @@ export async function syncAudioConfigurations() {
           [item.guildId, activePlayer.radioStationId, activePlayer.voiceChannelId, activePlayer.textChannelId]
         );
       }
-      await db.query("DELETE FROM radio_fm_stations WHERE guild_id = $1 AND source = 'control'", [item.guildId]);
       const stationLimit = hasPremium ? 100 : 3;
       const stations = Array.isArray(item.config.stations) ? item.config.stations.slice(0, stationLimit) : [];
+      const syncedStationNames = [];
       for (const station of stations) {
         if (!station || typeof station.name !== "string" || typeof station.url !== "string") continue;
         const name = station.name.trim().slice(0, 80);
         if (!name || station.url.length > 500 || !await isPublicStreamUrl(station.url)) continue;
+        syncedStationNames.push(name);
         await db.query(
           `INSERT INTO radio_fm_stations (guild_id, name, stream_url, added_by, source)
            VALUES ($1, $2, $3, $4, 'control')
@@ -103,6 +104,14 @@ export async function syncAudioConfigurations() {
           [item.guildId, name, station.url, item.guildId]
         );
       }
+      await db.query(
+        "DELETE FROM radio_fm_stations WHERE guild_id = $1 AND source = 'control' AND NOT (name = ANY($2::text[]))",
+        [item.guildId, syncedStationNames]
+      );
+      await db.query(
+        "UPDATE radio_fm_settings SET station_id = NULL, voice_channel_id = NULL, text_channel_id = NULL WHERE guild_id = $1 AND station_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM radio_fm_stations s WHERE s.id = radio_fm_settings.station_id)",
+        [item.guildId]
+      );
       await db.query("COMMIT");
     } catch (error) {
       await db.query("ROLLBACK").catch(() => {});
