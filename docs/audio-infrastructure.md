@@ -53,3 +53,14 @@ Comandos principales: `/play`, `/pause`, `/resume`, `/skip`, `/stop`, `/queue`, 
 - Comandos: `/radio add`, `/radio remove`, `/radio list`, `/radio play`, `/radio now`, `/radio stop`, `/radio favorite` y `/radio favorites`.
 
 Las emisoras se guardan por servidor en PostgreSQL. `/radio add` valida URLs HTTP/HTTPS y rechaza direcciones locales/privadas; aun así, se recomienda que el nodo Lavalink esté aislado en red y no tenga acceso a servicios internos. Cada servidor tiene su propio catálogo y favoritos.
+
+
+## Radio FM 24/7 (PREMIUM)
+
+La opción **Mantener Radio FM activa 24/7** se configura desde la página Radio FM de NEXUS CONTROL y solo se aplica a servidores con entitlement `premium_permanent`.
+
+Cuando está activada y se inicia una emisora, NEXUS BOT guarda el canal de voz, el canal de texto y la emisora seleccionada. La conexión permanece activa aunque el canal quede vacío. Si el proceso del bot se reinicia, el nodo Lavalink se reconecta o Discord desconecta al bot, NEXUS BOT intenta recuperar la emisora y el canal guardados.
+
+El comando `/radio stop` detiene la emisión y borra la sesión persistida. Desactivar 24/7 en NEXUS CONTROL también borra los datos de recuperación; la radio que ya esté sonando termina solo cuando se detenga o se desconecte.
+
+La disponibilidad 24/7 depende de que FadeHost mantenga el proceso del bot activo y de que el nodo Lavalink y el stream de la emisora estén disponibles. No se puede garantizar continuidad durante una caída del hosting, del nodo o del proveedor de radio.
