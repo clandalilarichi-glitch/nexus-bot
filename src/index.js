@@ -11,6 +11,7 @@ import {
 import { initializeDatabase } from "./database/schema.js";
 import { initializeAudioDatabase } from "./database/audio.js";
 import { initializeAlliancesDatabase } from "./database/alliances.js";
+import { initializeAffiliationsDatabase } from "./database/affiliations.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
 import { initializeEconomyRpgDatabase } from "./database/economy-rpg.js";
 import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissionProgress } from "./services/economy.js";
@@ -50,7 +51,9 @@ import { processLevelsDataRequests } from "./services/levels-data-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
 import { syncPartnersConfigurations } from "./services/partners-config-sync.js";
 import { syncAlliancesConfigurations } from "./services/alliances-config-sync.js";
+import { syncAffiliationsConfigurations } from "./services/affiliations-config-sync.js";
 import { alliancesCommandDefinitions, handleAlliancesInteraction } from "./services/alliances.js";
+import { affiliationsCommandDefinitions, handleAffiliationsInteraction, runAffiliationsAutomations } from "./services/affiliations.js";
 import { handlePartnerMessage, handlePartnersInteraction, processPartnerRenewals } from "./services/partners.js";
 import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
 import { syncEconomyConfigurations } from "./services/economy-config-sync.js";
@@ -90,6 +93,8 @@ let ticketsCleanupTimer = null;
 let partnersSyncTimer = null;
 let partnersRenewalTimer = null;
 let alliancesSyncTimer = null;
+let affiliationsSyncTimer = null;
+let affiliationsAutomationTimer = null;
 let invitesSyncTimer = null;
 let economySyncTimer = null;
 let verificationSyncTimer = null;
@@ -153,7 +158,7 @@ client.once("ready", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -187,6 +192,8 @@ client.once("ready", async (readyClient) => {
   await syncTicketsConfigurations(readyClient);
   await syncPartnersConfigurations();
   await syncAlliancesConfigurations(readyClient);
+  await syncAffiliationsConfigurations(readyClient);
+  await runAffiliationsAutomations(readyClient).catch(error => console.error('[AFILIACIONES] Error en automatizaciones:', error));
   await processPartnerRenewals(readyClient);
   await syncInvitesConfigurations(readyClient, false, true);
   await syncEconomyConfigurations(readyClient);
@@ -222,7 +229,13 @@ client.once("ready", async (readyClient) => {
   if (partnersSyncTimer) clearInterval(partnersSyncTimer);
   partnersSyncTimer = setInterval(() => { void syncPartnersConfigurations(); }, 60000);
   if (alliancesSyncTimer) clearInterval(alliancesSyncTimer);
+  if (affiliationsSyncTimer) clearInterval(affiliationsSyncTimer);
   alliancesSyncTimer = setInterval(() => { void syncAlliancesConfigurations(client); }, 60000);
+  affiliationsSyncTimer = setInterval(() => { void syncAffiliationsConfigurations(client); }, 60000);
+  affiliationsSyncTimer.unref?.();
+  if (affiliationsAutomationTimer) clearInterval(affiliationsAutomationTimer);
+  affiliationsAutomationTimer = setInterval(() => { void runAffiliationsAutomations(client).catch(error => console.error('[AFILIACIONES] Error en automatizaciones:', error)); }, 60 * 60 * 1000);
+  affiliationsAutomationTimer.unref?.();
   alliancesSyncTimer.unref?.();
   partnersSyncTimer.unref?.();
   if (partnersRenewalTimer) clearInterval(partnersRenewalTimer);
@@ -331,6 +344,7 @@ client.on("interactionCreate", (interaction) => {
   void handleTicketsInteraction(interaction);
   void handlePartnersInteraction(interaction);
   void handleAlliancesInteraction(interaction);
+  void handleAffiliationsInteraction(interaction);
   void handleInvitesInteraction(interaction);
   void handleBumpInteraction(interaction);
   void handleEconomyInteraction(interaction);
@@ -489,6 +503,8 @@ async function shutdown(signal) {
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
   if (alliancesSyncTimer) clearInterval(alliancesSyncTimer);
+  if (affiliationsSyncTimer) clearInterval(affiliationsSyncTimer);
+  if (affiliationsAutomationTimer) clearInterval(affiliationsAutomationTimer);
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
   if (verificationSyncTimer) clearInterval(verificationSyncTimer);
   if (moderationSyncTimer) clearInterval(moderationSyncTimer);
@@ -518,6 +534,7 @@ async function start() {
     await initializeDatabase();
     await initializeAudioDatabase();
     await initializeAlliancesDatabase();
+    await initializeAffiliationsDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
