@@ -1,8 +1,8 @@
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 import { env } from "./config/env.js";
-import { initializeLavalink, handleDiscordRawPacket, closeLavalink } from "./services/audio/lavalink.js";
+import { initializeLavalink, handleDiscordRawPacket, closeLavalink, setLavalinkReadyHandler } from "./services/audio/lavalink.js";
 import { musicCommandDefinitions, handleMusicInteraction } from "./services/music.js";
-import { radioFmCommandDefinitions, handleRadioFmInteraction } from "./services/radio-fm.js";
+import { radioFmCommandDefinitions, handleRadioFmInteraction, restoreAlwaysOnRadios, handleRadioBotVoiceStateUpdate } from "./services/radio-fm.js";
 import { syncAudioConfigurations } from "./services/audio-config-sync.js";
 import {
   closeDatabase,
@@ -150,6 +150,7 @@ async function syncGlobalStats() {
 
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
+  setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
     await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
@@ -394,6 +395,7 @@ client.on("messageCreate", (message) => {
 });
 
 client.on("voiceStateUpdate", (oldState, newState) => {
+  void handleRadioBotVoiceStateUpdate(oldState, newState, client).catch(error => console.error("[RADIO FM] Error revisando reconexión 24/7:", error));
   if (newState.channelId && (oldState.channelId !== newState.channelId || !oldState.channelId)) {
     void seedVoiceActivity(newState);
   }
