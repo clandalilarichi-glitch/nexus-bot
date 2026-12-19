@@ -18,9 +18,15 @@ export const musicCommandDefinitions = [
     .addIntegerOption(o => o.setName("nivel").setDescription("Volumen entre 0 y 100.").setRequired(true).setMinValue(0).setMaxValue(100))
 ].map(command => command.toJSON());
 
-async function moduleEnabled(guildId) {
-  const result = await pool.query("SELECT enabled FROM music_settings WHERE guild_id = $1", [guildId]);
-  return result.rows[0]?.enabled !== false;
+async function getMusicSettings(guildId) {
+  const [settings, premium] = await Promise.all([
+    pool.query("SELECT enabled, max_playlist_tracks FROM music_settings WHERE guild_id = $1", [guildId]),
+    pool.query("SELECT premium_status FROM guild_settings WHERE guild_id = $1", [guildId])
+  ]);
+  return {
+    enabled: settings.rows[0]?.enabled !== false,
+    maxPlaylistTracks: premium.rows[0]?.premium_status === "premium_permanent" ? 500 : 100
+  };
 }
 
 function trackTitle(track) {
@@ -46,7 +52,7 @@ export async function handleMusicInteraction(interaction) {
   if (!interaction.isChatInputCommand() || !["play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "volume"].includes(interaction.commandName)) return;
   if (!interaction.guildId) return reply(interaction, "Este comando solo se puede utilizar dentro de un servidor.");
   try {
-    if (!await moduleEnabled(interaction.guildId)) return reply(interaction, "El módulo Música está desactivado en este servidor.");
+    const musicSettings = await getMusicSettings(interaction.guildId);\n    if (!musicSettings.enabled) return reply(interaction, "El módulo Música está desactivado en este servidor.");
     const voiceChannel = interaction.member?.voice?.channel;
     if (interaction.commandName === "play") {
       if (!voiceChannel || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(voiceChannel.type)) {
@@ -79,7 +85,7 @@ export async function handleMusicInteraction(interaction) {
 
     const player = requirePlayer(interaction);
     if (player === false) return reply(interaction, "Debes estar en el mismo canal de voz que NEXUS BOT.");
-    if (!player) return reply(interaction, "No hay ninguna sesión de Música activa.");
+    if (!player) return reply(interaction, "No hay ninguna sesión de Música activa.");\n    if (player.mode !== "music") return reply(interaction, "Radio FM está utilizando el reproductor. Gestiona esa emisión con los comandos /radio.");
     if (interaction.commandName === "pause") {
       await pausePlayer(player, true);
       return reply(interaction, "⏸️ Reproducción pausada.", false);
