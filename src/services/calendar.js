@@ -114,6 +114,7 @@ async function createEvent(interaction) {
   if (active.rows[0].count >= limit) return replyEmbed(interaction, { content: premium ? "Este servidor ha alcanzado el límite de 25 eventos activos." : "FREE permite hasta 3 eventos activos. PREMIUM amplía este límite.", ephemeral: true });
 
   const title = interaction.options.getString("titulo", true).trim();
+  if (title.length < 3) return replyEmbed(interaction, { content: "El título debe tener al menos 3 caracteres.", ephemeral: true });
   const startsAt = parseDate(interaction.options.getString("fecha", true));
   const duration = interaction.options.getInteger("duracion", true);
   const channel = interaction.options.getChannel("canal")
@@ -160,13 +161,15 @@ async function manageEvent(interaction, sub) {
 
   if (sub === "editar") {
     if (event.status !== "scheduled") return replyEmbed(interaction, { content: "Solo se pueden editar eventos que aún no han comenzado.", ephemeral: true });
-    const title = interaction.options.getString("titulo");
+    const titleValue = interaction.options.getString("titulo");
+    const title = titleValue === null ? null : titleValue.trim();
     const description = interaction.options.getString("descripcion");
     const dateText = interaction.options.getString("fecha");
     const duration = interaction.options.getInteger("duracion");
     const startsAt = dateText ? parseDate(dateText) : new Date(event.starts_at);
     if (dateText && !startsAt) return replyEmbed(interaction, { content: "La nueva fecha no es válida o ya ha pasado. Usa ISO 8601 con zona horaria.", ephemeral: true });
-    if (!title && description === null && !dateText && !duration) return replyEmbed(interaction, { content: "Indica al menos un campo que quieras modificar.", ephemeral: true });
+    if (title !== null && title.length < 3) return replyEmbed(interaction, { content: "El título debe tener al menos 3 caracteres.", ephemeral: true });
+    if (title === null && description === null && !dateText && !duration) return replyEmbed(interaction, { content: "Indica al menos un campo que quieras modificar.", ephemeral: true });
     const endsAt = new Date(startsAt.getTime() + (duration || Math.round((new Date(event.ends_at) - new Date(event.starts_at)) / 60000)) * 60000);
     await pool.query("UPDATE calendar_events SET title=COALESCE($2,title),description=COALESCE($3,description),starts_at=$4,ends_at=$5,updated_at=NOW() WHERE id=$1",
       [id, title, description, startsAt, endsAt]);
