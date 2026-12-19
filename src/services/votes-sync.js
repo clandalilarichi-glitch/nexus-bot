@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
 import { EmbedBuilder } from "discord.js";
+import { recordRpgMissionProgress } from "./economy.js";
 
 let running = false;
 
@@ -102,6 +103,8 @@ async function applyVote(event) {
       [eventId,userId,type,Boolean(event.isWeekend),units,now,coins,xp,streak,weeklyVotes]
     );
     await client.query("COMMIT");
+    await recordRpgMissionProgress({ userId, type: "vote", amount: units })
+      .catch(error => console.error("[LOGROS] No se pudo registrar el voto:", error));
     return { success: true, coins, xp, streak, weeklyVotes, weeklyBonus, units };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
