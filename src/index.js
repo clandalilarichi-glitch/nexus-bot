@@ -593,6 +593,10 @@ async function shutdown(signal) {
   if (calendarTimer) clearInterval(calendarTimer);
   if (calendarSyncTimer) clearInterval(calendarSyncTimer);
 
+  if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
+  if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
+  if (antiScamSyncTimer) clearInterval(antiScamSyncTimer);
+
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   closeLavalink();
   client.destroy();
