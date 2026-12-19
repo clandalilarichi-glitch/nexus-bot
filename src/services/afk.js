@@ -131,7 +131,7 @@ export async function handleAfkMessage(message) {
         : fallback;
     });
     await message.reply({
-      embeds: [afkEmbed("🌙 Miembro/s en modo AFK", lines.join("\n\n"))],
+      embeds: [afkEmbed("🌙 Miembro/s en modo AFK", lines.join("\n\n").slice(0, 3900))],
       allowedMentions: { parse: [] }
     });
   } catch (error) {
