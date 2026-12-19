@@ -71,9 +71,9 @@ export async function handleMusicInteraction(interaction) {
       const playlist = result.loadType === "playlist";
       const tracks = playlist ? (result.data?.tracks ?? []) : result.loadType === "search" ? (result.data ?? []) : [result.data].filter(Boolean);
       if (!tracks.length) return interaction.editReply("La búsqueda no ha devuelto pistas reproducibles.");
-      const remaining = Math.max(0, 100 - player.queue.length);
+      const remaining = Math.max(0, musicSettings.maxPlaylistTracks - player.queue.length);
       const accepted = tracks.filter(track => track?.encoded).slice(0, remaining);
-      if (!accepted.length) return interaction.editReply("La cola ha alcanzado el límite de 100 canciones. Usa /queue o /stop para gestionarla.");
+      if (!accepted.length) return interaction.editReply(`La cola ha alcanzado el límite de ${musicSettings.maxPlaylistTracks} canciones. Usa /queue o /stop para gestionarla.`);
       const wasIdle = !player.current && player.queue.length === 0;
       player.queue.push(...accepted);
       if (wasIdle) await playNext(player);
@@ -85,7 +85,8 @@ export async function handleMusicInteraction(interaction) {
 
     const player = requirePlayer(interaction);
     if (player === false) return reply(interaction, "Debes estar en el mismo canal de voz que NEXUS BOT.");
-    if (!player) return reply(interaction, "No hay ninguna sesión de Música activa.");\n    if (player.mode !== "music") return reply(interaction, "Radio FM está utilizando el reproductor. Gestiona esa emisión con los comandos /radio.");
+    if (!player) return reply(interaction, "No hay ninguna sesión de Música activa.");
+    if (player.mode !== "music") return reply(interaction, "Radio FM está utilizando el reproductor. Gestiona esa emisión con los comandos /radio.");\n    if (player.mode !== "music") return reply(interaction, "Radio FM está utilizando el reproductor. Gestiona esa emisión con los comandos /radio.");
     if (interaction.commandName === "pause") {
       await pausePlayer(player, true);
       return reply(interaction, "⏸️ Reproducción pausada.", false);
