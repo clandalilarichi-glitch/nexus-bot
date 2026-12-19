@@ -42,6 +42,15 @@ export const achievementsCommandDefinitions = [
     .setName("titulos")
     .setDescription("Consulta los títulos que has desbloqueado.")
     .addUserOption(option => option.setName("usuario").setDescription("Miembro cuyos títulos quieres consultar.").setRequired(false))
+    .toJSON(),
+  new SlashCommandBuilder()
+    .setName("colecciones")
+    .setDescription("Consulta tu progreso en las colecciones de logros.")
+    .addUserOption(option => option.setName("usuario").setDescription("Miembro cuyas colecciones quieres consultar.").setRequired(false))
+    .toJSON(),
+  new SlashCommandBuilder()
+    .setName("top-logros")
+    .setDescription("Muestra el ranking global de logros desbloqueados.")
     .toJSON()
 ];
 
@@ -134,13 +143,66 @@ async function listTitles(interaction) {
   await interaction.reply({ embeds: [embed], ephemeral: true });
 }
 
+async function listCollections(interaction) {
+  const targetUser = interaction.options.getUser("usuario") || interaction.user;
+  const premiumResult = await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id=$1",[interaction.guildId]);
+  const isPremium = premiumResult.rows[0]?.premium_status === "premium_permanent";
+  const result = await pool.query(
+    `SELECT m.metadata, m.target, COALESCE(p.progress,0) AS progress
+     FROM economy_missions m
+     LEFT JOIN economy_user_missions p ON p.user_id=$1 AND p.mission_key=m.mission_key AND p.cycle_key='once'
+     WHERE m.active=TRUE AND m.mission_type='achievement'
+       AND (COALESCE((m.metadata->>'premium_only')::boolean,FALSE)=FALSE OR $2=TRUE)
+       AND (COALESCE((m.metadata->>'secret')::boolean,FALSE)=FALSE OR COALESCE(p.progress,0)>=m.target)`,
+    [targetUser.id,isPremium]
+  );
+  const groups = new Map();
+  for (const row of result.rows) {
+    const category = String(row.metadata?.category || "General");
+    const value = groups.get(category) || {total:0,unlocked:0};
+    value.total += 1;
+    if (Number(row.progress) >= Number(row.target)) value.unlocked += 1;
+    groups.set(category,value);
+  }
+  const lines = [...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0],"es")).map(([name,value]) =>
+    "**" + name + "** · " + value.unlocked + "/" + value.total + " logros\n" + progressBar(value.unlocked,value.total)
+  );
+  const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("📚 Colecciones de " + targetUser.username)
+    .setDescription(lines.length ? lines.join("\n\n") : "Todavía no hay colecciones configuradas.");
+  await interaction.reply({embeds:[embed],ephemeral:true});
+}
+
+async function listTopAchievements(interaction) {
+  const premiumResult = await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id=$1",[interaction.guildId]);
+  const isPremium = premiumResult.rows[0]?.premium_status === "premium_permanent";
+  const result = await pool.query(
+    `SELECT p.user_id,COUNT(*) FILTER (WHERE p.progress>=m.target)::INTEGER AS unlocked
+     FROM economy_user_missions p
+     JOIN economy_missions m ON m.mission_key=p.mission_key
+     WHERE m.active=TRUE AND m.mission_type='achievement' AND p.cycle_key='once'
+       AND (COALESCE((m.metadata->>'premium_only')::boolean,FALSE)=FALSE OR $1=TRUE)
+       AND (COALESCE((m.metadata->>'secret')::boolean,FALSE)=FALSE OR p.progress>=m.target)
+     GROUP BY p.user_id
+     HAVING COUNT(*) FILTER (WHERE p.progress>=m.target)>0
+     ORDER BY unlocked DESC,p.user_id
+     LIMIT 10`,
+    [isPremium]
+  );
+  const lines = result.rows.map((row,index) => (index+1) + ". <@" + row.user_id + "> · **" + row.unlocked + "** logros");
+  const embed = new EmbedBuilder().setColor(0xf1c40f).setTitle("🏆 Ranking global de logros")
+    .setDescription(lines.length ? lines.join("\n") : "Todavía no hay logros desbloqueados.");
+  await interaction.reply({embeds:[embed],ephemeral:false});
+}
+
 export async function handleAchievementsInteraction(interaction) {
   if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
-  if (!["logros", "desafios", "titulos"].includes(interaction.commandName)) return;
+  if (!["logros", "desafios", "titulos", "colecciones", "top-logros"].includes(interaction.commandName)) return;
   try {
     if (interaction.commandName === "logros") await listMissions(interaction, true);
     else if (interaction.commandName === "desafios") await listMissions(interaction, false);
-    else await listTitles(interaction);
+    else if (interaction.commandName === "titulos") await listTitles(interaction);
+    else if (interaction.commandName === "colecciones") await listCollections(interaction);
+    else await listTopAchievements(interaction);
   } catch (error) {
     console.error("[LOGROS Y DESAFÍOS] Error procesando el comando:", error);
     const message = "No se pudo consultar el progreso. Inténtalo de nuevo más tarde.";
