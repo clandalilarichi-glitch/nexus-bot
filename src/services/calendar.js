@@ -1,0 +1,269 @@
+import {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder,
+  SlashCommandBuilder, PermissionFlagsBits
+} from "discord.js";
+import { pool } from "../database/database.js";
+import { replyEmbed } from "./embed-messages.js";
+
+const COLOR = 0x5865f2;
+const PREMIUM_STATUS = "premium_permanent";
+const MAX_DURATION_MINUTES = 10080;
+
+export const calendarCommandDefinitions = [
+  new SlashCommandBuilder().setName("evento").setDescription("Organiza y consulta eventos del servidor.")
+    .addSubcommand(sub => sub.setName("crear").setDescription("Publica un evento nuevo.")
+      .addStringOption(o => o.setName("titulo").setDescription("Nombre del evento.").setMaxLength(180).setRequired(true))
+      .addStringOption(o => o.setName("fecha").setDescription("Fecha ISO 8601 con zona horaria.").setMaxLength(40).setRequired(true))
+      .addIntegerOption(o => o.setName("duracion").setDescription("Duración en minutos.").setMinValue(5).setMaxValue(MAX_DURATION_MINUTES).setRequired(true))
+      .addChannelOption(o => o.setName("canal").setDescription("Canal donde se publicará el evento.").setRequired(false))
+      .addStringOption(o => o.setName("descripcion").setDescription("Información del evento.").setMaxLength(1500).setRequired(false))
+      .addIntegerOption(o => o.setName("aforo").setDescription("Máximo de participantes (opcional).").setMinValue(1).setMaxValue(10000).setRequired(false)))
+    .addSubcommand(sub => sub.setName("listar").setDescription("Muestra los próximos eventos."))
+    .addSubcommand(sub => sub.setName("editar").setDescription("Edita un evento programado.")
+      .addIntegerOption(o => o.setName("id").setDescription("ID del evento.").setRequired(true))
+      .addStringOption(o => o.setName("titulo").setDescription("Nuevo título.").setMaxLength(180))
+      .addStringOption(o => o.setName("descripcion").setDescription("Nueva descripción.").setMaxLength(1500))
+      .addStringOption(o => o.setName("fecha").setDescription("Nueva fecha ISO 8601 con zona horaria.").setMaxLength(40))
+      .addIntegerOption(o => o.setName("duracion").setDescription("Nueva duración en minutos.").setMinValue(5).setMaxValue(MAX_DURATION_MINUTES)))
+    .addSubcommand(sub => sub.setName("cancelar").setDescription("Cancela un evento.")
+      .addIntegerOption(o => o.setName("id").setDescription("ID del evento.").setRequired(true))
+      .addStringOption(o => o.setName("motivo").setDescription("Motivo de cancelación.").setMaxLength(500)))
+    .toJSON()
+];
+
+async function getSettings(guildId) {
+  const result = await pool.query("SELECT * FROM calendar_settings WHERE guild_id=$1", [guildId]);
+  return result.rows[0] || null;
+}
+
+async function isPremium(guildId) {
+  const result = await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id=$1", [guildId]);
+  return result.rows[0]?.premium_status === PREMIUM_STATUS;
+}
+
+async function canManage(interaction) {
+  if (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
+    || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return true;
+  const settings = await getSettings(interaction.guildId);
+  const roles = Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : [];
+  return roles.some(roleId => interaction.member?.roles?.cache?.has(roleId));
+}
+
+function parseDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$/.test(value || "")) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) || date.getTime() <= Date.now() ? null : date;
+}
+
+async function participantCount(eventId) {
+  const result = await pool.query("SELECT COUNT(*)::int AS count FROM calendar_event_rsvps WHERE event_id=$1", [eventId]);
+  return result.rows[0].count;
+}
+
+function eventEmbed(event, count = 0) {
+  const status = { scheduled: "Programado", started: "En curso", completed: "Finalizado", cancelled: "Cancelado" }[event.status] || event.status;
+  return new EmbedBuilder().setColor(event.status === "cancelled" ? 0xe74c3c : COLOR)
+    .setTitle((event.status === "cancelled" ? "❌ " : "📅 ") + event.title)
+    .setDescription([
+      event.description || "Evento de la comunidad.",
+      "",
+      "**Comienza:** <t:" + Math.floor(new Date(event.starts_at).getTime() / 1000) + ":F> (<t:" + Math.floor(new Date(event.starts_at).getTime() / 1000) + ":R>)",
+      "**Finaliza:** <t:" + Math.floor(new Date(event.ends_at).getTime() / 1000) + ":t>",
+      "**Participantes:** " + count + (event.capacity ? " / " + event.capacity : ""),
+      "**Estado:** " + status,
+      "**ID:** #" + event.id
+    ].join("\n"))
+    .setFooter({ text: "NEXUS BOT · Calendario y eventos" }).setTimestamp();
+}
+
+function eventButtons(id, disabled = false) {
+  return [new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("calendar:join:" + id).setLabel("Asistiré").setEmoji("✅").setStyle(ButtonStyle.Success).setDisabled(disabled),
+    new ButtonBuilder().setCustomId("calendar:leave:" + id).setLabel("No asistiré").setStyle(ButtonStyle.Secondary).setDisabled(disabled)
+  )];
+}
+
+async function publishEvent(client, event, count) {
+  const channel = await client.channels.fetch(event.channel_id).catch(() => null);
+  if (!channel?.isTextBased()) return false;
+  const message = event.message_id ? await channel.messages.fetch(event.message_id).catch(() => null) : null;
+  const payload = { embeds: [eventEmbed(event, count)], components: eventButtons(event.id, event.status !== "scheduled") };
+  if (message) await message.edit(payload);
+  else {
+    const sent = await channel.send(payload);
+    await pool.query("UPDATE calendar_events SET message_id=$2,updated_at=NOW() WHERE id=$1", [event.id, sent.id]);
+  }
+  return true;
+}
+
+async function recordEvent(eventId, actorId, action, details = {}) {
+  await pool.query("INSERT INTO calendar_event_logs(event_id,actor_id,action,details) VALUES($1,$2,$3,$4::jsonb)",
+    [eventId, actorId || null, action, JSON.stringify(details)]);
+}
+
+async function createEvent(interaction) {
+  if (!(await canManage(interaction))) return replyEmbed(interaction, { content: "Necesitas Administrador, Gestionar servidor o un rol autorizado en NEXUS CONTROL para gestionar eventos.", ephemeral: true });
+  const settings = await getSettings(interaction.guildId);
+  if (!settings?.enabled) return replyEmbed(interaction, { content: "El módulo Calendario está desactivado. Un administrador puede activarlo desde NEXUS CONTROL.", ephemeral: true });
+  const premium = await isPremium(interaction.guildId);
+  const active = await pool.query("SELECT COUNT(*)::int AS count FROM calendar_events WHERE guild_id=$1 AND status IN ('scheduled','started')", [interaction.guildId]);
+  const limit = premium && settings.premium_options?.expanded_limit ? 25 : 3;
+  if (active.rows[0].count >= limit) return replyEmbed(interaction, { content: premium ? "Este servidor ha alcanzado el límite de 25 eventos activos." : "FREE permite hasta 3 eventos activos. PREMIUM amplía este límite.", ephemeral: true });
+
+  const title = interaction.options.getString("titulo", true).trim();
+  const startsAt = parseDate(interaction.options.getString("fecha", true));
+  const duration = interaction.options.getInteger("duracion", true);
+  const channel = interaction.options.getChannel("canal")
+    || (settings.announcement_channel_id ? await interaction.guild.channels.fetch(settings.announcement_channel_id).catch(() => null) : null)
+    || interaction.channel;
+  const description = interaction.options.getString("descripcion") || "";
+  const capacity = interaction.options.getInteger("aforo");
+  if (!startsAt) return replyEmbed(interaction, { content: "La fecha no es válida o ya ha pasado. Usa ISO 8601 e incluye la zona horaria, por ejemplo 2026-12-20T19:00:00+01:00.", ephemeral: true });
+  if (!channel?.isTextBased() || !channel.send) return replyEmbed(interaction, { content: "Selecciona un canal de texto donde el bot pueda publicar.", ephemeral: true });
+
+  const endsAt = new Date(startsAt.getTime() + duration * 60000);
+  const inserted = await pool.query("INSERT INTO calendar_events(guild_id,channel_id,title,description,starts_at,ends_at,created_by,capacity) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
+    [interaction.guildId, channel.id, title, description, startsAt, endsAt, interaction.user.id, capacity]);
+  const event = inserted.rows[0];
+  try {
+    if (!(await publishEvent(interaction.client, event, 0))) throw new Error("No se pudo acceder al canal del evento.");
+  } catch (error) {
+    await pool.query("DELETE FROM calendar_events WHERE id=$1", [event.id]);
+    throw error;
+  }
+  await recordEvent(event.id, interaction.user.id, "created", { channel_id: channel.id, starts_at: startsAt.toISOString() });
+  return replyEmbed(interaction, { content: "✅ Evento #" + event.id + " publicado en <#" + channel.id + ">.", ephemeral: true });
+}
+
+async function listEvents(interaction) {
+  const result = await pool.query("SELECT e.*,COUNT(r.user_id)::int AS participants FROM calendar_events e LEFT JOIN calendar_event_rsvps r ON r.event_id=e.id WHERE e.guild_id=$1 AND e.status IN ('scheduled','started') GROUP BY e.id ORDER BY e.starts_at LIMIT 15",
+    [interaction.guildId]);
+  if (!result.rowCount) return replyEmbed(interaction, { content: "No hay próximos eventos programados.", ephemeral: true });
+  const embed = new EmbedBuilder().setColor(COLOR).setTitle("📅 Próximos eventos")
+    .setDescription(result.rows.map(event =>
+      "**#" + event.id + " · " + event.title + "**\n<t:" + Math.floor(new Date(event.starts_at).getTime() / 1000) + ":F> · " +
+      event.participants + (event.capacity ? "/" + event.capacity : "") + " participantes · " + (event.status === "started" ? "En curso" : "Programado")
+    ).join("\n\n"))
+    .setFooter({ text: "NEXUS BOT · Calendario y eventos" }).setTimestamp();
+  return interaction.reply({ embeds: [embed], ephemeral: true });
+}
+
+async function manageEvent(interaction, sub) {
+  if (!(await canManage(interaction))) return replyEmbed(interaction, { content: "Necesitas permisos de administración o un rol autorizado en NEXUS CONTROL.", ephemeral: true });
+  const id = interaction.options.getInteger("id", true);
+  const found = await pool.query("SELECT * FROM calendar_events WHERE id=$1 AND guild_id=$2", [id, interaction.guildId]);
+  const event = found.rows[0];
+  if (!event) return replyEmbed(interaction, { content: "No existe ese evento en este servidor.", ephemeral: true });
+
+  if (sub === "editar") {
+    if (event.status !== "scheduled") return replyEmbed(interaction, { content: "Solo se pueden editar eventos que aún no han comenzado.", ephemeral: true });
+    const title = interaction.options.getString("titulo");
+    const description = interaction.options.getString("descripcion");
+    const dateText = interaction.options.getString("fecha");
+    const duration = interaction.options.getInteger("duracion");
+    const startsAt = dateText ? parseDate(dateText) : new Date(event.starts_at);
+    if (dateText && !startsAt) return replyEmbed(interaction, { content: "La nueva fecha no es válida o ya ha pasado. Usa ISO 8601 con zona horaria.", ephemeral: true });
+    const endsAt = new Date(startsAt.getTime() + (duration || Math.round((new Date(event.ends_at) - new Date(event.starts_at)) / 60000)) * 60000);
+    await pool.query("UPDATE calendar_events SET title=COALESCE($2,title),description=COALESCE($3,description),starts_at=$4,ends_at=$5,updated_at=NOW() WHERE id=$1",
+      [id, title, description, startsAt, endsAt]);
+    await recordEvent(id, interaction.user.id, "edited", { title, description, starts_at: startsAt.toISOString() });
+    const updated = (await pool.query("SELECT * FROM calendar_events WHERE id=$1", [id])).rows[0];
+    await publishEvent(interaction.client, updated, await participantCount(id));
+    return replyEmbed(interaction, { content: "✅ Evento #" + id + " actualizado.", ephemeral: true });
+  }
+
+  if (sub === "cancelar") {
+    if (event.status === "cancelled" || event.status === "completed") return replyEmbed(interaction, { content: "Este evento ya está cerrado.", ephemeral: true });
+    const reason = interaction.options.getString("motivo") || "Sin motivo indicado";
+    await pool.query("UPDATE calendar_events SET status='cancelled',cancelled_at=NOW(),cancel_reason=$2,updated_at=NOW() WHERE id=$1", [id, reason]);
+    await recordEvent(id, interaction.user.id, "cancelled", { reason });
+    const updated = (await pool.query("SELECT * FROM calendar_events WHERE id=$1", [id])).rows[0];
+    await publishEvent(interaction.client, updated, await participantCount(id));
+    return replyEmbed(interaction, { content: "Evento #" + id + " cancelado. Motivo: " + reason, ephemeral: true });
+  }
+}
+
+async function handleRsvp(interaction, id, joining) {
+  const found = await pool.query("SELECT * FROM calendar_events WHERE id=$1 AND guild_id=$2", [id, interaction.guildId]);
+  const event = found.rows[0];
+  if (!event || event.status !== "scheduled" || new Date(event.starts_at).getTime() <= Date.now()) {
+    return replyEmbed(interaction, { content: "Este evento ya no admite nuevas confirmaciones.", ephemeral: true });
+  }
+  if (joining) {
+    if (event.capacity) {
+      const current = await participantCount(id);
+      if (current >= event.capacity) return replyEmbed(interaction, { content: "El aforo de este evento está completo.", ephemeral: true });
+    }
+    const result = await pool.query("INSERT INTO calendar_event_rsvps(event_id,guild_id,user_id) VALUES($1,$2,$3) ON CONFLICT(event_id,user_id) DO NOTHING RETURNING user_id",
+      [id, interaction.guildId, interaction.user.id]);
+    if (!result.rowCount) return replyEmbed(interaction, { content: "Ya has confirmado tu asistencia.", ephemeral: true });
+    await recordEvent(id, interaction.user.id, "rsvp_joined");
+  } else {
+    const result = await pool.query("DELETE FROM calendar_event_rsvps WHERE event_id=$1 AND user_id=$2 RETURNING user_id", [id, interaction.user.id]);
+    if (!result.rowCount) return replyEmbed(interaction, { content: "No tenías una asistencia confirmada.", ephemeral: true });
+    await recordEvent(id, interaction.user.id, "rsvp_left");
+  }
+  await publishEvent(interaction.client, event, await participantCount(id));
+  return replyEmbed(interaction, { content: joining ? "✅ Has confirmado tu asistencia." : "Has retirado tu confirmación.", ephemeral: true });
+}
+
+export async function processCalendarEvents(client) {
+  const due = await pool.query("SELECT * FROM calendar_events WHERE status='scheduled' AND starts_at<=NOW() ORDER BY starts_at LIMIT 50");
+  for (const event of due.rows) {
+    try {
+      const updated = await pool.query("UPDATE calendar_events SET status='started',started_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='scheduled' RETURNING *", [event.id]);
+      if (!updated.rowCount) continue;
+      const count = await participantCount(event.id);
+      await publishEvent(client, updated.rows[0], count);
+      const channel = await client.channels.fetch(event.channel_id).catch(() => null);
+      if (channel?.isTextBased()) await channel.send({
+        embeds: [new EmbedBuilder().setColor(COLOR).setTitle("🚀 El evento ha comenzado")
+          .setDescription("**" + event.title + "** ya está en marcha.\nParticipantes confirmados: **" + count + "**.")
+          .setTimestamp().setFooter({ text: "NEXUS BOT · Calendario y eventos" })]
+      });
+    } catch (error) {
+      console.error("[CALENDARIO] Error iniciando el evento #" + event.id + ":", error);
+    }
+  }
+
+  const reminders = await pool.query("SELECT e.*,s.premium_options FROM calendar_events e LEFT JOIN calendar_settings s ON s.guild_id=e.guild_id WHERE e.status='scheduled' AND e.reminder_sent_at IS NULL AND e.starts_at>NOW() AND e.starts_at<=NOW()+INTERVAL '24 hours' ORDER BY e.starts_at LIMIT 100");
+  for (const event of reminders.rows) {
+    try {
+      const premium = await isPremium(event.guild_id);
+      const options = event.premium_options || {};
+      const reminderMinutes = premium && options.custom_reminder ? Math.max(15, Math.min(1440, Number(options.reminder_minutes) || 60)) : 15;
+      const remaining = new Date(event.starts_at).getTime() - Date.now();
+      if (remaining > reminderMinutes * 60000) continue;
+      const channel = await client.channels.fetch(event.channel_id).catch(() => null);
+      if (channel?.isTextBased()) await channel.send({
+        embeds: [new EmbedBuilder().setColor(COLOR).setTitle("⏰ Recordatorio de evento")
+          .setDescription("**" + event.title + "** comienza <t:" + Math.floor(new Date(event.starts_at).getTime() / 1000) + ":R>.")
+          .setTimestamp().setFooter({ text: "NEXUS BOT · Calendario y eventos" })]
+      });
+      await pool.query("UPDATE calendar_events SET reminder_sent_at=NOW(),updated_at=NOW() WHERE id=$1 AND reminder_sent_at IS NULL", [event.id]);
+    } catch (error) {
+      console.error("[CALENDARIO] Error enviando recordatorio del evento #" + event.id + ":", error);
+    }
+  }
+
+  await pool.query("UPDATE calendar_events SET status='completed',updated_at=NOW() WHERE status='started' AND ends_at<=NOW()");
+}
+
+export async function handleCalendarInteraction(interaction) {
+  try {
+    if (interaction.isButton() && interaction.customId.startsWith("calendar:")) {
+      const [, action, rawId] = interaction.customId.split(":");
+      const id = Number(rawId);
+      if (!Number.isSafeInteger(id) || id <= 0 || !interaction.inGuild()) return replyEmbed(interaction, { content: "No se pudo identificar este evento.", ephemeral: true });
+      return handleRsvp(interaction, id, action === "join");
+    }
+    if (!interaction.isChatInputCommand() || interaction.commandName !== "evento" || !interaction.inGuild()) return;
+    const sub = interaction.options.getSubcommand();
+    if (sub === "crear") return createEvent(interaction);
+    if (sub === "listar") return listEvents(interaction);
+    return manageEvent(interaction, sub);
+  } catch (error) {
+    console.error("[CALENDARIO] Error procesando interacción:", error);
+    return replyEmbed(interaction, { content: "No se pudo completar la operación de Calendario. Inténtalo de nuevo más tarde.", ephemeral: true }).catch(() => {});
+  }
+}
