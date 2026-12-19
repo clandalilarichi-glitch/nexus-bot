@@ -12,6 +12,12 @@ Música y Radio FM son módulos independientes a nivel de comandos, configuraci�
 
 La instalación del nodo es independiente del proceso Node.js de NEXUS BOT. No se debe asumir que FadeHost puede alojar ambos procesos en el plan actual.
 
+## Integración con NEXUS CONTROL
+
+Música y Radio FM tienen páginas de configuración independientes en NEXUS CONTROL. El bot consulta los endpoints internos protegidos con `BOT_STATS_SECRET` y sincroniza los cambios cada 60 segundos. Las emisoras guardadas desde CONTROL se identifican por separado de las emisoras añadidas manualmente mediante comandos.
+
+Para activar un módulo, entra en NEXUS CONTROL, abre el servidor y activa Música o Radio FM. Los módulos quedan desactivados por defecto hasta que se habilitan.
+
 ## Variables del bot
 
 - `LAVALINK_HOST`: hostname o IP pública del nodo.
@@ -19,6 +25,9 @@ La instalación del nodo es independiente del proceso Node.js de NEXUS BOT. No s
 - `LAVALINK_PASSWORD`: contraseña compartida.
 - `LAVALINK_SECURE`: `true` si el nodo usa TLS/WSS.
 - `LAVALINK_CLIENT_NAME`: nombre enviado en la conexión (opcional).
+- `CONTROL_MUSIC_CONFIG_URL`: endpoint interno de configuración de Música (opcional; tiene valor por defecto).
+- `CONTROL_RADIO_FM_CONFIG_URL`: endpoint interno de configuración de Radio FM (opcional; tiene valor por defecto).
+- `BOT_STATS_SECRET`: secreto compartido para consultar los endpoints internos de NEXUS CONTROL.
 
 ## Plugins del nodo
 
