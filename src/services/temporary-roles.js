@@ -1,7 +1,7 @@
 import { EmbedBuilder, SlashCommandBuilder, PermissionFlagsBits } from "discord.js";
 import { pool } from "../database/database.js";
 import { replyEmbed } from "./embed-messages.js";
-const COLOR=0x5865f2, PREMIUM="premium_permanent", FREE_MAX=7*1440;
+const COLOR=0x5865f2, PREMIUM="premium_permanent", FREE_MAX=7*1440, PREMIUM_MAX=365*1440;
 export const temporaryRolesCommandDefinitions=[new SlashCommandBuilder().setName("roltemporal").setDescription("Gestiona roles con duración limitada.")
 .addSubcommand(s=>s.setName("asignar").setDescription("Asigna un rol temporal.")
 .addUserOption(o=>o.setName("miembro").setDescription("Miembro destinatario.").setRequired(true))
