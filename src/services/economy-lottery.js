@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { randomInt } from "node:crypto";
 import { pool } from "../database/database.js";
@@ -109,7 +110,7 @@ async function showLotteryInfo(interaction) {
       {name:"Cierre del sorteo",value:"<t:"+close+":R>",inline:true},
       {name:"Límite",value:LOTTERY_MAX_TICKETS_PER_USER+" boletos por persona y sorteo",inline:true}
     ).setFooter({text:"Sorteos automáticos cada 24 horas · Monedas virtuales globales"});
-  await interaction.reply({embeds:[embed],ephemeral:true});
+  await replyEmbed(interaction, {embeds:[embed],ephemeral:true});
 }
 
 async function buyLotteryTickets(interaction) {
@@ -122,19 +123,19 @@ async function buyLotteryTickets(interaction) {
     const round=await ensureOpenRound(client);
     if(new Date(round.closes_at).getTime()<=Date.now()){
       await client.query("COMMIT");
-      await interaction.reply({content:"El sorteo está cerrándose. Espera a que se abra la siguiente ronda para comprar boletos.",ephemeral:true});
+      await replyEmbed(interaction, {content:"El sorteo está cerrándose. Espera a que se abra la siguiente ronda para comprar boletos.",ephemeral:true});
       return;
     }
     const duplicate=await client.query("SELECT balance_after FROM economy_global_transactions WHERE user_id=$1 AND idempotency_key=$2",[interaction.user.id,"lottery-buy:"+interaction.id]);
     if(duplicate.rowCount){
       await client.query("COMMIT");
-      await interaction.reply({content:"Esta compra ya se había procesado.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Esta compra ya se había procesado.",ephemeral:true});
       return;
     }
     const owned=await client.query("SELECT COUNT(*)::int AS total FROM economy_lottery_tickets WHERE round_id=$1 AND user_id=$2",[round.round_id,interaction.user.id]);
     if(Number(owned.rows[0].total)+quantity>LOTTERY_MAX_TICKETS_PER_USER){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"Ya tienes "+owned.rows[0].total+" boletos. El máximo es "+LOTTERY_MAX_TICKETS_PER_USER+" por sorteo.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Ya tienes "+owned.rows[0].total+" boletos. El máximo es "+LOTTERY_MAX_TICKETS_PER_USER+" por sorteo.",ephemeral:true});
       return;
     }
     const cost=Number(round.ticket_price)*quantity;
@@ -144,7 +145,7 @@ async function buyLotteryTickets(interaction) {
     const balance=Number(wallet.rows[0].balance);
     if(balance<cost){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"Necesitas "+cost.toLocaleString("es-ES")+" 🪙 y tu saldo global es "+balance.toLocaleString("es-ES")+" 🪙.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Necesitas "+cost.toLocaleString("es-ES")+" 🪙 y tu saldo global es "+balance.toLocaleString("es-ES")+" 🪙.",ephemeral:true});
       return;
     }
     const after=balance-cost;
@@ -162,22 +163,22 @@ async function buyLotteryTickets(interaction) {
   } catch(error) {
     await client.query("ROLLBACK").catch(()=>{});
     console.error("[LOTERÍA] Error comprando boletos:",error);
-    await interaction.reply({content:"No se pudo completar la compra. No se ha cobrado nada.",ephemeral:true}).catch(()=>{});
+    await replyEmbed(interaction, {content:"No se pudo completar la compra. No se ha cobrado nada.",ephemeral:true}).catch(()=>{});
     return;
   } finally { client.release(); }
-  await interaction.reply({content:"🎟️ Has comprado **"+result.quantity+" boletos** por **"+result.cost.toLocaleString("es-ES")+" 🪙**.\nBote acumulado: **"+result.pot.toLocaleString("es-ES")+" 🪙**.\nSaldo global: **"+result.after.toLocaleString("es-ES")+" 🪙**. El sorteo cierra <t:"+Math.floor(new Date(result.closesAt).getTime()/1000)+":R>.",ephemeral:true});
+  await replyEmbed(interaction, {content:"🎟️ Has comprado **"+result.quantity+" boletos** por **"+result.cost.toLocaleString("es-ES")+" 🪙**.\nBote acumulado: **"+result.pot.toLocaleString("es-ES")+" 🪙**.\nSaldo global: **"+result.after.toLocaleString("es-ES")+" 🪙**. El sorteo cierra <t:"+Math.floor(new Date(result.closesAt).getTime()/1000)+":R>.",ephemeral:true});
 }
 
 async function showLotteryHistory(interaction) {
   const rows=await pool.query(
     "SELECT round_id,pot,ticket_count,winner_user_id,drawn_at FROM economy_lottery_rounds WHERE status='drawn' ORDER BY drawn_at DESC LIMIT 10"
   );
-  if(!rows.rowCount){await interaction.reply({content:"Todavía no se ha celebrado ningún sorteo.",ephemeral:true});return;}
+  if(!rows.rowCount){await replyEmbed(interaction, {content:"Todavía no se ha celebrado ningún sorteo.",ephemeral:true});return;}
   const lines=rows.rows.map(r=>{
     const winner=r.winner_user_id?"Ganador: <@"+r.winner_user_id+">":"Sin ganador · bote acumulado";
     return "**Sorteo #"+r.round_id+"** · "+Number(r.pot).toLocaleString("es-ES")+" 🪙 · "+Number(r.ticket_count)+" boletos\n"+winner+" · <t:"+Math.floor(new Date(r.drawn_at).getTime()/1000)+":R>";
   });
-  await interaction.reply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("📜 Últimos sorteos").setDescription(lines.join("\n\n").slice(0,3900))],ephemeral:true});
+  await replyEmbed(interaction, {embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("📜 Últimos sorteos").setDescription(lines.join("\n\n").slice(0,3900))],ephemeral:true});
 }
 
 export async function handleEconomyLotteryInteraction(interaction) {
@@ -189,6 +190,6 @@ export async function handleEconomyLotteryInteraction(interaction) {
     else if(sub==="history")await showLotteryHistory(interaction);
   } catch(error) {
     console.error("[LOTERÍA] Error:",error);
-    await interaction.reply({content:"No se pudo procesar la lotería. Inténtalo de nuevo más tarde.",ephemeral:true}).catch(()=>{});
+    await replyEmbed(interaction, {content:"No se pudo procesar la lotería. Inténtalo de nuevo más tarde.",ephemeral:true}).catch(()=>{});
   }
 }
