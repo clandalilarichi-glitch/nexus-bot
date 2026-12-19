@@ -166,7 +166,12 @@ export async function handleRadioFmInteraction(interaction) {
 }
 
 
+const restoringRadioGuilds = new Set();
+
 async function restoreGuildAlwaysOnRadio(client, guildId) {
+  if (restoringRadioGuilds.has(guildId)) return false;
+  restoringRadioGuilds.add(guildId);
+  try {
   const result = await pool.query(
     `SELECT r.station_id, r.voice_channel_id, r.text_channel_id, s.name, s.stream_url
      FROM radio_fm_settings r
@@ -201,6 +206,9 @@ async function restoreGuildAlwaysOnRadio(client, guildId) {
   await playEncoded(player, track.encoded, "radio");
   console.log(`[RADIO FM] Emisión 24/7 restaurada en ${guild.name}: ${saved.name}.`);
   return true;
+  } finally {
+    restoringRadioGuilds.delete(guildId);
+  }
 }
 
 export async function restoreAlwaysOnRadios(client) {
