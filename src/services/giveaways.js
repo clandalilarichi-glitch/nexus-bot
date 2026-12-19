@@ -52,14 +52,14 @@ function canManage(interaction) {
 
 function giveawayEmbed(row, participantCount = 0, closed = false) {
   const embed = new EmbedBuilder().setColor(closed ? 0x2ecc71 : COLOR)
-    .setTitle(closed ? "🎉 Sorteo finalizado" : "🎁 " + row.prize)
+    .setTitle(row.status === "cancelled" ? "🚫 Sorteo cancelado" : (closed ? "🎉 Sorteo finalizado" : "🎁 " + row.prize))
     .setDescription([
       row.description || "¡Participa pulsando el botón de abajo!",
       "",
       "**Premio:** " + row.prize,
       "**Ganadores:** " + row.winner_count,
       "**Participantes:** " + participantCount,
-      closed ? "**Estado:** Finalizado" : "**Finaliza:** <t:" + Math.floor(new Date(row.ends_at).getTime() / 1000) + ":R>",
+      row.status === "cancelled" ? "**Estado:** Cancelado" : (closed ? "**Estado:** Finalizado" : "**Finaliza:** <t:" + Math.floor(new Date(row.ends_at).getTime() / 1000) + ":R>"),
       "**ID del sorteo:** #" + row.id
     ].join("\n"));
   if (closed) {
@@ -190,7 +190,7 @@ async function chooseWinners(giveawayId, requestedCount, actorId, reroll = false
   const nextPrevious = reroll ? [...previous, ...oldWinners] : previous;
   await pool.query(
     "UPDATE giveaways SET status=$2,winners=$3::jsonb,previous_winners=$4::jsonb,closed_at=CASE WHEN $2='completed' THEN NOW() ELSE closed_at END,updated_at=NOW() WHERE id=$1",
-    [giveawayId, reroll ? row.status : (winners.length ? "completed" : "no_entries"), JSON.stringify(winners), JSON.stringify(nextPrevious)]);
+    [giveawayId, reroll ? (winners.length ? "completed" : row.status) : (winners.length ? "completed" : "no_entries"), JSON.stringify(winners), JSON.stringify(nextPrevious)]);
   await recordEvent(giveawayId, actorId, reroll ? "reroll" : "closed", { winners, eligible_count: eligible.length });
   return { ...row, winners, previous_winners: nextPrevious, status: reroll ? row.status : (winners.length ? "completed" : "no_entries") };
 }
