@@ -100,7 +100,7 @@ export async function handleAfkMessage(message) {
     const lines = available.map(row => {
       const since = Math.max(0, Math.floor((now - new Date(row.since).getTime()) / 60000));
       const duration = since >= 60 ? `${Math.floor(since / 60)} h ${since % 60} min` : `${since} min`;
-      return `<@${row.user_id}> — ${row.reason}\n<text>${duration} AFK</text>`;
+      return `<@${row.user_id}> — ${row.reason}\n${duration} AFK · `;
     });
     await message.reply({
       embeds: [afkEmbed("🌙 Miembro/s en modo AFK", lines.join("\n\n"))],
