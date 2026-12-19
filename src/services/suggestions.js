@@ -161,7 +161,8 @@ async function submitSuggestion(interaction,config,premium) {
 }
 
 async function handleVote(interaction,config,premium) {
-  const [action,id]=interaction.customId.split(":");
+  const [prefix,id]=interaction.customId.split(":");
+  const action=prefix.endsWith("_up")?"up":"down";
   const suggestion=await getSuggestion(interaction.guildId,id);
   if(!suggestion) return interaction.reply({embeds:[makeEmbed("Sugerencia no encontrada","No existe esa sugerencia.",ALERT)],ephemeral:true});
   if(["accepted","rejected","implemented","closed"].includes(suggestion.status)) return interaction.reply({embeds:[makeEmbed("Votación cerrada","Esta sugerencia ya no admite votos.",ALERT)],ephemeral:true});
@@ -223,7 +224,7 @@ async function staffCommand(interaction,config,premium,subcommand) {
   if(!transition) return;
   const reason=interaction.options.getString("motivo")?.trim()||null;
   if(subcommand==="rechazar"&&(!reason||reason.length<3)) return interaction.reply({embeds:[makeEmbed("Motivo obligatorio","Explica el motivo del rechazo con al menos 3 caracteres.",ALERT)],ephemeral:true});
-  if(["accepted","rejected","implemented","closed"].includes(suggestion.status)) return interaction.reply({embeds:[makeEmbed("Sugerencia cerrada","Esta sugerencia ya tiene un estado final.",ALERT)],ephemeral:true});
+  if(["rejected","implemented","closed"].includes(suggestion.status) || suggestion.status==="accepted"&&!["implementar","cerrar"].includes(subcommand)) return interaction.reply({embeds:[makeEmbed("Sugerencia cerrada","Esta sugerencia ya tiene un estado final para esa acción.",ALERT)],ephemeral:true});
   const updated=await pool.query("UPDATE suggestions SET status=$2,decision_reason=$3,decided_by=$4,closed_at=CASE WHEN $2 IN ('rejected','implemented','closed') THEN NOW() ELSE NULL END,updated_at=NOW() WHERE id=$1 RETURNING *",[suggestion.id,transition.status,reason,interaction.user.id]);
   await addEvent(suggestion.id,interaction.user.id,transition.event,{reason});
   await refreshSuggestionMessage(interaction.guild,updated.rows[0],config,premium);
