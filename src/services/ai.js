@@ -21,7 +21,7 @@ function aiEmbed(title, description, color = 0x5865f2) {
 function extractText(payload) {
   const content = payload?.choices?.[0]?.message?.content;
   if (typeof content === "string") return content.trim();
-  if (Array.isArray(content)) return content.map(part => typeof part?.text === "string" ? part.text : "").join("\n").trim();
+  if (Array.isArray(content)) return content.map(part => typeof part?.text === "string" ? part.text : "").join("\\n").trim();
   return "";
 }
 
@@ -38,7 +38,7 @@ async function requestAi(question, config) {
       temperature: config.isPremium ? config.premium_temperature : 0.7,
       max_tokens: config.isPremium ? 1200 : 600,
       messages: [
-        { role: "system", content: BASE_SYSTEM_PROMPT + (config.isPremium && config.premium_system_prompt ? "\n\nInstrucciones adicionales del servidor: " + config.premium_system_prompt : "") },
+        { role: "system", content: BASE_SYSTEM_PROMPT + (config.isPremium && config.premium_system_prompt ? "\\n\\nInstrucciones adicionales del servidor: " + config.premium_system_prompt : "") },
         { role: "user", content: question }
       ]
     }),
@@ -88,14 +88,29 @@ export async function handleAiInteraction(interaction) {
     for (const [key, timestamp] of requestCooldowns) if (timestamp < cutoff) requestCooldowns.delete(key);
   }
 
+  await interaction.deferReply({ ephemeral: privateResponse });
+
   const dailyLimit = config.isPremium ? config.premium_daily_limit : config.free_daily_limit;
-  const used = await consumeAiUsage(interaction.guildId, interaction.user.id, dailyLimit);
-  if (used === null) {
-    await interaction.reply({ embeds: [aiEmbed("Límite diario alcanzado", `Has utilizado tus ${dailyLimit} preguntas diarias. ${config.isPremium ? "El límite se reinicia mañana." : "Con NEXUS BOT PREMIUM puedes disponer de un límite mayor."}`, 0xedaa35)], ephemeral: true });
+  let usage;
+  try {
+    usage = await consumeAiUsage(interaction.guildId, interaction.user.id, dailyLimit, config.timeZone);
+  } catch (error) {
+    console.error("[IA] No se pudo consultar el límite diario:", error);
+    await interaction.editReply({
+      embeds: [aiEmbed("NEXUS IA no disponible", "No se pudo comprobar tu límite diario. Inténtalo de nuevo más tarde.", 0xed4245)],
+      allowedMentions: { parse: [] }
+    });
     return;
   }
 
-  await interaction.deferReply({ ephemeral: privateResponse });
+  if (!usage) {
+    await interaction.editReply({
+      embeds: [aiEmbed("Límite diario alcanzado", `Has utilizado tus ${dailyLimit} preguntas diarias. El contador se reinicia a medianoche, según la zona horaria del servidor.${config.isPremium ? "" : " NEXUS BOT PREMIUM ofrece un límite diario mayor."}`, 0xedaa35)],
+      allowedMentions: { parse: [] }
+    });
+    return;
+  }
+
   try {
     const answer = await requestAi(question, config);
     await interaction.editReply({
@@ -103,8 +118,15 @@ export async function handleAiInteraction(interaction) {
       allowedMentions: { parse: [] }
     });
   } catch (error) {
-    await refundAiUsage(interaction.guildId, interaction.user.id);
+    try {
+      await refundAiUsage(interaction.guildId, interaction.user.id, usage.usageDate);
+    } catch (refundError) {
+      console.error("[IA] No se pudo devolver la consulta fallida:", refundError);
+    }
     const message = error instanceof Error ? error.message : "No se pudo completar la consulta.";
-    await interaction.editReply({ embeds: [aiEmbed("No se pudo responder", message, 0xed4245)], allowedMentions: { parse: [] } });
+    await interaction.editReply({
+      embeds: [aiEmbed("No se pudo responder", message, 0xed4245)],
+      allowedMentions: { parse: [] }
+    });
   }
 }
