@@ -1,0 +1,41 @@
+import { pool } from "./database.js";
+
+export async function initializeAudioDatabase() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS music_settings (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      max_playlist_tracks INTEGER NOT NULL DEFAULT 100 CHECK (max_playlist_tracks BETWEEN 1 AND 500),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS radio_fm_settings (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      always_on BOOLEAN NOT NULL DEFAULT FALSE,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS radio_fm_stations (
+      id BIGSERIAL PRIMARY KEY,
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      name VARCHAR(80) NOT NULL,
+      stream_url TEXT NOT NULL,
+      added_by VARCHAR(20) NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (guild_id, name)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_radio_fm_stations_guild
+      ON radio_fm_stations(guild_id, name);
+
+    CREATE TABLE IF NOT EXISTS radio_fm_favorites (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      user_id VARCHAR(20) NOT NULL,
+      station_id BIGINT NOT NULL REFERENCES radio_fm_stations(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, user_id, station_id)
+    );
+  `);
+  console.log("[AUDIO] Tablas de Música y Radio FM preparadas.");
+}
