@@ -77,6 +77,8 @@ export async function initializeTournamentsDatabase() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_tournaments_guild_status ON tournaments(guild_id,status,created_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_tournaments_one_active_per_guild
+      ON tournaments(guild_id) WHERE status IN ('registration','in_progress');
     CREATE INDEX IF NOT EXISTS idx_tournament_participants_user ON tournament_participants(user_id,tournament_id);
     CREATE INDEX IF NOT EXISTS idx_tournament_matches_status ON tournament_matches(tournament_id,status,round_number,match_number);
   `);
