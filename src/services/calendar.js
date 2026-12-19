@@ -298,6 +298,9 @@ async function handleRsvp(interaction, id, joining) {
 }
 
 export async function processCalendarEvents(client) {
+  if (processingCalendarEvents) return 0;
+  processingCalendarEvents = true;
+  try {
   // Si el bot estuvo desconectado durante todo el evento, se finaliza sin anunciar un inicio atrasado.
   const missed = await pool.query(
     "UPDATE calendar_events SET status='completed',updated_at=NOW() WHERE status='scheduled' AND ends_at<=NOW() RETURNING *"
@@ -400,6 +403,9 @@ export async function processCalendarEvents(client) {
     } catch (error) {
       console.error("[CALENDARIO] Error actualizando el evento finalizado #" + event.id + ":", error);
     }
+  }
+  } finally {
+    processingCalendarEvents = false;
   }
 }
 export async function handleCalendarInteraction(interaction) {
