@@ -203,6 +203,12 @@ export async function processExpiredTemporaryRoles(client){
     if(!member){await markAssignmentFailed(assignment.id,"El miembro ya no está en el servidor.");continue;}
     if(!role){await markAssignmentFailed(assignment.id,"El rol ya no existe.");continue;}
     if(member.roles.cache.has(role.id)){await markAssignmentFailed(assignment.id,"El miembro ya tenía el rol antes del inicio programado.");continue;}
+    const settings=await getConfig(assignment.guild_id);
+    if(!settings?.enabled){await markAssignmentFailed(assignment.id,"El módulo se desactivó antes del inicio programado.");continue;}
+    const allowed=Array.isArray(settings.allowed_role_ids)?settings.allowed_role_ids:[];
+    if(allowed.length&&!allowed.includes(role.id)){await markAssignmentFailed(assignment.id,"El rol dejó de estar permitido antes del inicio programado.");continue;}
+    const excluded=Array.isArray(settings.excluded_role_ids)?settings.excluded_role_ids:[];
+    if(excluded.some(id=>member.roles.cache.has(id))){await markAssignmentFailed(assignment.id,"El miembro obtuvo un rol excluido antes del inicio programado.");continue;}
     if(!manageable(role,guild)){console.error("[ROLES TEMPORALES] El rol #"+role.id+" no es gestionable; se reintentará la asignación #"+assignment.id+".");continue;}
     try{
       await member.roles.add(role,"Inicio de asignación temporal programada.");
