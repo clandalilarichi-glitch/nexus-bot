@@ -111,25 +111,26 @@ async function refreshPollMessage(guild,poll) {
   await message.edit({embeds:[await buildPollEmbed(poll)],components:voteMenu(poll),allowedMentions:{parse:[]}}).catch(error=>console.error("[ENCUESTAS] No se pudo actualizar la encuesta:",error));
 }
 async function createPoll(interaction,config,premium) {
-  if(!config.enabled) return interaction.reply({embeds:[makeEmbed("Módulo desactivado","Activa Encuestas desde NEXUS CONTROL.",ALERT)],ephemeral:true});
-  if(!canManage(interaction,config)) return interaction.reply({embeds:[makeEmbed("Acceso restringido","Necesitas permisos de moderación o un rol autorizado para crear encuestas.",ALERT)],ephemeral:true});
-  if(!config.channelId) return interaction.reply({embeds:[makeEmbed("Canal sin configurar","Selecciona un canal para publicar las encuestas.",ALERT)],ephemeral:true});
+  await interaction.deferReply({ephemeral:true});
+  if(!config.enabled) return interaction.editReply({embeds:[makeEmbed("Módulo desactivado","Activa Encuestas desde NEXUS CONTROL.",ALERT)],ephemeral:true});
+  if(!canManage(interaction,config)) return interaction.editReply({embeds:[makeEmbed("Acceso restringido","Necesitas permisos de moderación o un rol autorizado para crear encuestas.",ALERT)],ephemeral:true});
+  if(!config.channelId) return interaction.editReply({embeds:[makeEmbed("Canal sin configurar","Selecciona un canal para publicar las encuestas.",ALERT)],ephemeral:true});
   const question=interaction.options.getString("pregunta",true).trim();
-  if(question.length<5) return interaction.reply({embeds:[makeEmbed("Pregunta demasiado corta","La pregunta debe tener al menos 5 caracteres.",ALERT)],ephemeral:true});
+  if(question.length<5) return interaction.editReply({embeds:[makeEmbed("Pregunta demasiado corta","La pregunta debe tener al menos 5 caracteres.",ALERT)],ephemeral:true});
   const options=parseOptions(interaction.options.getString("opciones",true));
   const maxOptions=premium?25:5;
-  if(options.length<2||options.length>maxOptions) return interaction.reply({embeds:[makeEmbed("Opciones no válidas","Debes indicar entre 2 y "+maxOptions+" opciones, separadas por | o por líneas.",ALERT)],ephemeral:true});
+  if(options.length<2||options.length>maxOptions) return interaction.editReply({embeds:[makeEmbed("Opciones no válidas","Debes indicar entre 2 y "+maxOptions+" opciones, separadas por | o por líneas.",ALERT)],ephemeral:true});
   const multiRequested=interaction.options.getBoolean("seleccion_multiple")===true;
-  if(multiRequested&&(!premium||!config.multiSelect)) return interaction.reply({embeds:[makeEmbed("Función PREMIUM","La selección múltiple requiere PREMIUM y debe estar activada en NEXUS CONTROL.",ALERT)],ephemeral:true});
+  if(multiRequested&&(!premium||!config.multiSelect)) return interaction.editReply({embeds:[makeEmbed("Función PREMIUM","La selección múltiple requiere PREMIUM y debe estar activada en NEXUS CONTROL.",ALERT)],ephemeral:true});
   const duration=interaction.options.getInteger("duracion")||60;
   const maxDuration=premium?43200:10080;
-  if(duration<1||duration>maxDuration) return interaction.reply({embeds:[makeEmbed("Duración no válida","La duración máxima es "+maxDuration+" minutos en tu plan actual.",ALERT)],ephemeral:true});
+  if(duration<1||duration>maxDuration) return interaction.editReply({embeds:[makeEmbed("Duración no válida","La duración máxima es "+maxDuration+" minutos en tu plan actual.",ALERT)],ephemeral:true});
   const active=await pool.query("SELECT COUNT(*)::int AS total FROM polls WHERE guild_id=$1 AND status='active'",[interaction.guildId]);
   const activeLimit=premium?10:1;
-  if(active.rows[0]?.total>=activeLimit) return interaction.reply({embeds:[makeEmbed("Límite de encuestas activas","Puedes tener hasta "+activeLimit+" encuestas activas a la vez.",ALERT)],ephemeral:true});
+  if(active.rows[0]?.total>=activeLimit) return interaction.editReply({embeds:[makeEmbed("Límite de encuestas activas","Puedes tener hasta "+activeLimit+" encuestas activas a la vez.",ALERT)],ephemeral:true});
   const channel=await interaction.guild.channels.fetch(config.channelId).catch(()=>null);
   const botMember=interaction.guild.members.me;
-  if(!channel?.isTextBased()||!botMember||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) return interaction.reply({embeds:[makeEmbed("Canal no disponible","El bot no puede publicar embeds en el canal configurado.",ALERT)],ephemeral:true});
+  if(!channel?.isTextBased()||!botMember||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) return interaction.editReply({embeds:[makeEmbed("Canal no disponible","El bot no puede publicar embeds en el canal configurado.",ALERT)],ephemeral:true});
   const anonymous=premium&&config.anonymousVoting;
   const endsAt=new Date(Date.now()+duration*60_000);
   const saved=await pool.query("INSERT INTO polls(guild_id,creator_id,question,options,multi_select,anonymous,ends_at) VALUES($1,$2,$3,$4::jsonb,$5,$6,$7) RETURNING *",[interaction.guildId,interaction.user.id,question,JSON.stringify(options),multiRequested,anonymous,endsAt]);
@@ -141,9 +142,9 @@ async function createPoll(interaction,config,premium) {
   } catch(error) {
     await pool.query("DELETE FROM polls WHERE id=$1",[poll.id]).catch(()=>{});
     console.error("[ENCUESTAS] No se pudo publicar la encuesta:",error);
-    return interaction.reply({embeds:[makeEmbed("No se pudo publicar","Comprueba los permisos del bot en el canal configurado.",ALERT)],ephemeral:true});
+    return interaction.editReply({embeds:[makeEmbed("No se pudo publicar","Comprueba los permisos del bot en el canal configurado.",ALERT)],ephemeral:true});
   }
-  return interaction.reply({embeds:[makeEmbed("Encuesta publicada","La encuesta **#"+poll.id+"** se ha publicado en <#"+channel.id+">.")],ephemeral:true});
+  return interaction.editReply({embeds:[makeEmbed("Encuesta publicada","La encuesta **#"+poll.id+"** se ha publicado en <#"+channel.id+">.")],ephemeral:true});
 }
 async function closePoll(guild,poll,status="closed") {
   const updated=await pool.query("UPDATE polls SET status=$2,closed_at=NOW() WHERE id=$1 AND status='active' RETURNING *",[poll.id,status]);
@@ -153,15 +154,16 @@ async function closePoll(guild,poll,status="closed") {
   return updated.rows[0];
 }
 async function handleVote(interaction) {
+  await interaction.deferReply({ephemeral:true});
   const id=interaction.customId.split(":")[1];
   const poll=await getPoll(interaction.guildId,id);
-  if(!poll) return interaction.reply({embeds:[makeEmbed("Encuesta no encontrada","No existe esa encuesta.",ALERT)],ephemeral:true});
+  if(!poll) return interaction.editReply({embeds:[makeEmbed("Encuesta no encontrada","No existe esa encuesta.",ALERT)],ephemeral:true});
   if(poll.status!=="active"||new Date(poll.ends_at).getTime()<=Date.now()) {
     if(poll.status==="active") await closePoll(interaction.guild,poll,"expired");
-    return interaction.reply({embeds:[makeEmbed("Votación cerrada","Esta encuesta ya no admite votos.",ALERT)],ephemeral:true});
+    return interaction.editReply({embeds:[makeEmbed("Votación cerrada","Esta encuesta ya no admite votos.",ALERT)],ephemeral:true});
   }
   const selected=interaction.values.map(value=>Number(value));
-  if(!selected.length||selected.some(index=>!Number.isInteger(index)||index<0||index>=poll.options.length)||(!poll.multi_select&&selected.length!==1)) return interaction.reply({embeds:[makeEmbed("Voto no válido","Selecciona opciones válidas para esta encuesta.",ALERT)],ephemeral:true});
+  if(!selected.length||selected.some(index=>!Number.isInteger(index)||index<0||index>=poll.options.length)||(!poll.multi_select&&selected.length!==1)) return interaction.editReply({embeds:[makeEmbed("Voto no válido","Selecciona opciones válidas para esta encuesta.",ALERT)],ephemeral:true});
   const db=await pool.connect();
   let changed=false;
   try {
@@ -177,7 +179,7 @@ async function handleVote(interaction) {
   } finally { db.release(); }
   await addPollEvent(poll.id,interaction.user.id,changed?"changed":"voted",{options:selected});
   await refreshPollMessage(interaction.guild,poll);
-  return interaction.reply({embeds:[makeEmbed("Voto registrado",changed?"Has actualizado tu voto.":"Tu voto se ha registrado correctamente.")],ephemeral:true});
+  return interaction.editReply({embeds:[makeEmbed("Voto registrado",changed?"Has actualizado tu voto.":"Tu voto se ha registrado correctamente.")],ephemeral:true});
 }
 async function staffCommand(interaction,config,premium,subcommand) {
   if(subcommand==="activos") {
