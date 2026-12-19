@@ -100,7 +100,7 @@ function memberRoleIds(interaction) {
 function canManage(interaction, config) {
   if (interaction.guild?.ownerId === interaction.user.id) return true;
   const permissions = interaction.memberPermissions;
-  if (permissions?.has(PermissionFlagsBits.Administrator) || permissions?.has(PermissionFlagsBits.ManageGuild) || permissions?.has(PermissionFlagsBits.ManageMessages)) return true;
+  if (permissions?.has(PermissionFlagsBits.Administrator) || permissions?.has(PermissionFlagsBits.ManageGuild) || permissions?.has(PermissionFlagsBits.ManageMessages) || permissions?.has(PermissionFlagsBits.ManageRoles)) return true;
   const roles = memberRoleIds(interaction);
   return config.staffRoleIds.some(id => roles.includes(id));
 }
@@ -286,6 +286,7 @@ async function closeApplication(interaction, application, reason = "") {
 }
 
 async function scheduleInterview(interaction, application, dateValue, note, config, premium) {
+  if (["accepted","rejected","closed"].includes(application.status) || application.closed_at) return interaction.reply({ embeds:[makeEmbed("Caso cerrado","No se puede programar una entrevista para una postulación cerrada.",ALERT)],ephemeral:true });
   const interviewAt = new Date(dateValue);
   if (!Number.isFinite(interviewAt.getTime()) || interviewAt.getTime() <= Date.now()) return interaction.reply({ embeds:[makeEmbed("Fecha no válida","Indica una fecha futura en formato ISO 8601.",ALERT)],ephemeral:true });
   const reminderAt = premium && config.automatedInterviews ? new Date(interviewAt.getTime() - config.reminderMinutes * 60_000) : null;
