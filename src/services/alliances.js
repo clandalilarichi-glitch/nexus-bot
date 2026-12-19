@@ -36,7 +36,12 @@ function panelComponents() {
   )];
 }
 function representativeComponents(id) {
-  return [new ActionRowBuilder().addComponents(\n    new ButtonBuilder().setCustomId("nexus_alliance_rep_accept:" + id).setLabel("Aceptar alianza").setStyle(ButtonStyle.Success),\n    new ButtonBuilder().setCustomId("nexus_alliance_rep_reject:" + id).setLabel("Rechazar").setStyle(ButtonStyle.Danger)\n  )];\n}\nfunction applicationComponents(id) {
+  return [new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("nexus_alliance_rep_accept:" + id).setLabel("Aceptar alianza").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId("nexus_alliance_rep_reject:" + id).setLabel("Rechazar").setStyle(ButtonStyle.Danger)
+  )];
+}
+function applicationComponents(id) {
   return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("nexus_alliance_approve:" + id).setLabel("Aprobar").setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId("nexus_alliance_reject:" + id).setLabel("Rechazar").setStyle(ButtonStyle.Danger),
