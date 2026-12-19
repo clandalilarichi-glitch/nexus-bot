@@ -231,7 +231,6 @@ client.once("ready", async (readyClient) => {
   if (alliancesSyncTimer) clearInterval(alliancesSyncTimer);
   if (affiliationsSyncTimer) clearInterval(affiliationsSyncTimer);
   alliancesSyncTimer = setInterval(() => { void syncAlliancesConfigurations(client); }, 60000);
-  if (affiliationsSyncTimer) clearInterval(affiliationsSyncTimer);
   affiliationsSyncTimer = setInterval(() => { void syncAffiliationsConfigurations(client); }, 60000);
   affiliationsSyncTimer.unref?.();
   if (affiliationsAutomationTimer) clearInterval(affiliationsAutomationTimer);
