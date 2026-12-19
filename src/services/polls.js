@@ -206,7 +206,11 @@ async function staffCommand(interaction,config,premium,subcommand) {
   if(subcommand==="votantes") {
     if(poll.anonymous) return interaction.reply({embeds:[makeEmbed("Votación anónima","Esta encuesta tiene la identidad de los votantes protegida.")],ephemeral:true});
     const result=await pool.query("SELECT v.user_id,v.option_index FROM poll_votes v WHERE v.poll_id=$1 ORDER BY v.option_index,v.created_at",[poll.id]);
-    const description=poll.options.map((option,index)=>"**"+option+"**\n"+result.rows.filter(row=>Number(row.option_index)===index).map(row=>"<@"+row.user_id+">").join(", ").slice(0,900)||"Sin votos").join("\n\n");
+    const description=poll.options.map((option,index)=>{
+      const voters=result.rows.filter(row=>Number(row.option_index)===index);
+      const shown=voters.slice(0,2).map(row=>"<@"+row.user_id+">").join(", ");
+      return "**"+option.slice(0,80)+"** ("+voters.length+")\n"+(shown||"Sin votos")+(voters.length>2?" y "+(voters.length-2)+" más":"");
+    }).join("\n\n").slice(0,4000);
     return interaction.reply({embeds:[makeEmbed("👥 Votantes · Encuesta #"+poll.id,description)],ephemeral:true,allowedMentions:{parse:[]}});
   }
   if(subcommand==="cerrar") {
