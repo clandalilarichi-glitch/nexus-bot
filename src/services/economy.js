@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 import { getGlobalEconomyWallet, transferGlobalEconomyCoins, claimGlobalDailyReward, applyGlobalEconomyTransaction, purchaseGuildShopItem } from "../database/economy-rpg.js";
@@ -145,7 +146,7 @@ async function handleMissions(interaction) {
      LIMIT 40`,
     [interaction.user.id,dailyKey,weeklyKey,interaction.guildId]
   );
-  if(!result.rowCount){await interaction.reply({content:"Todavía no hay misiones RPG activas. El catálogo se administra desde NEXUS CONTROL.",ephemeral:true});return;}
+  if(!result.rowCount){await replyEmbed(interaction, {content:"Todavía no hay misiones RPG activas. El catálogo se administra desde NEXUS CONTROL.",ephemeral:true});return;}
   const labels={daily:"Diaria",weekly:"Semanal",event:"Evento",story:"Historia",achievement:"Logro"};
   const lines=result.rows.map(m=>{
     const progress=Number(m.progress),target=Number(m.target);
@@ -156,7 +157,7 @@ async function handleMissions(interaction) {
       (rewardItems?"\nObjetos: **"+rewardItems+"**":"")+
       "\nClave: `"+m.mission_key+"` · "+status;
   });
-  await interaction.reply({content:"**📜 Misiones y desafíos RPG**\nTu progreso es global entre servidores.\n\n"+lines.join("\n\n").slice(0,1850),ephemeral:true});
+  await replyEmbed(interaction, {content:"**📜 Misiones y desafíos RPG**\nTu progreso es global entre servidores.\n\n"+lines.join("\n\n").slice(0,1850),ephemeral:true});
 }
 
 async function autocompleteMissionClaim(interaction) {
@@ -184,10 +185,10 @@ async function handleMissionClaim(interaction) {
     await getGlobalEconomyWallet(interaction.user.id);
     await client.query("BEGIN");
     const definition=await client.query("SELECT mission_key,mission_type,starts_at,metadata FROM economy_missions WHERE mission_key=$1 AND active=TRUE",[missionKey]);
-    if(!definition.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"Esa misión no está disponible.",ephemeral:true});return;}
+    if(!definition.rowCount){await client.query("ROLLBACK");await replyEmbed(interaction, {content:"Esa misión no está disponible.",ephemeral:true});return;}
     if(definition.rows[0].metadata?.premium_only){
       const premium=await client.query("SELECT 1 FROM guild_settings WHERE guild_id=$1 AND premium_status='premium_permanent'",[interaction.guildId]);
-      if(!premium.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"Este logro o desafío requiere NEXUS BOT PREMIUM.",ephemeral:true});return;}
+      if(!premium.rowCount){await client.query("ROLLBACK");await replyEmbed(interaction, {content:"Este logro o desafío requiere NEXUS BOT PREMIUM.",ephemeral:true});return;}
     }
     const cycleKey=getRpgMissionCycleKey(definition.rows[0].mission_type,new Date(),definition.rows[0].starts_at);
     await client.query(
@@ -205,13 +206,13 @@ async function handleMissionClaim(interaction) {
     mission=result.rows[0];
     if(!mission||(!mission.starts_at&&mission.mission_type==="event")||Number(mission?.progress||0)<Number(mission?.target||0)){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"Todavía no has completado esa misión o no está disponible.",ephemeral:true});return;
+      await replyEmbed(interaction, {content:"Todavía no has completado esa misión o no está disponible.",ephemeral:true});return;
     }
     const now=Date.now();
     if((mission.starts_at&&new Date(mission.starts_at).getTime()>now)||(mission.ends_at&&new Date(mission.ends_at).getTime()<now)){
-      await client.query("ROLLBACK");await interaction.reply({content:"El periodo de esta misión ha terminado o aún no ha comenzado.",ephemeral:true});return;
+      await client.query("ROLLBACK");await replyEmbed(interaction, {content:"El periodo de esta misión ha terminado o aún no ha comenzado.",ephemeral:true});return;
     }
-    if(mission.claimed_at){await client.query("ROLLBACK");await interaction.reply({content:"Ya has reclamado esta recompensa.",ephemeral:true});return;}
+    if(mission.claimed_at){await client.query("ROLLBACK");await replyEmbed(interaction, {content:"Ya has reclamado esta recompensa.",ephemeral:true});return;}
     const coins=Number(mission.reward_coins||0),xp=Number(mission.reward_xp||0);
     let balance=null;
     if(coins>0){
@@ -261,7 +262,7 @@ async function handleMissionClaim(interaction) {
     await client.query("COMMIT");
     const wallet=await getGlobalEconomyWallet(interaction.user.id);
     const rewardItems=(Array.isArray(mission.reward_items)?mission.reward_items:[]).map(x=>x.quantity+" × "+x.item_key).join(", ");
-    await interaction.reply({
+    await replyEmbed(interaction, {
       content:"🏆 Has reclamado **"+mission.title+"**.\\nRecompensa: **"+coins.toLocaleString("es-ES")+" 🪙** · **"+xp+" XP**"+(rewardItems?" · "+rewardItems:"")+(titleReward?" · Título: **"+titleReward+"**":"")+"\\nSaldo global: **"+Number(balance??wallet.balance).toLocaleString("es-ES")+" 🪙**.",
       ephemeral:true
     });
@@ -279,7 +280,7 @@ async function handleShop(interaction) {
     [interaction.guildId]
   );
   if (!result.rowCount) {
-    await interaction.reply({
+    await replyEmbed(interaction, {
       content: "La tienda todavía no tiene artículos disponibles. El administrador podrá añadir roles, objetos, experiencia, personalización, packs y artículos semanales desde NEXUS CONTROL.",
       ephemeral: true
     });
@@ -291,7 +292,7 @@ async function handleShop(interaction) {
     (item.stock === null ? "" : " · Existencias: " + item.stock) +
     (item.description ? "\\n" + item.description : "")
   );
-  await interaction.reply({
+  await replyEmbed(interaction, {
     content: "**Tienda de la comunidad**\\nCompra con `/buy articulo cantidad`.\\n\\n" + lines.join("\\n\\n"),
     ephemeral: true
   });
@@ -315,10 +316,10 @@ async function handleBuy(interaction) {
         : "No tienes suficientes monedas globales. Necesitas **" +
           Number(purchase.total).toLocaleString("es-ES") + " 🪙** y tienes **" +
           Number(purchase.balance).toLocaleString("es-ES") + " 🪙**.";
-    await interaction.reply({ content: message, ephemeral: true });
+    await replyEmbed(interaction, { content: message, ephemeral: true });
     return;
   }
-  await interaction.reply({
+  await replyEmbed(interaction, {
     content: "¡Compra realizada! Has adquirido **" + purchase.quantity + " × " + purchase.name +
       "** por **" + purchase.total.toLocaleString("es-ES") + " 🪙**.\nTu saldo global: **" +
       purchase.balance.toLocaleString("es-ES") + " 🪙**. Consulta `/inventory`.",
@@ -345,7 +346,7 @@ async function handleInventory(interaction) {
     )
   ]);
   if (!result.rowCount && !tools.rowCount) {
-    await interaction.reply({ content: "Tu inventario global está vacío. Puedes conseguir artículos en las tiendas o mediante actividades RPG.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Tu inventario global está vacío. Puedes conseguir artículos en las tiendas o mediante actividades RPG.", ephemeral: true });
     return;
   }
   const lines = result.rows.map(item =>
@@ -359,7 +360,7 @@ async function handleInventory(interaction) {
   const sections=[];
   if(lines.length) sections.push("**Objetos y materiales**\n"+lines.join("\n"));
   if(toolLines.length) sections.push("**Herramientas**\n"+toolLines.join("\n"));
-  await interaction.reply({ content: "**Tu inventario global**\n\n" + sections.join("\n\n"), ephemeral: true });
+  await replyEmbed(interaction, { content: "**Tu inventario global**\n\n" + sections.join("\n\n"), ephemeral: true });
 }
 
 const ACTIVITY_CONFIG = {
@@ -455,7 +456,7 @@ async function handleEconomyActivity(interaction, command) {
     const nextAttempt = lastAttempt ? new Date(lastAttempt.getTime() + config.cooldownMs) : null;
     if (nextAttempt && nextAttempt > new Date()) {
       await client.query("ROLLBACK");
-      await interaction.reply({
+      await replyEmbed(interaction, {
         content: "Todavía no puedes volver a usar este comando. Podrás intentarlo <t:" + Math.floor(nextAttempt.getTime() / 1000) + ":R>.",
         ephemeral: true
       });
@@ -512,7 +513,7 @@ async function handleEconomyActivity(interaction, command) {
       guildId: interaction.guildId, userId: interaction.user.id, type: "profession_work"
     });
   }
-  await interaction.reply({
+  await replyEmbed(interaction, {
     content: renderActivityMessage(result.template, {
       user: interaction.user.toString(),
       amount: result.reward,
@@ -583,7 +584,7 @@ async function handleBalance(interaction) {
       { name: "Total ganado", value: wallet.lifetime_earned.toLocaleString("es-ES") + " 🪙", inline: true },
       { name: "Total gastado", value: wallet.lifetime_spent.toLocaleString("es-ES") + " 🪙", inline: true }
     );
-  await interaction.reply({ embeds: [embed], ephemeral: target.id !== interaction.user.id });
+  await replyEmbed(interaction, { embeds: [embed], ephemeral: target.id !== interaction.user.id });
 }
 
 async function claimDaily(guildId, userId, interactionId, sourceGuildId) {
@@ -600,11 +601,11 @@ async function handlePay(interaction) {
   const recipient = interaction.options.getUser("usuario", true);
   const amount = interaction.options.getInteger("cantidad", true);
   if (recipient.bot) {
-    await interaction.reply({ content: "No puedes transferir monedas a un bot.", ephemeral: true });
+    await replyEmbed(interaction, { content: "No puedes transferir monedas a un bot.", ephemeral: true });
     return;
   }
   if (recipient.id === interaction.user.id) {
-    await interaction.reply({ content: "No puedes transferirte monedas a ti mismo.", ephemeral: true });
+    await replyEmbed(interaction, { content: "No puedes transferirte monedas a ti mismo.", ephemeral: true });
     return;
   }
   const result = await transferGlobalEconomyCoins({
@@ -618,10 +619,10 @@ async function handlePay(interaction) {
     const message = result.reason === "insufficient_funds"
       ? "No tienes suficientes monedas. Tu saldo actual es **" + result.balance.toLocaleString("es-ES") + " 🪙**."
       : "La cantidad no es válida para esta transferencia.";
-    await interaction.reply({ content: message, ephemeral: true });
+    await replyEmbed(interaction, { content: message, ephemeral: true });
     return;
   }
-  await interaction.reply({
+  await replyEmbed(interaction, {
     content: "Has transferido **" + amount.toLocaleString("es-ES") + " 🪙** a " + recipient.toString() +
       ". Tu nuevo saldo global es **" + result.senderBalance.toLocaleString("es-ES") + " 🪙**.",
     allowedMentions: { users: [recipient.id] }
@@ -632,7 +633,7 @@ async function handleDaily(interaction) {
   const result = await claimDaily(interaction.guildId, interaction.user.id, interaction.id, interaction.guildId);
   if (!result.success) {
     const timestamp = Math.floor(result.nextClaimAt.getTime() / 1000);
-    await interaction.reply({
+    await replyEmbed(interaction, {
       content: "Ya has recogido tu recompensa diaria. Podrás volver a reclamarla <t:" + timestamp + ":R>.",
       ephemeral: true
     });
@@ -644,7 +645,7 @@ async function handleDaily(interaction) {
     .setTitle("¡Recompensa diaria recogida!")
     .setDescription("Has recibido **" + DAILY_REWARD.toLocaleString("es-ES") + " 🪙**.\nTu saldo ahora es **" + result.balance.toLocaleString("es-ES") + " 🪙**.")
     .setFooter({ text: "Puedes volver a recogerla dentro de 24 horas." });
-  await interaction.reply({ embeds: [embed], ephemeral: false });
+  await replyEmbed(interaction, { embeds: [embed], ephemeral: false });
 }
 
 export async function handleEconomyInteraction(interaction) {
@@ -668,9 +669,9 @@ export async function handleEconomyInteraction(interaction) {
     console.error("[ECONOMÍA] Error procesando comando:", error);
     const message = "No se pudo completar la operación de Economía. Inténtalo de nuevo más tarde.";
     if (interaction.replied || interaction.deferred) {
-      await interaction.followUp({ content: message, ephemeral: true }).catch(() => {});
+      await followUpEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
     } else {
-      await interaction.reply({ content: message, ephemeral: true }).catch(() => {});
+      await replyEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
     }
   }
 }
