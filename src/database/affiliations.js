@@ -27,11 +27,19 @@ export async function initializeAffiliationsDatabase() {
       status VARCHAR(20) NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending','approved','rejected','closed')),
       reviewed_by VARCHAR(20),
+      requires_partner_approval BOOLEAN NOT NULL DEFAULT FALSE,
+      requester_approved_by VARCHAR(20),
+      partner_approved_by VARCHAR(20),
+      partner_review_message_id VARCHAR(20),
       end_reason TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       closed_at TIMESTAMPTZ
     );
+    ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS requires_partner_approval BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS requester_approved_by VARCHAR(20);
+    ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS partner_approved_by VARCHAR(20);
+    ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS partner_review_message_id VARCHAR(20);
     CREATE INDEX IF NOT EXISTS idx_affiliations_guild_status
       ON affiliations_applications(guild_id,status,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_affiliations_cooldown
