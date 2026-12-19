@@ -30,5 +30,7 @@ export const env = Object.freeze({
   lavalinkPort: Number(process.env.LAVALINK_PORT || 2333),
   lavalinkPassword: process.env.LAVALINK_PASSWORD?.trim() || "",
   lavalinkSecure: process.env.LAVALINK_SECURE?.trim().toLowerCase() === "true",
-  lavalinkClientName: process.env.LAVALINK_CLIENT_NAME?.trim() || "NEXUS-BOT/1.0"
+  lavalinkClientName: process.env.LAVALINK_CLIENT_NAME?.trim() || "NEXUS-BOT/1.0",
+  controlMusicConfigUrl: process.env.CONTROL_MUSIC_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/music-config",
+  controlRadioFmConfigUrl: process.env.CONTROL_RADIO_FM_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/radio-fm-config"
 });
