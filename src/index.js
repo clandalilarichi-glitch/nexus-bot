@@ -248,7 +248,7 @@ client.once("ready", async (readyClient) => {
   await syncApplicationsConfigurations(readyClient);
   await syncSuggestionsConfigurations(readyClient);
   await syncPollsConfigurations(readyClient);
-  await processPollExpirations(readyClient);
+  await processPollExpirations(readyClient).catch(error => console.error("[ENCUESTAS] Error en cierre inicial:", error));
   await processApplicationInterviewReminders(readyClient);
   await runAffiliationsAutomations(readyClient).catch(error => console.error('[AFILIACIONES] Error en automatizaciones:', error));
   await processPartnerRenewals(readyClient);
