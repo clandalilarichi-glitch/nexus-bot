@@ -7,6 +7,7 @@ export async function initializeBoostersDatabase() {
       enabled BOOLEAN NOT NULL DEFAULT FALSE,
       announcement_channel_id VARCHAR(20),
       benefits_channel_id VARCHAR(20),
+      booster_role_id VARCHAR(20),
       boost_start_message TEXT NOT NULL DEFAULT '¡Gracias {user} por impulsar {server}! Ahora tenemos {boost_count} boosts.',
       boost_end_message TEXT NOT NULL DEFAULT 'Gracias por haber impulsado {server}, {user}. ¡Esperamos verte pronto de nuevo!',
       premium_rewards_enabled BOOLEAN NOT NULL DEFAULT FALSE,
@@ -15,6 +16,7 @@ export async function initializeBoostersDatabase() {
       control_updated_at TIMESTAMPTZ,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE booster_settings ADD COLUMN IF NOT EXISTS booster_role_id VARCHAR(20);
     CREATE TABLE IF NOT EXISTS booster_members (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
       user_id VARCHAR(20) NOT NULL,

@@ -39,6 +39,26 @@ async function publish(client,channelId,title,description,userId) {
   if(message) await message.react("💎").catch(()=>{});
 }
 
+
+async function syncBoosterRole(member,roleId,add) {
+  if(!roleId)return {skipped:true,reason:"role_not_configured"};
+  const guild=member.guild;
+  const botMember=guild.members.me??await guild.members.fetchMe().catch(()=>null);
+  const role=await guild.roles.fetch(roleId).catch(()=>null);
+  if(!botMember?.permissions.has("ManageRoles")||!role||role.managed||role.id===guild.id||botMember.roles.highest.comparePositionTo(role)<=0) {
+    console.warn("[BOOSTERS] No se pudo sincronizar el rol exclusivo; comprueba Gestionar roles y la jerarquía.");
+    return {success:false,reason:"role_unavailable"};
+  }
+  try {
+    if(add&&!member.roles.cache.has(roleId)) await member.roles.add(role,"NEXUS BOT · boost activo");
+    if(!add&&member.roles.cache.has(roleId)) await member.roles.remove(role,"NEXUS BOT · boost finalizado");
+    return {success:true};
+  } catch(error) {
+    console.warn("[BOOSTERS] Error sincronizando el rol exclusivo:",error.message);
+    return {success:false,reason:"discord_api_error"};
+  }
+}
+
 async function startBoost(member,config) {
   const boostStartedAt=new Date(member.premiumSince);
   const premium=await hasPermanentPremium(member.guild.id);
@@ -120,10 +140,12 @@ export async function handleBoosterMemberUpdate(oldMember,newMember,client) {
   const newStart=newMember.premiumSince?new Date(newMember.premiumSince).getTime():null;
   if(oldStart===newStart)return;
   const config=await getConfig(newMember.guild.id);
-  if(!config?.enabled)return;
+  if(!config)return;
   if(newStart!==null){
+    if(!config.enabled)return;
     const reward=await startBoost(newMember,config);
     if(reward.duplicate)return;
+    await syncBoosterRole(newMember,config.booster_role_id,true);
     await recordRpgMissionProgress({guildId:newMember.guild.id,userId:newMember.id,type:"boost"}).catch(error=>console.warn("[BOOSTERS] No se pudo actualizar el progreso de logros:",error.message));
     const count=newMember.guild.premiumSubscriptionCount??0;
     await publish(client,config.announcement_channel_id,"💎 ¡Nuevo booster!",renderMessage(config.boost_start_message||DEFAULT_START,newMember,count),newMember.id);
@@ -135,6 +157,7 @@ export async function handleBoosterMemberUpdate(oldMember,newMember,client) {
     }
     return;
   }
+  await syncBoosterRole(newMember,config?.booster_role_id,false);
   await endBoost(newMember,config,oldMember);
   await publish(client,config.announcement_channel_id,"💙 Gracias por tu apoyo",renderMessage(config.boost_end_message||DEFAULT_END,newMember,newMember.guild.premiumSubscriptionCount??0),newMember.id);
 }
@@ -142,7 +165,7 @@ export async function handleBoosterMemberUpdate(oldMember,newMember,client) {
 export async function handleBoosterMemberRemove(member,client) {
   if(!member.guild||member.user?.bot||!member.premiumSince)return;
   const config=await getConfig(member.guild.id);
-  if(!config?.enabled)return;
+  if(!config)return;
   await endBoost(member,config,member);
   await publish(client,config.announcement_channel_id,"💙 Gracias por tu apoyo",renderMessage(config.boost_end_message||DEFAULT_END,member,member.guild.premiumSubscriptionCount??0),member.id);
 }

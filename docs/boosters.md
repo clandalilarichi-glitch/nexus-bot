@@ -22,5 +22,7 @@ NEXUS BOT solicita únicamente: Ver canales, Añadir reacciones, Enviar mensajes
 ## Limitaciones
 - Discord debe entregar el evento de actualización del miembro para detectar el inicio o fin de un boost.
 - Los boosts anteriores a la activación del módulo no se reconstruyen retroactivamente.
-- No se asignan ni modifican roles: las recompensas son monedas y XP.
+- Puede asignar automáticamente un rol Booster configurable al iniciar un boost y retirarlo al finalizar.
+- Para ofrecer canales exclusivos, configura los permisos de esos canales para permitir acceso al rol Booster.
+- El bot necesita Gestionar roles y su rol más alto debe estar por encima del rol Booster.
 - La CI valida sintaxis; falta probar los eventos y recompensas en un servidor Discord real.
