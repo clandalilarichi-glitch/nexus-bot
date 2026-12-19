@@ -121,6 +121,27 @@ async function refreshReviewMessage(guild,confession){
   const description="**Estado:** "+status+"\n"+(confession.rejection_reason?"**Motivo:** "+confession.rejection_reason+"\n":"")+"\n**Autor (solo equipo):** <@"+confession.author_id+"> ("+confession.author_id+")\n\n"+confession.content;
   await message.edit({embeds:[makeEmbed("🕵️ Confesión #"+confession.id,description,confession.status==="published"?0x57f287:confession.status==="rejected"?ALERT:COLOR)],components:confession.status==="pending"?[reviewActionRow(confession.id)]:[],allowedMentions:{parse:[]}}).catch(()=>{});
 }
+function hasUntrustedReviewAccess(channel,guild,config){
+  const everyone=channel.permissionsFor(guild.roles.everyone);
+  if(everyone?.has(PermissionFlagsBits.ViewChannel)) return true;
+  const trustedRoles=new Set(config.staffRoleIds||[]);
+  for(const role of guild.roles.cache.values()){
+    if(role.id===guild.id||trustedRoles.has(role.id)) continue;
+    if(role.permissions.has(PermissionFlagsBits.Administrator)||role.permissions.has(PermissionFlagsBits.ManageGuild)||role.permissions.has(PermissionFlagsBits.ManageMessages)) continue;
+    if(channel.permissionsFor(role)?.has(PermissionFlagsBits.ViewChannel)) return true;
+  }
+  for(const overwrite of channel.permissionOverwrites?.cache?.values?.()||[]){
+    if(overwrite.type===1&&overwrite.id!==guild.client.user.id&&overwrite.allow.has(PermissionFlagsBits.ViewChannel)) return true;
+  }
+  return false;
+}
+function hasMissingStaffAccess(channel,guild,config){
+  for(const roleId of config.staffRoleIds||[]){
+    const role=guild.roles.cache.get(roleId);
+    if(!role||!channel.permissionsFor(role)?.has(PermissionFlagsBits.ViewChannel)) return true;
+  }
+  return false;
+}
 async function submitConfession(interaction,config,premium){
   await interaction.deferReply({ephemeral:true});
   if(!config.enabled) return interaction.editReply({embeds:[makeEmbed("Módulo desactivado","Activa Confesiones desde NEXUS CONTROL.",ALERT)],ephemeral:true});
