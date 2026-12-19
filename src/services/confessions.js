@@ -270,22 +270,22 @@ async function staffCommand(interaction,config,premium,subcommand){
   if(subcommand==="pendientes"){
     const limit=premium?50:15;
     const result=await pool.query("SELECT id,author_id,created_at FROM confessions WHERE guild_id=$1 AND status='pending' ORDER BY created_at ASC LIMIT $2",[interaction.guildId,limit]);
-    const description=(result.rows.map(row=>"**#"+row.id+"** · <@"+row.author_id+"> · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay confesiones pendientes.";
+    const description=(result.rows.map(row=>"**#"+row.id+"** · <@"+row.author_id+"> · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay confesiones pendientes.").slice(0,4000);
     return interaction.reply({embeds:[makeEmbed("🕵️ Cola de revisión",description)],ephemeral:true,allowedMentions:{parse:[]}});
   }
   if(subcommand==="historial"){
     const limit=premium?100:20;
     const result=await pool.query("SELECT id,status,created_at FROM confessions WHERE guild_id=$1 ORDER BY created_at DESC LIMIT $2",[interaction.guildId,limit]);
-    const description=(result.rows.map(row=>"**#"+row.id+"** · "+({pending:"Pendiente",published:"Publicada",rejected:"Rechazada"})[row.status]+" · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay confesiones en el historial.";
+    const description=(result.rows.map(row=>"**#"+row.id+"** · "+({pending:"Pendiente",published:"Publicada",rejected:"Rechazada"})[row.status]+" · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay confesiones en el historial.").slice(0,4000);
     return interaction.reply({embeds:[makeEmbed("📚 Historial de confesiones",description)],ephemeral:true});
   }
   if(subcommand==="estadisticas"){
     const result=await pool.query("SELECT status,COUNT(*)::int AS total FROM confessions WHERE guild_id=$1 GROUP BY status",[interaction.guildId]);
-    let description=result.rows.map(row=>"**"+({pending:"Pendientes",published:"Publicadas",rejected:"Rechazadas"})[row.status]+"**: "+row.total).join("\\n")||"Todavía no hay confesiones.";
+    let description=result.rows.map(row=>"**"+({pending:"Pendientes",published:"Publicadas",rejected:"Rechazadas"})[row.status]+"**: "+row.total).join("\n")||"Todavía no hay confesiones.";
     if(premium){
       const metrics=await pool.query("SELECT COUNT(*) FILTER(WHERE status='published')::int AS published,AVG(EXTRACT(EPOCH FROM (published_at-created_at))/60) FILTER(WHERE status='published' AND published_at IS NOT NULL) AS avg_minutes,COUNT(*) FILTER(WHERE created_at>NOW()-INTERVAL '7 days')::int AS last_week FROM confessions WHERE guild_id=$1",[interaction.guildId]);
       const row=metrics.rows[0]||{};
-      description+="\\n\\n**Publicadas:** "+(row.published||0)+"\\n**Media hasta publicación:** "+(row.avg_minutes===null||row.avg_minutes===undefined?"—":Math.round(Number(row.avg_minutes))+" min")+"\\n**Enviadas en 7 días:** "+(row.last_week||0);
+      description+="\n\n**Publicadas:** "+(row.published||0)+"\n**Media hasta publicación:** "+(row.avg_minutes===null||row.avg_minutes===undefined?"—":Math.round(Number(row.avg_minutes))+" min")+"\n**Enviadas en 7 días:** "+(row.last_week||0);
     }
     return interaction.reply({embeds:[makeEmbed("📊 Estadísticas de confesiones",description)],ephemeral:true});
   }
