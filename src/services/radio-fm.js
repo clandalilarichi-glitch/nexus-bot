@@ -11,7 +11,7 @@ export const radioFmCommandDefinitions = [
     .addSubcommand(s => s.setName("play").setDescription("Escuchar una emisora guardada.").addStringOption(o => o.setName("emisora").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)))
     .addSubcommand(s => s.setName("list").setDescription("Mostrar las emisoras guardadas."))
     .addSubcommand(s => s.setName("add").setDescription("Añadir una emisora al catálogo del servidor.").addStringOption(o => o.setName("nombre").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)).addStringOption(o => o.setName("url").setDescription("URL pública del stream de radio (HTTPS recomendado).").setRequired(true).setMaxLength(500)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild))
-    .addSubcommand(s => s.setName("remove").setDescription("Eliminar una emisora del catálogo.").addStringOption(o => o.setName("nombre").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild))
+    .addSubcommand(s => s.setName("remove").setDescription("Eliminar una emisora del catálogo.").addStringOption(o => o.setName("nombre").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)))
     .addSubcommand(s => s.setName("now").setDescription("Mostrar la emisora que está sonando."))
     .addSubcommand(s => s.setName("stop").setDescription("Detener Radio FM."))
     .addSubcommand(s => s.setName("favorite").setDescription("Guardar una emisora en tus favoritos.").addStringOption(o => o.setName("emisora").setDescription("Nombre de la emisora.").setRequired(true).setMaxLength(80)))
@@ -75,6 +75,7 @@ export async function handleRadioFmInteraction(interaction) {
   try {
     const settings = await pool.query("SELECT enabled FROM radio_fm_settings WHERE guild_id = $1", [interaction.guildId]);
     if (settings.rows[0]?.enabled === false) return reply(interaction, "El módulo Radio FM está desactivado en este servidor.");
+    if ((sub === "add" || sub === "remove") && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return reply(interaction, "Necesitas el permiso Gestionar servidor para modificar el catálogo.");
     if (sub === "add") {
       const name = interaction.options.getString("nombre", true).trim();
       const url = await validateStreamUrl(interaction.options.getString("url", true).trim());
