@@ -233,7 +233,10 @@ async function submitInfo(i,id){
   if(!row){await i.editReply(reply("⚠️ Solicitud no disponible","No existe una solicitud pendiente con ese ID.","#e0a12b"));return;}
   const message=i.fields.getTextInputValue("message").trim();
   const user=await i.client.users.fetch(row.requester_id).catch(()=>null);
-  await user?.send({embeds:[makeEmbed("📨 Información adicional solicitada","El equipo de **"+i.guild.name+"** necesita más información para tu solicitud #"+id+":\n\n"+message,c?.embed_config)]}).catch(()=>{});
+  const representative=await i.client.users.fetch(row.representative_user_id).catch(()=>null);
+  const notice={embeds:[makeEmbed("📨 Información adicional solicitada","El equipo de **"+i.guild.name+"** necesita más información para tu solicitud #"+id+":\\n\\n"+message,c?.embed_config)]};
+  await user?.send(notice).catch(()=>{});
+  if(representative&&representative.id!==user?.id)await representative.send(notice).catch(()=>{});
   await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'information_requested',$3::jsonb)",[id,i.user.id,JSON.stringify({message})]);
   await i.editReply(reply("✅ Solicitud enviada","Se ha enviado el mensaje al solicitante."));
 }
