@@ -38,10 +38,10 @@ async function canManage(i, config) {
 const panelComponents = () => [new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId("nexus_affiliation_apply").setLabel("Solicitar afiliación").setEmoji("🤝").setStyle(ButtonStyle.Primary)
 )];
-const reviewComponents = id => [new ActionRowBuilder().addComponents(
-  new ButtonBuilder().setCustomId("nexus_affiliation_approve:"+id).setLabel("Aprobar").setStyle(ButtonStyle.Success),
-  new ButtonBuilder().setCustomId("nexus_affiliation_reject:"+id).setLabel("Rechazar").setStyle(ButtonStyle.Danger),
-  new ButtonBuilder().setCustomId("nexus_affiliation_info:"+id).setLabel("Solicitar información").setStyle(ButtonStyle.Secondary)
+const reviewComponents = (id, side = "requester") => [new ActionRowBuilder().addComponents(
+  new ButtonBuilder().setCustomId("nexus_affiliation_approve:"+id+":"+side).setLabel("Aprobar").setStyle(ButtonStyle.Success),
+  new ButtonBuilder().setCustomId("nexus_affiliation_reject:"+id+":"+side).setLabel("Rechazar").setStyle(ButtonStyle.Danger),
+  new ButtonBuilder().setCustomId("nexus_affiliation_info:"+id+":"+side).setLabel("Solicitar información").setStyle(ButtonStyle.Secondary)
 )];
 export async function applyAffiliationsControlConfig(guildId, config, updatedAt) {
   const old = (await pool.query("SELECT control_updated_at FROM affiliations_settings WHERE guild_id=$1",[guildId])).rows[0];
@@ -110,42 +110,88 @@ async function submitApplication(i) {
   }
   const review=config.review_channel_id?await i.guild.channels.fetch(config.review_channel_id).catch(()=>null):null;
   if(!review?.isTextBased()||review.isDMBased()){await i.editReply(reply("⚠️ Falta el canal de revisión","Configura un canal privado de revisión en NEXUS CONTROL.","#e0a12b"));return;}
+  const partnerGuild=serverId?await i.client.guilds.fetch(serverId).catch(()=>null):null;
+  const partnerConfig=partnerGuild?await getConfig(serverId):null;
+  const requiresPartnerApproval=!!(partnerGuild&&partnerConfig?.enabled&&partnerConfig.review_channel_id);
+  const partnerReview=requiresPartnerApproval?await partnerGuild.channels.fetch(partnerConfig.review_channel_id).catch(()=>null):null;
+  if(requiresPartnerApproval&&(!partnerReview?.isTextBased()||partnerReview.isDMBased())){
+    await i.editReply(reply("⚠️ Revisión del otro servidor no disponible","El servidor destinatario tiene Afiliaciones activado, pero su canal de revisión no está disponible. Pide que revise su configuración.","#e0a12b"));return;
+  }
   const row=(await pool.query(`
-    INSERT INTO affiliations_applications(guild_id,requester_id,server_name,invite_url,representative_user_id,server_id,proposal)
-    VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *
-  `,[i.guildId,i.user.id,name,invite.toString(),representative,serverId||null,proposal])).rows[0];
+    INSERT INTO affiliations_applications(guild_id,requester_id,server_name,invite_url,representative_user_id,server_id,proposal,requires_partner_approval)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
+  `,[i.guildId,i.user.id,name,invite.toString(),representative,serverId||null,proposal,requiresPartnerApproval])).rows[0];
   try{
-    await review.send({embeds:[makeEmbed("📨 Nueva solicitud de afiliación #"+row.id,
-      "**Servidor:** "+name+"\n**Invitación:** "+invite.toString()+"\n**Representante:** <@"+representative+">\n**ID servidor:** "+(serverId||"No indicado")+"\n\n**Propuesta:**\n"+proposal,config.embed_config)],
-      components:reviewComponents(row.id),allowedMentions:{parse:[],users:[representative]}});
-    await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'submitted',$3::jsonb)",[row.id,i.user.id,JSON.stringify({reviewChannelId:review.id})]);
-    await i.editReply(reply("✅ Solicitud enviada","Tu solicitud de afiliación se ha enviado al equipo para su revisión."));
+    const description="**Servidor solicitante:** "+i.guild.name+"\\n**Comunidad propuesta:** "+name+"\\n**Invitación:** "+invite.toString()+"\\n**Representante:** <@"+representative+">\\n**ID servidor destinatario:** "+(serverId||"No indicado")+"\\n\\n**Propuesta:**\\n"+proposal;
+    if(requiresPartnerApproval){
+      const partnerMessage=await partnerReview.send({embeds:[makeEmbed("📨 Solicitud de afiliación recibida #"+row.id,description,partnerConfig.embed_config)],components:reviewComponents(row.id,"partner"),allowedMentions:{parse:[],users:[representative]}});
+      await pool.query("UPDATE affiliations_applications SET partner_review_message_id=$2 WHERE id=$1",[row.id,partnerMessage.id]);
+    }
+    await review.send({embeds:[makeEmbed("📨 Nueva solicitud de afiliación #"+row.id,description,config.embed_config)],
+      components:reviewComponents(row.id,"requester"),allowedMentions:{parse:[],users:[representative]}});
+    await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'submitted',$3::jsonb)",[row.id,i.user.id,JSON.stringify({reviewChannelId:review.id,partnerGuildId:requiresPartnerApproval?serverId:null,requiresPartnerApproval})]);
+    await i.editReply(reply("✅ Solicitud enviada",requiresPartnerApproval?"La solicitud se ha enviado a ambos equipos. Necesita la aprobación de los dos servidores.":"Tu solicitud de afiliación se ha enviado al equipo para su revisión."));
   }catch(error){
     await pool.query("DELETE FROM affiliations_applications WHERE id=$1",[row.id]);
     console.error("[AFILIACIONES] No se pudo enviar la solicitud:",error);
-    await i.editReply(reply("⚠️ No se pudo enviar","Comprueba los permisos del bot en el canal de revisión.","#e05252"));
+    await i.editReply(reply("⚠️ No se pudo enviar","Comprueba los permisos del bot en los canales de revisión.","#e05252"));
   }
 }
-async function reviewAction(i,id,action) {
+async function reviewAction(i,id,action,side="requester") {
   await i.deferReply({ephemeral:true});
-  const config=await getConfig(i.guildId);
+  const application=(await pool.query("SELECT * FROM affiliations_applications WHERE id=$1",[id])).rows[0];
+  if(!application||application.status!=="pending"){await i.editReply(reply("⚠️ Solicitud no disponible","La solicitud ya fue revisada o no existe.","#e0a12b"));return;}
+  const expectedGuild=side==="partner"?application.server_id:application.guild_id;
+  if(!expectedGuild||i.guildId!==expectedGuild){await i.editReply(reply("🔒 Solicitud no válida","Esta revisión no corresponde a este servidor.","#e05252"));return;}
+  const config=await getConfig(expectedGuild);
   if(!await canManage(i,config)){await i.editReply(reply("🔒 Acceso restringido","No tienes permisos para revisar afiliaciones.","#e05252"));return;}
-  const status=action==="approve"?"approved":"rejected";
-  const row=(await pool.query("UPDATE affiliations_applications SET status=$3,reviewed_by=$4,updated_at=NOW() WHERE id=$1 AND guild_id=$2 AND status='pending' RETURNING *",[id,i.guildId,status,i.user.id])).rows[0];
-  if(!row){await i.editReply(reply("⚠️ Solicitud no disponible","La solicitud ya fue revisada o no existe.","#e0a12b"));return;}
-  await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,$3,$4::jsonb)",[id,i.user.id,status,JSON.stringify({})]);
-  const embed=makeEmbed(action==="approve"?"✅ Afiliación aprobada":"❌ Afiliación rechazada",
-    "**Servidor:** "+row.server_name+"\n**Revisado por:** <@"+i.user.id+">\n**Invitación:** "+row.invite_url,config?.embed_config);
-  const channel=config?.announcement_channel_id?await i.guild.channels.fetch(config.announcement_channel_id).catch(()=>null):null;
-  if(action==="approve"&&channel?.isTextBased()&&!channel.isDMBased()) await channel.send({embeds:[embed],allowedMentions:{parse:[]}});
+  if(action==="reject"){
+    const row=(await pool.query("UPDATE affiliations_applications SET status='rejected',reviewed_by=$2,updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *",[id,i.user.id])).rows[0];
+    if(!row){await i.editReply(reply("⚠️ Solicitud no disponible","Otra persona ya ha revisado esta solicitud.","#e0a12b"));return;}
+    await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'rejected',$3::jsonb)",[id,i.user.id,JSON.stringify({side,guildId:i.guildId})]);
+    const requesterGuild=await i.client.guilds.fetch(row.guild_id).catch(()=>null);
+    const requesterConfig=await getConfig(row.guild_id);
+    const partnerGuild=row.server_id?await i.client.guilds.fetch(row.server_id).catch(()=>null):null;
+    const notice=makeEmbed("❌ Afiliación rechazada","La solicitud de **"+row.server_name+"** ha sido rechazada por el equipo de **"+i.guild.name+"**.",config?.embed_config);
+    for(const [g,cfg] of [[requesterGuild,requesterConfig],[partnerGuild,config]]){
+      const ch=g&&cfg?.announcement_channel_id?await g.channels.fetch(cfg.announcement_channel_id).catch(()=>null):null;
+      if(ch?.isTextBased()&&!ch.isDMBased())await ch.send({embeds:[notice],allowedMentions:{parse:[]}});
+    }
+    const applicant=await i.client.users.fetch(row.requester_id).catch(()=>null);
+    await applicant?.send({embeds:[notice]}).catch(()=>{});
+    await i.message.edit({embeds:[notice],components:[]}).catch(()=>{});
+    await i.editReply(reply("✅ Revisión completada","La solicitud #"+id+" ha sido rechazada."));
+    return;
+  }
+  const column=side==="partner"?"partner_approved_by":"requester_approved_by";
+  const updated=(await pool.query("UPDATE affiliations_applications SET "+column+"=$2,updated_at=NOW() WHERE id=$1 AND status='pending' AND "+column+" IS NULL RETURNING *",[id,i.user.id])).rows[0];
+  if(!updated){await i.editReply(reply("⚠️ Aprobación ya registrada","Este equipo ya había aprobado la solicitud.","#e0a12b"));return;}
+  await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'approved_by_server',$3::jsonb)",[id,i.user.id,JSON.stringify({side,guildId:i.guildId})]);
+  const complete=!updated.requires_partner_approval||!!(updated.requester_approved_by&&updated.partner_approved_by);
+  if(!complete){
+    await i.message.edit({components:[]}).catch(()=>{});
+    await i.editReply(reply("✅ Aprobación registrada","El equipo de este servidor ha aprobado la solicitud. Falta la aprobación del otro servidor."));
+    return;
+  }
+  const row=(await pool.query("UPDATE affiliations_applications SET status='approved',reviewed_by=$2,updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *",[id,i.user.id])).rows[0];
+  if(!row){await i.editReply(reply("ℹ️ Solicitud actualizada","La solicitud ya ha completado su revisión."));return;}
+  await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'approved',$3::jsonb)",[id,i.user.id,JSON.stringify({bothServers:!!row.requires_partner_approval})]);
+  const requesterGuild=await i.client.guilds.fetch(row.guild_id).catch(()=>null);
+  const requesterConfig=await getConfig(row.guild_id);
+  const partnerGuild=row.server_id?await i.client.guilds.fetch(row.server_id).catch(()=>null):null;
+  const embed=makeEmbed("✅ Afiliación aprobada","**Comunidad:** "+row.server_name+"\\n**Solicitante:** "+(requesterGuild?.name||"Servidor solicitante")+"\\n**Invitación:** "+row.invite_url,config?.embed_config);
+  const partnerFinalConfig=row.server_id?await getConfig(row.server_id):null;
+  for(const [g,cfg] of [[requesterGuild,requesterConfig],[partnerGuild,partnerFinalConfig]]){
+    const ch=g&&cfg?.announcement_channel_id?await g.channels.fetch(cfg.announcement_channel_id).catch(()=>null):null;
+    if(ch?.isTextBased()&&!ch.isDMBased())await ch.send({embeds:[embed],allowedMentions:{parse:[]}});
+  }
   const applicant=await i.client.users.fetch(row.requester_id).catch(()=>null);
   const rep=await i.client.users.fetch(row.representative_user_id).catch(()=>null);
-  const notice={embeds:[makeEmbed(action==="approve"?"✅ Afiliación aprobada":"❌ Afiliación rechazada",
-    "La solicitud para **"+row.server_name+"** en **"+i.guild.name+"** ha sido "+(action==="approve"?"aprobada.":"rechazada."),config?.embed_config)]};
+  const notice={embeds:[embed]};
   await applicant?.send(notice).catch(()=>{});
-  if(rep&&rep.id!==applicant?.id) await rep.send(notice).catch(()=>{});
+  if(rep&&rep.id!==applicant?.id)await rep.send(notice).catch(()=>{});
   await i.message.edit({embeds:[embed],components:[]}).catch(()=>{});
-  await i.editReply(reply("✅ Revisión completada","La solicitud #"+id+" ha sido "+(action==="approve"?"aprobada.":"rechazada.")));
+  await i.editReply(reply("✅ Revisión completada","La afiliación #"+id+" ha sido aprobada"+(row.requires_partner_approval?" por ambos servidores.":".")));
 }
 async function showInfoModal(i,id){
   const m=new ModalBuilder().setCustomId("nexus_affiliation_info_modal:"+id).setTitle("Solicitar información");
@@ -203,9 +249,9 @@ export async function handleAffiliationsInteraction(i){
   if(i.isChatInputCommand()&&i.commandName==="afiliaciones"){await managementCommand(i);return;}
   if(i.isButton()&&i.customId==="nexus_affiliation_apply"){const c=await getConfig(i.guildId);if(!c?.enabled)return i.reply(reply("⚠️ No disponible","Afiliaciones está desactivado.","#e0a12b"));await showApplicationModal(i);return;}
   if(i.isModalSubmit()&&i.customId==="nexus_affiliation_application"){await submitApplication(i);return;}
-  if(i.isButton()&&i.customId.startsWith("nexus_affiliation_info:")){const id=i.customId.split(":")[1];const c=await getConfig(i.guildId);if(!await canManage(i,c))return i.reply(reply("🔒 Acceso restringido","No tienes permisos.","#e05252"));await showInfoModal(i,id);return;}
+  if(i.isButton()&&i.customId.startsWith("nexus_affiliation_info:")){const [,id,side="requester"]=i.customId.split(":");const app=(await pool.query("SELECT * FROM affiliations_applications WHERE id=$1",[id])).rows[0];const target=side==="partner"?app?.server_id:app?.guild_id;const c=target?await getConfig(target):null;if(!app||i.guildId!==target||!await canManage(i,c))return i.reply(reply("🔒 Acceso restringido","No tienes permisos.","#e05252"));await showInfoModal(i,id);return;}
   if(i.isModalSubmit()&&i.customId.startsWith("nexus_affiliation_info_modal:")){await submitInfo(i,i.customId.split(":")[1]);return;}
-  if(i.isButton()&&i.customId.startsWith("nexus_affiliation_approve:")){await reviewAction(i,i.customId.split(":")[1],"approve");return;}
-  if(i.isButton()&&i.customId.startsWith("nexus_affiliation_reject:")){await reviewAction(i,i.customId.split(":")[1],"reject");return;}
+  if(i.isButton()&&i.customId.startsWith("nexus_affiliation_approve:")){const [,id,side="requester"]=i.customId.split(":");await reviewAction(i,id,"approve",side);return;}
+  if(i.isButton()&&i.customId.startsWith("nexus_affiliation_reject:")){const [,id,side="requester"]=i.customId.split(":");await reviewAction(i,id,"reject",side);return;}
  }catch(error){console.error("[AFILIACIONES] Error:",error);const p=reply("⚠️ No se pudo completar la acción","Comprueba los permisos del bot y vuelve a intentarlo.","#e05252");if(i.deferred||i.replied)await i.followUp(p).catch(()=>{});else await i.reply(p).catch(()=>{});}
 }
