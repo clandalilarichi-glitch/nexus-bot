@@ -16,6 +16,75 @@ if (missingVariables.length > 0) {
   );
 }
 
+const defaultLavalinkNodes = [
+  {
+    identifier: "triniumhost-v4",
+    host: "lavalink-v4.triniumhost.com",
+    port: 443,
+    password: "free",
+    secure: true
+  },
+  {
+    identifier: "serenetia-v4",
+    host: "lavalinkv4.serenetia.com",
+    port: 443,
+    password: "https://dsc.gg/ajidevserver",
+    secure: true
+  },
+  {
+    identifier: "zenlerk-v4",
+    host: "llssl.zenlerk.com",
+    port: 443,
+    password: "zenlerklavalink1",
+    secure: true
+  }
+];
+
+function resolveLavalinkNodes() {
+  const configuredNodes = process.env.LAVALINK_NODES?.trim();
+  if (configuredNodes) {
+    let parsed;
+    try {
+      parsed = JSON.parse(configuredNodes);
+    } catch {
+      throw new Error("LAVALINK_NODES debe ser un JSON válido con una lista de nodos Lavalink.");
+    }
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      throw new Error("LAVALINK_NODES debe contener al menos un nodo.");
+    }
+    return parsed.map((node, index) => {
+      const host = String(node.host ?? "").trim();
+      const password = String(node.password ?? "").trim();
+      const port = Number(node.port ?? 443);
+      if (!host || !password || !Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error(`El nodo Lavalink número ${index + 1} tiene datos incompletos.`);
+      }
+      return {
+        identifier: String(node.identifier ?? `custom-${index + 1}`),
+        host,
+        port,
+        password,
+        secure: node.secure !== false
+      };
+    });
+  }
+
+  const legacyHost = process.env.LAVALINK_HOST?.trim();
+  if (legacyHost) {
+    return [{
+      identifier: "legacy-custom",
+      host: legacyHost,
+      port: Number(process.env.LAVALINK_PORT || 443),
+      password: process.env.LAVALINK_PASSWORD?.trim() || "",
+      secure: process.env.LAVALINK_SECURE
+        ? process.env.LAVALINK_SECURE.trim().toLowerCase() === "true"
+        : true
+    }].filter(node => node.password);
+  }
+
+  return defaultLavalinkNodes;
+}
+
 export const env = Object.freeze({
   discordToken: process.env.DISCORD_TOKEN.trim(),
   clientId: process.env.CLIENT_ID.trim(),
@@ -26,10 +95,7 @@ export const env = Object.freeze({
   defaultLanguage: process.env.DEFAULT_LANGUAGE?.trim() || "es",
   defaultTimezone: process.env.DEFAULT_TIMEZONE?.trim() || "Europe/Madrid",
   nodeEnv: process.env.NODE_ENV?.trim() || "production",
-  lavalinkHost: process.env.LAVALINK_HOST?.trim() || "",
-  lavalinkPort: Number(process.env.LAVALINK_PORT || 2333),
-  lavalinkPassword: process.env.LAVALINK_PASSWORD?.trim() || "",
-  lavalinkSecure: process.env.LAVALINK_SECURE?.trim().toLowerCase() === "true",
+  lavalinkNodes: resolveLavalinkNodes(),
   lavalinkClientName: process.env.LAVALINK_CLIENT_NAME?.trim() || "NEXUS-BOT/1.0",
   controlMusicConfigUrl: process.env.CONTROL_MUSIC_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/music-config",
   controlRadioFmConfigUrl: process.env.CONTROL_RADIO_FM_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/radio-fm-config"

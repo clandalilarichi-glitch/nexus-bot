@@ -71,18 +71,20 @@ async function getStation(guildId, name) {
 }
 
 export function armAlwaysOnStreamRecovery(player, guildId, station) {
+  if (player.radioRecoveryTimer) clearTimeout(player.radioRecoveryTimer);
+  player.radioRecoveryTimer = null;
   const scheduleRecovery = async () => {
+    if (player.radioRecoveryTimer) return;
     const state = await pool.query(
-      `SELECT r.enabled, r.always_on, g.premium_status
-       FROM radio_fm_settings r JOIN guild_settings g ON g.guild_id = r.guild_id
-       WHERE r.guild_id = $1`,
+      "SELECT r.enabled, r.always_on, g.premium_status FROM radio_fm_settings r JOIN guild_settings g ON g.guild_id = r.guild_id WHERE r.guild_id = $1",
       [guildId]
     );
     const active = state.rows[0]?.enabled === true &&
       state.rows[0]?.always_on === true &&
       state.rows[0]?.premium_status === "premium_permanent";
     if (!active || player.mode !== "radio" || player.radioStationId !== station.id) return;
-    const timer = setTimeout(async () => {
+    player.radioRecoveryTimer = setTimeout(async () => {
+      player.radioRecoveryTimer = null;
       if (player.mode !== "radio" || player.radioStationId !== station.id) return;
       try {
         const loaded = await loadTracks(station.stream_url);
@@ -91,15 +93,14 @@ export function armAlwaysOnStreamRecovery(player, guildId, station) {
         player.current = track;
         await playEncoded(player, track.encoded, "radio");
       } catch (error) {
-        console.error(`[RADIO FM] Se reintentará la emisora ${station.name}:`, error.message);
+        console.error("[RADIO FM] Se reintentará la emisora " + station.name + ":", error.message);
         void scheduleRecovery();
       }
     }, 5000);
-    timer.unref?.();
+    player.radioRecoveryTimer.unref?.();
   };
   player.onTrackEnd = scheduleRecovery;
 }
-
 export async function handleRadioFmInteraction(interaction) {
   if (!interaction.isChatInputCommand() || interaction.commandName !== "radio") return;
   if (!interaction.guildId) return reply(interaction, "Radio FM solo está disponible dentro de un servidor.");
