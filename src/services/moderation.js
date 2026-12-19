@@ -395,10 +395,10 @@ async function handleModerationCommand(interaction) {
     }
 
     if (action === "warn" && runtimeConfig?.warningsDmEnabled) {
-      await user.send({ embeds: [buildModerationEmbed({ action: "warn", target: user.tag, moderator: interaction.user.tag, reason, guildName: interaction.guild.name })] }).catch(() => {});
+      await user.send({ embeds: [buildModerationEmbed({ action: "warn", target: user.tag, moderator: interaction.user.tag, reason, guildName: interaction.guild.name }).setDescription("Has recibido una advertencia de moderación en " + interaction.guild.name + ".")] }).catch(() => {});
     } else if (["kick", "timeout", "ban", "tempban"].includes(action) && runtimeConfig?.sanctionsDmEnabled) {
       const durationText = action === "tempban" ? " Duración: " + (interaction.options.getInteger("duracion") || runtimeConfig?.temporaryBanDurationMinutes || 1440) + " minutos." : "";
-      await user.send({ embeds: [buildModerationEmbed({ action, target: user.tag, moderator: interaction.user.tag, reason, durationMinutes: action === "tempban" ? (interaction.options.getInteger("duracion") || runtimeConfig?.temporaryBanDurationMinutes || 1440) : null, guildName: interaction.guild.name })] }).catch(() => {});
+      await user.send({ embeds: [buildModerationEmbed({ action, target: user.tag, moderator: interaction.user.tag, reason, durationMinutes: action === "tempban" ? (interaction.options.getInteger("duracion") || runtimeConfig?.temporaryBanDurationMinutes || 1440) : null, guildName: interaction.guild.name }).setDescription("Se va a aplicar una medida de moderación en " + interaction.guild.name + ".")] }).catch(() => {});
     }
 
     let durationMinutes = null;
