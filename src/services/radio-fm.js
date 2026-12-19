@@ -70,7 +70,7 @@ async function getStation(guildId, name) {
   return result.rows[0] ?? null;
 }
 
-function armAlwaysOnStreamRecovery(player, guildId, station) {
+export function armAlwaysOnStreamRecovery(player, guildId, station) {
   const scheduleRecovery = async () => {
     const state = await pool.query(
       `SELECT r.enabled, r.always_on, g.premium_status
