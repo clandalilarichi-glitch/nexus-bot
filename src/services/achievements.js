@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 
@@ -93,7 +94,7 @@ async function listMissions(interaction, achievementsOnly) {
     [targetUser.id,dailyKey,weeklyKey,selectedType,isPremium]
   );
   if (!result.rowCount) {
-    await interaction.reply({
+    await replyEmbed(interaction, {
       content: achievementsOnly
         ? "Todavía no hay logros disponibles para este servidor."
         : "No hay desafíos activos con ese filtro.",
@@ -127,7 +128,7 @@ async function listMissions(interaction, achievementsOnly) {
     });
   }
   if (result.rowCount > 10) embed.setFooter({ text: "Mostrando 10 de " + result.rowCount + ". Consulta el resto en NEXUS CONTROL." });
-  await interaction.reply({ embeds: [embed], ephemeral: true });
+  await replyEmbed(interaction, { embeds: [embed], ephemeral: true });
 }
 
 async function listTitles(interaction) {
@@ -140,7 +141,7 @@ async function listTitles(interaction) {
     .setColor(0xf1c40f)
     .setTitle("🎖️ Títulos de " + targetUser.username)
     .setDescription(result.rowCount ? result.rows.map(row => "• **" + row.title + "**").join("\n") : "Todavía no ha desbloqueado ningún título.");
-  await interaction.reply({ embeds: [embed], ephemeral: true });
+  await replyEmbed(interaction, { embeds: [embed], ephemeral: true });
 }
 
 async function listCollections(interaction) {
@@ -169,7 +170,7 @@ async function listCollections(interaction) {
   );
   const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("📚 Colecciones de " + targetUser.username)
     .setDescription(lines.length ? lines.join("\n\n") : "Todavía no hay colecciones configuradas.");
-  await interaction.reply({embeds:[embed],ephemeral:true});
+  await replyEmbed(interaction, {embeds:[embed],ephemeral:true});
 }
 
 async function listTopAchievements(interaction) {
@@ -191,7 +192,7 @@ async function listTopAchievements(interaction) {
   const lines = result.rows.map((row,index) => (index+1) + ". <@" + row.user_id + "> · **" + row.unlocked + "** logros");
   const embed = new EmbedBuilder().setColor(0xf1c40f).setTitle("🏆 Ranking global de logros")
     .setDescription(lines.length ? lines.join("\n") : "Todavía no hay logros desbloqueados.");
-  await interaction.reply({embeds:[embed],ephemeral:false});
+  await replyEmbed(interaction, {embeds:[embed],ephemeral:false});
 }
 
 export async function handleAchievementsInteraction(interaction) {
@@ -206,7 +207,7 @@ export async function handleAchievementsInteraction(interaction) {
   } catch (error) {
     console.error("[LOGROS Y DESAFÍOS] Error procesando el comando:", error);
     const message = "No se pudo consultar el progreso. Inténtalo de nuevo más tarde.";
-    if (interaction.replied || interaction.deferred) await interaction.followUp({ content: message, ephemeral: true }).catch(() => {});
-    else await interaction.reply({ content: message, ephemeral: true }).catch(() => {});
+    if (interaction.replied || interaction.deferred) await followUpEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+    else await replyEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
   }
 }
