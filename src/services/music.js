@@ -33,7 +33,7 @@ async function getMusicSettings(guildId) {
     pool.query("SELECT premium_status FROM guild_settings WHERE guild_id = $1", [guildId])
   ]);
   return {
-    enabled: settings.rows[0]?.enabled !== false,
+    enabled: settings.rows[0]?.enabled === true,
     maxPlaylistTracks: premium.rows[0]?.premium_status === "premium_permanent" ? 500 : 100
   };
 }
