@@ -224,9 +224,6 @@ client.once("ready", async (readyClient) => {
 
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
-  if (partnersSyncTimer) clearInterval(partnersSyncTimer);
-  if (partnersRenewalTimer) clearInterval(partnersRenewalTimer);
-  if (alliancesSyncTimer) clearInterval(alliancesSyncTimer);
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
   if (economySyncTimer) clearInterval(economySyncTimer);
   ticketsSweepTimer = setInterval(() => { void processInactiveTickets(client).catch(error => console.error("[TICKETS] Error revisando inactividad:", error)); }, 60 * 1000);
