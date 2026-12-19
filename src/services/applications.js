@@ -9,6 +9,7 @@ import { getGuildSettings } from "../database/guilds.js";
 const COLOR = 0x5865f2;
 const ALERT = 0xed4245;
 const configs = new Map();
+let processingApplicationReminders = false;
 const DEFAULT_QUESTIONS = [
   "¿Por qué quieres formar parte del equipo?",
   "¿Qué experiencia tienes relacionada con este puesto?",
@@ -256,7 +257,7 @@ async function submitApplication(interaction, config, positionId) {
 async function takeApplication(interaction, application, config) {
   if (["accepted","rejected","closed"].includes(application.status)) return interaction.reply({ embeds:[makeEmbed("Caso cerrado","Esta postulación ya está cerrada.",ALERT)],ephemeral:true });
   if (application.assigned_to && application.assigned_to !== interaction.user.id) return interaction.reply({ embeds:[makeEmbed("Caso asignado","Otro miembro del equipo ya está gestionando esta postulación.",ALERT)],ephemeral:true });
-  const updated = await pool.query("UPDATE applications SET status='claimed',assigned_to=$2,updated_at=NOW() WHERE id=$1 AND status IN ('open','claimed','interview') AND (assigned_to IS NULL OR assigned_to=$2) RETURNING *",[application.id,interaction.user.id]);
+  const updated = await pool.query("UPDATE applications SET status=CASE WHEN status='interview' THEN 'interview' ELSE 'claimed' END,assigned_to=$2,updated_at=NOW() WHERE id=$1 AND status IN ('open','claimed','interview') AND (assigned_to IS NULL OR assigned_to=$2) RETURNING *",[application.id,interaction.user.id]);
   if (!updated.rowCount) return interaction.reply({ embeds:[makeEmbed("Caso actualizado","Otro moderador ha cambiado esta postulación antes que tú.",ALERT)],ephemeral:true });
   await addEvent(application.id,interaction.user.id,"claimed",{});
   await refreshApplicationMessage(interaction.guild,updated.rows[0]);
@@ -406,20 +407,34 @@ async function handleApplicationRejectModal(interaction, config) {
 }
 
 export async function processApplicationInterviewReminders(client) {
-  const due = await pool.query("SELECT * FROM applications WHERE status='interview' AND interview_reminder_sent=FALSE AND interview_reminder_at IS NOT NULL AND interview_reminder_at<=NOW() ORDER BY interview_reminder_at LIMIT 100");
-  for (const application of due.rows) {
-    const guild = client.guilds.cache.get(application.guild_id);
-    if (!guild) continue;
-    const channel = await guild.channels.fetch(application.channel_id).catch(() => null);
-    if (!channel?.isTextBased()) continue;
-    try {
-      await channel.send({ embeds:[makeEmbed("⏰ Recordatorio de entrevista","La entrevista de la postulación **#" + application.id + "** está programada para <t:" + Math.floor(new Date(application.interview_at).getTime()/1000) + ":R>. Solicitante: <@" + application.user_id + ">")],allowedMentions:{users:[application.user_id]} });
-      await pool.query("UPDATE applications SET interview_reminder_sent=TRUE,updated_at=NOW() WHERE id=$1",[application.id]);
-    } catch (error) {
-      console.error("[POSTULACIONES] No se pudo enviar recordatorio; se reintentará:",error);
+  if (processingApplicationReminders) return 0;
+  processingApplicationReminders = true;
+  try {
+    const due = await pool.query("SELECT * FROM applications WHERE status='interview' AND interview_reminder_sent=FALSE AND interview_reminder_at IS NOT NULL AND interview_reminder_at<=NOW() ORDER BY interview_reminder_at LIMIT 100");
+    for (const application of due.rows) {
+      const guild = client.guilds.cache.get(application.guild_id);
+      if (!guild) {
+        await pool.query("UPDATE applications SET interview_reminder_sent=TRUE,updated_at=NOW() WHERE id=$1 AND interview_reminder_sent=FALSE",[application.id]);
+        console.warn("[POSTULACIONES] Se omitió el recordatorio #" + application.id + ": el bot ya no está en el servidor.");
+        continue;
+      }
+      const channel = await guild.channels.fetch(application.channel_id).catch(() => null);
+      if (!channel?.isTextBased()) {
+        await pool.query("UPDATE applications SET interview_reminder_sent=TRUE,updated_at=NOW() WHERE id=$1 AND interview_reminder_sent=FALSE",[application.id]);
+        console.warn("[POSTULACIONES] Se omitió el recordatorio #" + application.id + ": el canal privado ya no existe.");
+        continue;
+      }
+      try {
+        await channel.send({ embeds:[makeEmbed("⏰ Recordatorio de entrevista","La entrevista de la postulación **#" + application.id + "** está programada para <t:" + Math.floor(new Date(application.interview_at).getTime()/1000) + ":R>. Solicitante: <@" + application.user_id + ">")],allowedMentions:{users:[application.user_id]} });
+        await pool.query("UPDATE applications SET interview_reminder_sent=TRUE,updated_at=NOW() WHERE id=$1 AND interview_reminder_sent=FALSE",[application.id]);
+      } catch (error) {
+        console.error("[POSTULACIONES] No se pudo enviar recordatorio; se reintentará:",error);
+      }
     }
+    return due.rowCount;
+  } finally {
+    processingApplicationReminders = false;
   }
-  return due.rowCount;
 }
 
 export async function handleApplicationsInteraction(interaction) {
