@@ -38,7 +38,8 @@ function panelComponents() {
 function representativeComponents(id) {\n  return [new ActionRowBuilder().addComponents(\n    new ButtonBuilder().setCustomId("nexus_alliance_rep_accept:" + id).setLabel("Aceptar alianza").setStyle(ButtonStyle.Success),\n    new ButtonBuilder().setCustomId("nexus_alliance_rep_reject:" + id).setLabel("Rechazar").setStyle(ButtonStyle.Danger)\n  )];\n}\nfunction applicationComponents(id) {
   return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("nexus_alliance_approve:" + id).setLabel("Aprobar").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId("nexus_alliance_reject:" + id).setLabel("Rechazar").setStyle(ButtonStyle.Danger)
+    new ButtonBuilder().setCustomId("nexus_alliance_reject:" + id).setLabel("Rechazar").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId("nexus_alliance_manual_approve:" + id).setLabel("Aprobar tras verificación manual").setStyle(ButtonStyle.Secondary)
   )];
 }
 export async function applyAlliancesControlConfig(guildId, config, updatedAt) {
@@ -252,7 +253,10 @@ export async function handleAlliancesInteraction(interaction) {
     }
     if (!interaction.isButton()) return;
     const [action, id] = interaction.customId.split(":");
-    if (action === "nexus_alliance_approve") await approve(interaction, id);
+    if (action === "nexus_alliance_manual_approve") {
+      await pool.query("UPDATE alliances_applications SET representative_accepted=TRUE WHERE id=$1 AND guild_id=$2 AND status='pending'", [id, interaction.guildId]);
+      await approve(interaction, id);
+    } else if (action === "nexus_alliance_approve") await approve(interaction, id);
     else if (action === "nexus_alliance_reject") await reject(interaction, id);
   } catch (error) {
     console.error("[ALIANZAS] Error procesando interacción:", error);
