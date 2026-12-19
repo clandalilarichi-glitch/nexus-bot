@@ -201,8 +201,14 @@ async function createSession(interaction,gameType,payload){
     "INSERT INTO minigame_sessions(guild_id,user_id,game_type,payload,expires_at) VALUES($1,$2,$3,$4::jsonb,NOW()+INTERVAL '2 minutes') RETURNING *",
     [interaction.guildId,interaction.user.id,gameType,JSON.stringify(payload)]
   );
-  await addEvent(result.rows[0].id,interaction.user.id,"created",{gameType});
-  return result.rows[0];
+  const session=result.rows[0];
+  try{
+    await addEvent(session.id,interaction.user.id,"created",{gameType});
+    return session;
+  }catch(error){
+    await pool.query("DELETE FROM minigame_sessions WHERE id=$1",[session.id]).catch(()=>{});
+    throw error;
+  }
 }
 async function createGame(interaction,config,premium,gameType){
   await interaction.deferReply({ephemeral:true});
@@ -230,24 +236,31 @@ async function createGame(interaction,config,premium,gameType){
   }
   if(gameType==="calculation")payload=makeCalculation();
   let session;
+  let postedMessage=null;
+  let messageLinked=false;
   try{
     session=await createSession(interaction,gameType,payload);
     if(gameType==="dice"){
       const userRoll=randomInt(1,7),botRoll=randomInt(1,7);
       const outcome=userRoll>botRoll?"win":userRoll===botRoll?"draw":"loss";
       const rewards=getRewards(outcome,premium,config);
-      const posted=await interaction.channel.send({embeds:[makeEmbed("🎲 Duelo de dados · #"+session.id,"Preparando el resultado…")]});
-      await pool.query("UPDATE minigame_sessions SET channel_id=$2,message_id=$3 WHERE id=$1",[session.id,interaction.channelId,posted.id]);
+      postedMessage=await interaction.channel.send({embeds:[makeEmbed("🎲 Duelo de dados · #"+session.id,"Preparando el resultado…")]});
+      await pool.query("UPDATE minigame_sessions SET channel_id=$2,message_id=$3 WHERE id=$1",[session.id,interaction.channelId,postedMessage.id]);
+      messageLinked=true;
       const finalized=await finalizeSession(session.id,outcome,"Tu dado: **"+userRoll+"** · Dado del bot: **"+botRoll+"**",rewards);
-      if(finalized.success)await posted.edit({embeds:[buildResultEmbed(finalized.session,outcome,"Tu dado: **"+userRoll+"** · Dado del bot: **"+botRoll+"**",rewards,finalized.balance)]});
+      if(finalized.success)await postedMessage.edit({embeds:[buildResultEmbed(finalized.session,outcome,"Tu dado: **"+userRoll+"** · Dado del bot: **"+botRoll+"**",rewards,finalized.balance)]});
       await interaction.editReply({embeds:[makeEmbed("Partida terminada","Tu resultado de dados se ha publicado en <#"+interaction.channelId+">.")]});
       return;
     }
-    const posted=await interaction.channel.send({embeds:[buildPromptEmbed(session)],components:buildComponents(session),allowedMentions:{parse:[]}});
-    await pool.query("UPDATE minigame_sessions SET channel_id=$2,message_id=$3 WHERE id=$1",[session.id,interaction.channelId,posted.id]);
+    postedMessage=await interaction.channel.send({embeds:[buildPromptEmbed(session)],components:buildComponents(session),allowedMentions:{parse:[]}});
+    await pool.query("UPDATE minigame_sessions SET channel_id=$2,message_id=$3 WHERE id=$1",[session.id,interaction.channelId,postedMessage.id]);
+    messageLinked=true;
     await interaction.editReply({embeds:[makeEmbed("Partida iniciada","Tu partida **#"+session.id+"** está en <#"+interaction.channelId+">. Responde desde el mensaje del juego.")]});
   }catch(error){
-    if(session)await pool.query("DELETE FROM minigame_sessions WHERE id=$1 AND status='active'",[session.id]).catch(()=>{});
+    if(session&&!messageLinked){
+      if(postedMessage)await postedMessage.delete().catch(()=>{});
+      await pool.query("DELETE FROM minigame_sessions WHERE id=$1 AND status='active'",[session.id]).catch(()=>{});
+    }
     throw error;
   }
 }
