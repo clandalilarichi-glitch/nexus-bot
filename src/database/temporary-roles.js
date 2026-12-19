@@ -4,8 +4,9 @@ export async function initializeTemporaryRolesDatabase() {
  CREATE TABLE IF NOT EXISTS temporary_roles_settings (
  guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
  enabled BOOLEAN NOT NULL DEFAULT FALSE, staff_role_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
- allowed_role_ids JSONB NOT NULL DEFAULT '[]'::jsonb, premium_options JSONB NOT NULL DEFAULT '{}'::jsonb,
+ allowed_role_ids JSONB NOT NULL DEFAULT '[]'::jsonb, excluded_role_ids JSONB NOT NULL DEFAULT '[]'::jsonb, premium_options JSONB NOT NULL DEFAULT '{}'::jsonb,
  control_updated_at TIMESTAMPTZ, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+ ALTER TABLE temporary_roles_settings ADD COLUMN IF NOT EXISTS excluded_role_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
  CREATE TABLE IF NOT EXISTS temporary_role_assignments (
  id BIGSERIAL PRIMARY KEY, guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
  user_id VARCHAR(20) NOT NULL, role_id VARCHAR(20) NOT NULL, assigned_by VARCHAR(20) NOT NULL,
