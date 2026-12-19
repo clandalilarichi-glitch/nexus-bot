@@ -15,6 +15,7 @@ export async function initializeCalendarDatabase() {
       id BIGSERIAL PRIMARY KEY,
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
       channel_id VARCHAR(20) NOT NULL,
+      message_id VARCHAR(20),
       title VARCHAR(180) NOT NULL,
       description VARCHAR(1500) NOT NULL DEFAULT '',
       starts_at TIMESTAMPTZ NOT NULL,
