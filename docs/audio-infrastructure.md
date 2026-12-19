@@ -24,6 +24,19 @@ La instalación del nodo es independiente del proceso Node.js de NEXUS BOT. No s
 
 Configura los plugins YouTube Source y LavaSrc según la documentación oficial de Lavalink. LavaSrc debe resolver Spotify hacia una fuente reproducible permitida; el bot no descarga audio de Spotify.
 
+## Música
+
+- FREE: reproducción y búsqueda de YouTube, enlaces y playlists compatibles de YouTube/Spotify, cola de hasta 100 pistas, pausa, reanudación, salto, parada, volumen y canción actual.
+- PREMIUM: cola ampliada hasta 500 pistas y filtros Bassboost, Nightcore, Vaporwave y 8D.
+- Spotify usa LavaSrc para resolver metadatos y localizar una fuente espejo reproducible; no se extrae audio directamente de Spotify.
+
+Comandos principales: `/play`, `/pause`, `/resume`, `/skip`, `/stop`, `/queue`, `/nowplaying`, `/volume` y `/filter`.
+
 ## Radio FM
+
+- Catálogo y favoritos independientes por servidor.
+- FREE: hasta 3 emisoras guardadas por servidor.
+- PREMIUM: hasta 100 emisoras guardadas por servidor.
+- Comandos: `/radio add`, `/radio remove`, `/radio list`, `/radio play`, `/radio now`, `/radio stop`, `/radio favorite` y `/radio favorites`.
 
 Las emisoras se guardan por servidor en PostgreSQL. `/radio add` valida URLs HTTP/HTTPS y rechaza direcciones locales/privadas; aun así, se recomienda que el nodo Lavalink esté aislado en red y no tenga acceso a servicios internos. Cada servidor tiene su propio catálogo y favoritos.
