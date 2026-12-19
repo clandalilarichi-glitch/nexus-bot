@@ -74,7 +74,7 @@ export async function recordWeeklyMissionProgress({ guildId, userId, type, amoun
          updated_at = NOW()`,
       [guildId, userId, weekKey, amount, type]
     );
-    await recordRpgMissionProgress({ userId, type, amount });
+    await recordRpgMissionProgress({ guildId, userId, type, amount });
   } catch (error) {
     console.error("[ECONOMÍA] No se pudo actualizar el progreso de misiones tras la operación principal:", error);
   }
@@ -96,7 +96,7 @@ function getRpgMissionCycleKey(type,date = new Date(),startsAt = null) {
   return "once";
 }
 
-export async function recordRpgMissionProgress({userId,type,amount=1}) {
+export async function recordRpgMissionProgress({guildId=null,userId,type,amount=1}) {
   if(!userId||typeof type!=="string"||!Number.isSafeInteger(amount)||amount<=0) return;
   await getGlobalEconomyWallet(userId);
   const dailyKey=getMadridDateKey();
@@ -109,6 +109,7 @@ export async function recordRpgMissionProgress({userId,type,amount=1}) {
        CASE WHEN LEAST($4,m.target)>=m.target THEN NOW() ELSE NULL END
      FROM economy_missions m
      WHERE m.active=TRUE AND m.objective_type=$5
+       AND (COALESCE((m.metadata->>'premium_only')::boolean,FALSE)=FALSE OR EXISTS (SELECT 1 FROM guild_settings gs WHERE gs.guild_id=$6 AND gs.premium_status='premium_permanent'))
        AND (m.starts_at IS NULL OR m.starts_at<=NOW())
        AND (m.ends_at IS NULL OR m.ends_at>=NOW())
      ON CONFLICT(user_id,mission_key,cycle_key) DO UPDATE SET
@@ -122,7 +123,7 @@ export async function recordRpgMissionProgress({userId,type,amount=1}) {
          THEN COALESCE(economy_user_missions.completed_at,NOW())
          ELSE economy_user_missions.completed_at END,
        updated_at=NOW()`,
-    [userId,dailyKey,weeklyKey,amount,type]
+    [userId,dailyKey,weeklyKey,amount,type,guildId]
   );
 }
 
@@ -142,7 +143,7 @@ async function handleMissions(interaction) {
     [interaction.user.id,dailyKey,weeklyKey]
   );
   if(!result.rowCount){await interaction.reply({content:"Todavía no hay misiones RPG activas. El catálogo se administra desde NEXUS CONTROL.",ephemeral:true});return;}
-  const labels={daily:"Diaria",weekly:"Semanal",event:"Evento",story:"Historia"};
+  const labels={daily:"Diaria",weekly:"Semanal",event:"Evento",story:"Historia",achievement:"Logro"};
   const lines=result.rows.map(m=>{
     const progress=Number(m.progress),target=Number(m.target);
     const status=m.claimed_at?"✅ Reclamada":progress>=target?"🏆 Completada · usa /missionclaim":"🔄 En progreso";
@@ -186,7 +187,7 @@ async function handleMissionClaim(interaction) {
       [interaction.user.id,missionKey,cycleKey]
     );
     const result=await client.query(
-      `SELECT m.title,m.mission_type,m.target,m.reward_coins,m.reward_xp,m.reward_items,m.starts_at,m.ends_at,
+      `SELECT m.title,m.mission_type,m.target,m.reward_coins,m.reward_xp,m.reward_items,m.metadata,m.starts_at,m.ends_at,
               p.progress,p.claimed_at
        FROM economy_missions m JOIN economy_user_missions p ON p.mission_key=m.mission_key
        WHERE p.user_id=$1 AND p.mission_key=$2 AND p.cycle_key=$3
@@ -240,12 +241,20 @@ async function handleMissionClaim(interaction) {
         [interaction.user.id,reward.item_key,reward.quantity]
       );
     }
+    const titleReward=String(mission.metadata?.title_reward||"").trim();
+    if(titleReward){
+      await client.query(
+        `INSERT INTO economy_user_titles(user_id,title_key,title,source_mission_key)
+         VALUES($1,$2,$3,$4) ON CONFLICT(user_id,title_key) DO NOTHING`,
+        [interaction.user.id,String(mission.metadata?.title_key||missionKey),titleReward,missionKey]
+      );
+    }
     await client.query("UPDATE economy_user_missions SET claimed_at=NOW(),updated_at=NOW() WHERE user_id=$1 AND mission_key=$2 AND cycle_key=$3",[interaction.user.id,missionKey,cycleKey]);
     await client.query("COMMIT");
     const wallet=await getGlobalEconomyWallet(interaction.user.id);
     const rewardItems=(Array.isArray(mission.reward_items)?mission.reward_items:[]).map(x=>x.quantity+" × "+x.item_key).join(", ");
     await interaction.reply({
-      content:"🏆 Has reclamado **"+mission.title+"**.\\nRecompensa: **"+coins.toLocaleString("es-ES")+" 🪙** · **"+xp+" XP**"+(rewardItems?" · "+rewardItems:"")+"\\nSaldo global: **"+Number(balance??wallet.balance).toLocaleString("es-ES")+" 🪙**.",
+      content:"🏆 Has reclamado **"+mission.title+"**.\\nRecompensa: **"+coins.toLocaleString("es-ES")+" 🪙** · **"+xp+" XP**"+(rewardItems?" · "+rewardItems:"")+(titleReward?" · Título: **"+titleReward+"**":"")+"\\nSaldo global: **"+Number(balance??wallet.balance).toLocaleString("es-ES")+" 🪙**.",
       ephemeral:true
     });
   } catch(error) {
