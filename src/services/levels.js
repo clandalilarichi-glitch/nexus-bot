@@ -294,8 +294,9 @@ export async function awardMessageXp(message) {
           const content = String(settings.level_up_message || "¡{user} ha alcanzado el nivel {level}!")
             .replaceAll("{user}", `<@${message.author.id}>`)
             .replaceAll("{level}", String(newLevel));
-          const embeds = settings.level_up_image_url ? [new EmbedBuilder().setImage(settings.level_up_image_url)] : [];
-          await channel.send({ content, embeds, allowedMentions: { users: [message.author.id] } }).catch(error => {
+          const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("🎉 ¡Nuevo nivel!").setDescription(content).setTimestamp();
+          if (settings.level_up_image_url) embed.setImage(settings.level_up_image_url);
+          await channel.send({ embeds: [embed], allowedMentions: { users: [message.author.id] } }).catch(error => {
             console.error("[NIVELES] No se pudo publicar el aviso de nivel:", error);
           });
         }
