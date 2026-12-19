@@ -342,8 +342,8 @@ async function sendRaidAlert(member, config, joinCount, effectiveJoinLimit, veri
     .setColor(0xed4245)
     .setTitle("🛡️ NEXUS BOT · Alerta Anti-raid")
     .setDescription(
-      "Se han detectado **" + joinCount + " incorporaciones** en los últimos **" + config.intervalSeconds + " segundos**.\\n" +
-      "Umbral efectivo: " + effectiveJoinLimit + " incorporaciones." + verificationLine + joinLockLine + automaticActionLine + "\\n" +
+      "Se han detectado **" + joinCount + " incorporaciones** en los últimos **" + config.intervalSeconds + " segundos**.\n" +
+      "Umbral efectivo: " + effectiveJoinLimit + " incorporaciones." + verificationLine + joinLockLine + automaticActionLine + "\n" +
       "Revisa las incorporaciones recientes y las medidas de seguridad del servidor."
     )
     .setTimestamp();
