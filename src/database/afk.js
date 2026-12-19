@@ -27,9 +27,19 @@ export async function initializeAfkDatabase() {
   `);
 }
 
+const AFK_CONFIG_CACHE_TTL_MS = 5_000;
+const afkConfigCache = new Map();
+
 export async function getAfkConfig(guildId) {
+  const cached = afkConfigCache.get(guildId);
+  if (cached && Date.now() - cached.cachedAt < AFK_CONFIG_CACHE_TTL_MS) {
+    return cached.config;
+  }
+
   const result = await pool.query("SELECT config FROM afk_settings WHERE guild_id = $1", [guildId]);
-  return { ...DEFAULT_AFK_CONFIG, ...(result.rows[0]?.config || {}) };
+  const config = { ...DEFAULT_AFK_CONFIG, ...(result.rows[0]?.config || {}) };
+  afkConfigCache.set(guildId, { config, cachedAt: Date.now() });
+  return config;
 }
 
 export async function applyAfkControlConfig(guildId, config, updatedAt) {
@@ -45,5 +55,6 @@ export async function applyAfkControlConfig(guildId, config, updatedAt) {
      RETURNING guild_id`,
     [guildId, JSON.stringify({ ...DEFAULT_AFK_CONFIG, ...config }), updatedAt]
   );
+  if (result.rowCount > 0) afkConfigCache.delete(guildId);
   return result.rowCount > 0;
 }
