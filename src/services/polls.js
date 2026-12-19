@@ -223,7 +223,7 @@ async function handleVote(interaction,config) {
 async function staffCommand(interaction,config,premium,subcommand) {
   if(subcommand==="activos") {
     const result=await pool.query("SELECT id,question,ends_at FROM polls WHERE guild_id=$1 AND status='active' AND ends_at>NOW() ORDER BY created_at DESC LIMIT 20",[interaction.guildId]);
-    const description=result.rows.map(row=>"**#"+row.id+"** · "+row.question.slice(0,120)+" · cierra <t:"+Math.floor(new Date(row.ends_at).getTime()/1000)+":R>").join("\n")||"No hay encuestas activas.";
+    const description=(result.rows.map(row=>"**#"+row.id+"** · "+row.question.slice(0,120)+" · cierra <t:"+Math.floor(new Date(row.ends_at).getTime()/1000)+":R>").join("\n")||"No hay encuestas activas.").slice(0,4000);
     return interaction.reply({embeds:[makeEmbed("📊 Encuestas activas",description)],ephemeral:true});
   }
   if(subcommand==="resultados") {
@@ -238,7 +238,7 @@ async function staffCommand(interaction,config,premium,subcommand) {
   if(subcommand==="historial") {
     const limit=premium?100:20;
     const result=await pool.query("SELECT id,question,status,created_at FROM polls WHERE guild_id=$1 ORDER BY created_at DESC LIMIT $2",[interaction.guildId,limit]);
-    const description=result.rows.map(row=>"**#"+row.id+"** · "+row.question.slice(0,120)+" · "+({active:"Activa",closed:"Cerrada",expired:"Finalizada"})[row.status]+" · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay encuestas en el historial.";
+    const description=(result.rows.map(row=>"**#"+row.id+"** · "+row.question.slice(0,120)+" · "+({active:"Activa",closed:"Cerrada",expired:"Finalizada"})[row.status]+" · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n")||"No hay encuestas en el historial.").slice(0,4000);
     return interaction.reply({embeds:[makeEmbed("📚 Historial de encuestas",description)],ephemeral:true});
   }
   const id=interaction.options.getString("id",true).trim();
