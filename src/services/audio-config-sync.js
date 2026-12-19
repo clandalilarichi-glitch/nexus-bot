@@ -1,5 +1,6 @@
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
+import { getPlayer } from "./audio/lavalink.js";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
@@ -65,15 +66,30 @@ export async function syncAudioConfigurations() {
     const db = await pool.connect();
     try {
       await db.query("BEGIN");
-      await db.query(
-        `INSERT INTO radio_fm_settings (guild_id, enabled, updated_at)
-         SELECT id, $2, NOW() FROM guilds WHERE id = $1
-         ON CONFLICT (guild_id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = NOW()`,
-        [item.guildId, item.config.enabled === true]
-      );
-      await db.query("DELETE FROM radio_fm_stations WHERE guild_id = $1 AND source = 'control'", [item.guildId]);
       const premium = await db.query("SELECT premium_status FROM guild_settings WHERE guild_id = $1", [item.guildId]);
-      const stationLimit = premium.rows[0]?.premium_status === "premium_permanent" ? 100 : 3;
+      const hasPremium = premium.rows[0]?.premium_status === "premium_permanent";
+      const alwaysOn = hasPremium && item.config.alwaysOn === true;
+      await db.query(
+        `INSERT INTO radio_fm_settings (guild_id, enabled, always_on, updated_at)
+         SELECT id, $2, $3, NOW() FROM guilds WHERE id = $1
+         ON CONFLICT (guild_id) DO UPDATE SET
+           enabled = EXCLUDED.enabled,
+           always_on = EXCLUDED.always_on,
+           station_id = CASE WHEN EXCLUDED.always_on THEN radio_fm_settings.station_id ELSE NULL END,
+           voice_channel_id = CASE WHEN EXCLUDED.always_on THEN radio_fm_settings.voice_channel_id ELSE NULL END,
+           text_channel_id = CASE WHEN EXCLUDED.always_on THEN radio_fm_settings.text_channel_id ELSE NULL END,
+           updated_at = NOW()`,
+        [item.guildId, item.config.enabled === true, alwaysOn]
+      );
+      const activePlayer = getPlayer(item.guildId);
+      if (alwaysOn && activePlayer?.mode === "radio" && activePlayer.current && activePlayer.radioStationId) {
+        await db.query(
+          "UPDATE radio_fm_settings SET station_id = $2, voice_channel_id = $3, text_channel_id = $4 WHERE guild_id = $1",
+          [item.guildId, activePlayer.radioStationId, activePlayer.voiceChannelId, activePlayer.textChannelId]
+        );
+      }
+      await db.query("DELETE FROM radio_fm_stations WHERE guild_id = $1 AND source = 'control'", [item.guildId]);
+      const stationLimit = hasPremium ? 100 : 3;
       const stations = Array.isArray(item.config.stations) ? item.config.stations.slice(0, stationLimit) : [];
       for (const station of stations) {
         if (!station || typeof station.name !== "string" || typeof station.url !== "string") continue;
