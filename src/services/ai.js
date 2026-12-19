@@ -21,7 +21,7 @@ function aiEmbed(title, description, color = 0x5865f2) {
 function extractText(payload) {
   const content = payload?.choices?.[0]?.message?.content;
   if (typeof content === "string") return content.trim();
-  if (Array.isArray(content)) return content.map(part => typeof part?.text === "string" ? part.text : "").join("\\n").trim();
+  if (Array.isArray(content)) return content.map(part => typeof part?.text === "string" ? part.text : "").join("\n").trim();
   return "";
 }
 
@@ -38,7 +38,7 @@ async function requestAi(question, config) {
       temperature: config.isPremium ? config.premium_temperature : 0.7,
       max_tokens: config.isPremium ? 1200 : 600,
       messages: [
-        { role: "system", content: BASE_SYSTEM_PROMPT + (config.isPremium && config.premium_system_prompt ? "\\n\\nInstrucciones adicionales del servidor: " + config.premium_system_prompt : "") },
+        { role: "system", content: BASE_SYSTEM_PROMPT + (config.isPremium && config.premium_system_prompt ? "\n\nInstrucciones adicionales del servidor: " + config.premium_system_prompt : "") },
         { role: "user", content: question }
       ]
     }),
