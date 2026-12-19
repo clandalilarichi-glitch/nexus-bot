@@ -98,9 +98,11 @@ import { initializeConfessionsDatabase } from "./database/confessions.js";
 import { confessionsCommandDefinitions, handleConfessionsInteraction } from "./services/confessions.js";
 import { syncConfessionsConfigurations } from "./services/confessions-config-sync.js";
 import { initializeMinigamesDatabase } from "./database/minigames.js";
+import { initializeAfkDatabase } from "./database/afk.js";
 import { minigamesCommandDefinitions, handleMinigamesInteraction, processMinigameExpirations } from "./services/minigames.js";
 import { syncMinigamesConfigurations } from "./services/minigames-config-sync.js";
 import { processVoteEvents } from "./services/votes-sync.js";
+import { afkCommandDefinitions, handleAfkInteraction, handleAfkMessage } from "./services/afk.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -212,7 +214,7 @@ client.once("ready", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -487,6 +489,7 @@ client.on("interactionCreate", (interaction) => {
   void handlePollsInteraction(interaction).catch(error => console.error("[ENCUESTAS] Error procesando interacción:", error));
   void handleConfessionsInteraction(interaction).catch(error => console.error("[CONFESIONES] Error procesando interacción:", error));
   void handleMinigamesInteraction(interaction).catch(error => console.error("[MINIJUEGOS] Error procesando interacción:", error));
+  void handleAfkInteraction(interaction).catch(error => console.error("[AFK] Error procesando comando:", error));
   void handleEconomyInteraction(interaction);
   void handleEconomyExtraInteraction(interaction);
   void handleEconomyCasinoInteraction(interaction);
@@ -537,6 +540,7 @@ client.on("messageDelete", (message) => {
 });
 
 client.on("messageCreate", (message) => {
+  void handleAfkMessage(message);
   void awardMessageXp(message);
   void recordTicketActivity(message);
   void handlePartnerMessage(message).catch(error => console.error("[SOCIOS] Error procesando solicitud:", error));
@@ -709,6 +713,7 @@ async function start() {
     await initializePollsDatabase();
     await initializeConfessionsDatabase();
     await initializeMinigamesDatabase();
+    await initializeAfkDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
