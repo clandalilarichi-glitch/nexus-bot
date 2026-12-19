@@ -7,6 +7,7 @@ import { replyEmbed } from "./embed-messages.js";
 
 const COLOR = 0x5865f2;
 const PREMIUM_STATUS = "premium_permanent";
+let processingCalendarEvents = false;
 const MAX_DURATION_MINUTES = 10080;
 
 export const calendarCommandDefinitions = [
@@ -45,8 +46,13 @@ async function canManage(interaction) {
   if (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
     || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return true;
   const settings = await getSettings(interaction.guildId);
-  const roles = Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : [];
-  return roles.some(roleId => interaction.member?.roles?.cache?.has(roleId));
+  const allowed = Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : [];
+  if (!allowed.length) return false;
+  const roles = interaction.member?.roles;
+  if (Array.isArray(roles)) return allowed.some(roleId => roles.includes(roleId));
+  if (roles?.cache) return allowed.some(roleId => roles.cache.has(roleId));
+  const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+  return allowed.some(roleId => member?.roles?.cache?.has(roleId));
 }
 
 function parseDate(value) {
@@ -88,13 +94,20 @@ async function publishEvent(client, event, count) {
   if (!channel?.isTextBased()) return false;
   const botMember = channel.guild?.members?.me;
   const permissions = botMember ? channel.permissionsFor(botMember) : null;
-  if (!permissions?.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) return false;
+  if (!permissions?.has(PermissionFlagsBits.ViewChannel) || !permissions.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) return false;
   const message = event.message_id ? await channel.messages.fetch(event.message_id).catch(() => null) : null;
   const payload = { embeds: [eventEmbed(event, count)], components: eventButtons(event.id, event.status !== "scheduled"), allowedMentions: { parse: [] } };
-  if (message) await message.edit(payload);
-  else {
+  if (message) {
+    await message.edit(payload);
+  } else {
     const sent = await channel.send(payload);
-    await pool.query("UPDATE calendar_events SET message_id=$2,updated_at=NOW() WHERE id=$1", [event.id, sent.id]);
+    try {
+      const linked = await pool.query("UPDATE calendar_events SET message_id=$2,updated_at=NOW() WHERE id=$1 RETURNING id", [event.id, sent.id]);
+      if (!linked.rowCount) throw new Error("No se pudo vincular el mensaje al evento.");
+    } catch (error) {
+      await sent.delete().catch(() => {});
+      throw error;
+    }
   }
   return true;
 }
