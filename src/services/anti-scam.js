@@ -102,6 +102,7 @@ function inspectUrl(raw, config, premium) {
   const full = (host + parsed.pathname + parsed.search).toLowerCase();
   const allowlisted = premium && config.allowedDomains.some(domain => isDomainOrSubdomain(host, domain));
   const reasons = [];
+  if ((parsed.username || parsed.password) && /discord|steam|nitro|login|verify/i.test(parsed.username + ":" + parsed.password)) reasons.push("datos de suplantación ocultos antes del dominio real");
 
   if (premium && config.blockedDomains.some(domain => isDomainOrSubdomain(host, domain))) reasons.push("dominio incluido en la lista de bloqueo");
   if (config.blockShorteners && isTrustedHost(host, [...SHORTENERS]) && !allowlisted) reasons.push("acortador de enlaces que oculta el destino");
@@ -127,13 +128,13 @@ function extractMessageText(message) {
   for (const row of message.components || []) {
     for (const component of row.components || []) parts.push(component.url);
   }
-  return parts.filter(value => typeof value === "string" && value.trim()).join("\\n");
+  return parts.filter(value => typeof value === "string" && value.trim()).join("\n");
 }
 
 function analyzeText(content, config, premium) {
   const findings = [];
   for (const raw of extractUrls(content)) {
-    const reasons = inspectUrl(raw.replace(/[),.!?\\]}>]+$/g, ""), config, premium);
+    const reasons = inspectUrl(raw.replace(/[),.!?}\]>]+$/g, ""), config, premium);
     if (reasons.length) findings.push({ url: raw.slice(0, 500), reasons });
   }
   return findings;
