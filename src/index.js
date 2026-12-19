@@ -499,6 +499,7 @@ async function shutdown(signal) {
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
   if (alliancesSyncTimer) clearInterval(alliancesSyncTimer);
+  if (affiliationsSyncTimer) clearInterval(affiliationsSyncTimer);
   if (invitesSyncTimer) clearInterval(invitesSyncTimer);
   if (verificationSyncTimer) clearInterval(verificationSyncTimer);
   if (moderationSyncTimer) clearInterval(moderationSyncTimer);
