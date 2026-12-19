@@ -157,10 +157,10 @@ async function finalizeSession(sessionId,outcome,details,rewards){
       return {success:false,reason:"expired"};
     }
     const coins=clamp(rewards.coins,0,500,0),xp=clamp(rewards.xp,0,200,0);
-    let balance=null;
+    const wallet=await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[session.user_id]);
+    let balance=Number(wallet.rows[0]?.balance||0);
     if(coins>0){
-      const wallet=await client.query("SELECT balance FROM economy_global_wallets WHERE user_id=$1 FOR UPDATE",[session.user_id]);
-      const current=Number(wallet.rows[0]?.balance||0);
+      const current=balance;
       const next=current+coins;
       if(!Number.isSafeInteger(next))throw new Error("El saldo resultante no es un entero seguro.");
       await client.query(
@@ -178,8 +178,7 @@ async function finalizeSession(sessionId,outcome,details,rewards){
     await client.query("UPDATE minigame_sessions SET status='completed',result=$2::jsonb,reward_coins=$3,reward_xp=$4,completed_at=NOW() WHERE id=$1",[session.id,JSON.stringify(storedResult),coins,xp]);
     await client.query("INSERT INTO minigame_events(session_id,actor_id,event_type,details) VALUES($1,$2,'completed',$3::jsonb)",[session.id,session.user_id,JSON.stringify({outcome,coins,xp})]);
     await client.query("COMMIT");
-    const walletAfter=await getGlobalEconomyWallet(session.user_id);
-    return {success:true,session:{...session,status:"completed",result:storedResult,reward_coins:coins,reward_xp:xp},coins,xp,balance:balance??walletAfter.balance};
+    return {success:true,session:{...session,status:"completed",result:storedResult,reward_coins:coins,reward_xp:xp},coins,xp,balance};
   }catch(error){
     await client.query("ROLLBACK").catch(()=>{});
     throw error;
