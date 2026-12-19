@@ -123,6 +123,10 @@ export async function handleRadioFmInteraction(interaction) {
       if (!player || player.mode !== "radio") return reply(interaction, "No hay ninguna emisora de Radio FM activa.");
       const memberChannel = interaction.member?.voice?.channelId;
       if (memberChannel !== player.voiceChannelId) return reply(interaction, "Debes estar en el mismo canal de voz que NEXUS BOT.");
+      await pool.query(
+        "UPDATE radio_fm_settings SET station_id = NULL, voice_channel_id = NULL, text_channel_id = NULL, updated_at = NOW() WHERE guild_id = $1",
+        [interaction.guildId]
+      );
       await stopPlayer(player);
       await disconnectPlayer(player);
       return reply(interaction, "📻 Radio FM detenida.", false);
@@ -140,11 +144,98 @@ export async function handleRadioFmInteraction(interaction) {
       player.queue = [];
       player.current = track;
       player.radioName = station.name;
+      player.radioStationId = station.id;
       await playEncoded(player, track.encoded, "radio");
+      if (settings.rows[0]?.always_on === true && await isPremium(interaction.guildId)) {
+        await pool.query(
+          "UPDATE radio_fm_settings SET station_id = $2, voice_channel_id = $3, text_channel_id = $4, updated_at = NOW() WHERE guild_id = $1",
+          [interaction.guildId, station.id, voiceChannel.id, interaction.channelId]
+        );
+      } else {
+        await pool.query(
+          "UPDATE radio_fm_settings SET station_id = NULL, voice_channel_id = NULL, text_channel_id = NULL WHERE guild_id = $1",
+          [interaction.guildId]
+        );
+      }
       return interaction.editReply(`📻 Conectado a **${station.name}**.`);
     }
   } catch (error) {
     console.error("[RADIO FM] Error procesando comando:", error);
     return reply(interaction, error.message || "No se ha podido completar la operación de Radio FM.");
   }
+}
+
+
+async function restoreGuildAlwaysOnRadio(client, guildId) {
+  const result = await pool.query(
+    `SELECT r.station_id, r.voice_channel_id, r.text_channel_id, s.name, s.stream_url
+     FROM radio_fm_settings r
+     JOIN radio_fm_stations s ON s.id = r.station_id AND s.guild_id = r.guild_id
+     JOIN guild_settings g ON g.guild_id = r.guild_id
+     WHERE r.guild_id = $1 AND r.enabled = TRUE AND r.always_on = TRUE
+       AND g.premium_status = 'premium_permanent'`,
+    [guildId]
+  );
+  const saved = result.rows[0];
+  if (!saved?.voice_channel_id) return false;
+
+  const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId).catch(() => null);
+  if (!guild) return false;
+  const voiceChannel = guild.channels.cache.get(saved.voice_channel_id) ??
+    await guild.channels.fetch(saved.voice_channel_id).catch(() => null);
+  if (!voiceChannel?.isVoiceBased?.()) {
+    console.warn(`[RADIO FM] No se pudo restaurar ${guildId}: el canal de voz guardado ya no existe o no es válido.`);
+    return false;
+  }
+  const textChannel = saved.text_channel_id
+    ? (guild.channels.cache.get(saved.text_channel_id) ?? await guild.channels.fetch(saved.text_channel_id).catch(() => null))
+    : null;
+  const loaded = await loadTracks(saved.stream_url);
+  const track = loaded.data?.encoded ? loaded.data : loaded.data?.tracks?.[0];
+  if (!track?.encoded) throw new Error(`No se pudo volver a cargar la emisora ${saved.name}.`);
+  const player = await createOrGetPlayer(guild, voiceChannel, textChannel?.isTextBased?.() ? textChannel : voiceChannel);
+  player.queue = [];
+  player.current = track;
+  player.radioName = saved.name;
+  player.radioStationId = saved.station_id;
+  await playEncoded(player, track.encoded, "radio");
+  console.log(`[RADIO FM] Emisión 24/7 restaurada en ${guild.name}: ${saved.name}.`);
+  return true;
+}
+
+export async function restoreAlwaysOnRadios(client) {
+  const result = await pool.query(
+    `SELECT r.guild_id
+     FROM radio_fm_settings r
+     JOIN guild_settings g ON g.guild_id = r.guild_id
+     WHERE r.enabled = TRUE AND r.always_on = TRUE
+       AND r.station_id IS NOT NULL AND r.voice_channel_id IS NOT NULL
+       AND g.premium_status = 'premium_permanent'`
+  );
+  for (const row of result.rows) {
+    try {
+      await restoreGuildAlwaysOnRadio(client, row.guild_id);
+    } catch (error) {
+      console.error(`[RADIO FM] No se pudo restaurar la emisión 24/7 de ${row.guild_id}:`, error.message);
+    }
+  }
+}
+
+export async function handleRadioBotVoiceStateUpdate(oldState, newState) {
+  if (!newState.client?.user || newState.id !== newState.client.user.id) return;
+  if (!oldState.channelId || newState.channelId) return;
+  const guildId = newState.guild.id;
+  const result = await pool.query(
+    `SELECT r.always_on, g.premium_status
+     FROM radio_fm_settings r JOIN guild_settings g ON g.guild_id = r.guild_id
+     WHERE r.guild_id = $1 AND r.enabled = TRUE`,
+    [guildId]
+  );
+  if (result.rows[0]?.always_on !== true || result.rows[0]?.premium_status !== "premium_permanent") return;
+  const timer = setTimeout(() => {
+    void restoreGuildAlwaysOnRadio(newState.client, guildId).catch(error =>
+      console.error(`[RADIO FM] Error reconectando emisión 24/7 de ${guildId}:`, error.message)
+    );
+  }, 5000);
+  timer.unref?.();
 }
