@@ -18,7 +18,7 @@ function getBoostersConfigUrl() {
 function validId(value) { return value == null || /^\d{17,20}$/.test(value); }
 function validateConfig(c) {
   return c && typeof c.enabled === "boolean" &&
-    validId(c.announcement_channel_id) && validId(c.benefits_channel_id) &&
+    validId(c.announcement_channel_id) && validId(c.benefits_channel_id) && validId(c.booster_role_id) &&
     typeof c.boost_start_message === "string" && c.boost_start_message.length <= 1000 &&
     typeof c.boost_end_message === "string" && c.boost_end_message.length <= 1000 &&
     typeof c.premium_rewards_enabled === "boolean" &&
@@ -46,19 +46,19 @@ export async function syncBoostersConfigurations() {
       const c = entry.config;
       const result = await pool.query(
         `INSERT INTO booster_settings
-          (guild_id,enabled,announcement_channel_id,benefits_channel_id,boost_start_message,boost_end_message,
+          (guild_id,enabled,announcement_channel_id,benefits_channel_id,booster_role_id,boost_start_message,boost_end_message,
            premium_rewards_enabled,reward_coins,reward_xp,control_updated_at,updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz,NOW())
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::timestamptz,NOW())
          ON CONFLICT (guild_id) DO UPDATE SET
           enabled=EXCLUDED.enabled,announcement_channel_id=EXCLUDED.announcement_channel_id,
-          benefits_channel_id=EXCLUDED.benefits_channel_id,boost_start_message=EXCLUDED.boost_start_message,
+          benefits_channel_id=EXCLUDED.benefits_channel_id,booster_role_id=EXCLUDED.booster_role_id,boost_start_message=EXCLUDED.boost_start_message,
           boost_end_message=EXCLUDED.boost_end_message,premium_rewards_enabled=EXCLUDED.premium_rewards_enabled,
           reward_coins=EXCLUDED.reward_coins,reward_xp=EXCLUDED.reward_xp,
           control_updated_at=EXCLUDED.control_updated_at,updated_at=NOW()
          WHERE booster_settings.control_updated_at IS NULL
             OR booster_settings.control_updated_at < EXCLUDED.control_updated_at
          RETURNING guild_id`,
-        [entry.guildId,c.enabled,c.announcement_channel_id||null,c.benefits_channel_id||null,
+        [entry.guildId,c.enabled,c.announcement_channel_id||null,c.benefits_channel_id||null,c.booster_role_id||null,
           c.boost_start_message,c.boost_end_message,c.premium_rewards_enabled,c.reward_coins,c.reward_xp,entry.updatedAt]
       );
       if (result.rowCount) applied++; else skipped++;
