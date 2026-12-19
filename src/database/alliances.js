@@ -30,7 +30,8 @@ export async function initializeAlliancesDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE alliances_applications ADD COLUMN IF NOT EXISTS representative_accepted BOOLEAN NOT NULL DEFAULT FALSE;
-    ALTER TABLE alliances_applications ADD COLUMN IF NOT EXISTS staff_approved BOOLEAN NOT NULL DEFAULT FALSE;\n    CREATE INDEX IF NOT EXISTS idx_alliances_applications_pending
+    ALTER TABLE alliances_applications ADD COLUMN IF NOT EXISTS staff_approved BOOLEAN NOT NULL DEFAULT FALSE;
+    CREATE INDEX IF NOT EXISTS idx_alliances_applications_pending
       ON alliances_applications(guild_id,status,created_at DESC);
     CREATE TABLE IF NOT EXISTS alliances_events (
       id BIGSERIAL PRIMARY KEY,
