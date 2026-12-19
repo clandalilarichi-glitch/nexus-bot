@@ -3,7 +3,9 @@ import { pool } from "./database.js";
 export const DEFAULT_AFK_CONFIG = Object.freeze({
   enabled: false,
   notify_mentions: true,
-  auto_clear_on_message: true
+  auto_clear_on_message: true,
+  mention_message: "",
+  return_message: ""
 });
 
 export async function initializeAfkDatabase() {
@@ -20,7 +22,7 @@ export async function initializeAfkDatabase() {
       ON afk_status(guild_id, since);
     CREATE TABLE IF NOT EXISTS afk_settings (
       guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
-      config JSONB NOT NULL DEFAULT '{\"enabled\":false,\"notify_mentions\":true,\"auto_clear_on_message\":true}'::JSONB,
+      config JSONB NOT NULL DEFAULT '{"enabled":false,"notify_mentions":true,"auto_clear_on_message":true}'::JSONB,
       control_updated_at TIMESTAMPTZ,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
@@ -36,8 +38,20 @@ export async function getAfkConfig(guildId) {
     return cached.config;
   }
 
-  const result = await pool.query("SELECT config FROM afk_settings WHERE guild_id = $1", [guildId]);
-  const config = { ...DEFAULT_AFK_CONFIG, ...(result.rows[0]?.config || {}) };
+  const result = await pool.query(
+    `SELECT afk_settings.config, COALESCE(guild_settings.premium_status, 'free') AS premium_status
+     FROM guilds
+     LEFT JOIN afk_settings ON afk_settings.guild_id = guilds.id
+     LEFT JOIN guild_settings ON guild_settings.guild_id = guilds.id
+     WHERE guilds.id = $1`,
+    [guildId]
+  );
+  const row = result.rows[0] || {};
+  const config = {
+    ...DEFAULT_AFK_CONFIG,
+    ...(row.config || {}),
+    isPremium: row.premium_status === "premium_permanent"
+  };
   afkConfigCache.set(guildId, { config, cachedAt: Date.now() });
   return config;
 }
