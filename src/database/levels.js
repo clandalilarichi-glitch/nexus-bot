@@ -1,24 +1,31 @@
 import { pool } from "./database.js";
 
 async function ensureLevelsControlTimestampType() {
+  // Resolver exactamente la tabla que utilizarán los INSERT/UPDATE posteriores.
+  // information_schema + current_schemas podía seleccionar otra tabla homónima
+  // y provocar conversiones entre TIMESTAMPTZ y JSONB incompatibles.
   await pool.query(`
     DO $nexus_levels_runtime$
     DECLARE
-      target_schema TEXT;
-      existing_type TEXT;
+      target_table REGCLASS;
+      existing_type OID;
     BEGIN
-      SELECT table_schema, data_type
-        INTO target_schema, existing_type
-      FROM information_schema.columns
-      WHERE table_name = 'levels_settings'
-        AND column_name = 'control_updated_at'
-        AND table_schema = ANY(current_schemas(true))
-      ORDER BY CASE WHEN table_schema = current_schema() THEN 0 ELSE 1 END
-      LIMIT 1;
+      target_table := to_regclass('levels_settings');
+      IF target_table IS NULL THEN
+        RAISE EXCEPTION 'No existe la tabla levels_settings en el search_path actual';
+      END IF;
 
-      IF existing_type = 'jsonb' THEN
+      SELECT a.atttypid
+        INTO existing_type
+      FROM pg_attribute a
+      WHERE a.attrelid = target_table
+        AND a.attname = 'control_updated_at'
+        AND a.attnum > 0
+        AND NOT a.attisdropped;
+
+      IF existing_type = 'jsonb'::regtype THEN
         EXECUTE format(
-          'ALTER TABLE %I.levels_settings ALTER COLUMN control_updated_at TYPE TIMESTAMPTZ USING CASE
+          'ALTER TABLE %s ALTER COLUMN control_updated_at TYPE TIMESTAMPTZ USING CASE
              WHEN control_updated_at IS NULL THEN NULL
              WHEN jsonb_typeof(control_updated_at) = ''string''
                AND (control_updated_at #>> ''{}'') ~ ''^[0-9]{4}-[0-9]{2}-[0-9]{2}''
@@ -27,9 +34,11 @@ async function ensureLevelsControlTimestampType() {
                THEN to_timestamp((control_updated_at #>> ''{}'')::DOUBLE PRECISION)
              ELSE NULL
            END',
-          target_schema
+          target_table
         );
-        RAISE NOTICE 'NEXUS: migración runtime control_updated_at aplicada en %', target_schema;
+        RAISE NOTICE 'NEXUS: levels_settings.control_updated_at migrado de JSONB a TIMESTAMPTZ';
+      ELSIF existing_type <> 'timestamp with time zone'::regtype THEN
+        RAISE EXCEPTION 'Tipo inesperado en levels_settings.control_updated_at: %', existing_type::regtype;
       END IF;
     END
     $nexus_levels_runtime$;

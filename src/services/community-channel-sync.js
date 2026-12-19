@@ -17,7 +17,7 @@ function getCommunityChannelsUrl() {
 let syncInProgress = false;
 
 export async function syncCommunityChannels(client) {
-  console.log('[COMUNIDAD] community-channel-sync build=role-sync-runtime-fix-2026-12-19');
+  console.log('[COMUNIDAD] community-channel-sync build=role-sync-runtime-fix-v2-2026-12-19');
   const url = getCommunityChannelsUrl();
   if (!url || !client) return { skipped: true };
   if (syncInProgress) return { skipped: true, reason: "sync_in_progress" };
