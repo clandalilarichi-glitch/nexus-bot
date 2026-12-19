@@ -1,7 +1,7 @@
 import { getGuildSettings } from "../database/guilds.js";
 import { getVerificationSettings } from "../database/verification.js";
 import { pool } from "../database/database.js";
-import { GuildVerificationLevel } from "discord.js";
+import { EmbedBuilder, GuildVerificationLevel } from "discord.js";
 
 const configurations = new Map();
 const joinActivity = new Map();
@@ -338,14 +338,16 @@ async function sendRaidAlert(member, config, joinCount, effectiveJoinLimit, veri
       : "";
 
 
-  await channel.send({
-    content:
-      `🛡️ **NEXUS BOT · ALERTA ANTI-RAID**\n` +
-      `Se han detectado **${joinCount} incorporaciones** en los últimos **${config.intervalSeconds} segundos**.\n` +
-      `Umbral efectivo: ${effectiveJoinLimit} incorporaciones.${verificationLine}${joinLockLine}${automaticActionLine}\n` +
-      `Revisa las incorporaciones recientes y las medidas de seguridad del servidor.`,
-    allowedMentions: { parse: [] }
-  }).catch(error => {
+  const embed = new EmbedBuilder()
+    .setColor(0xed4245)
+    .setTitle("🛡️ NEXUS BOT · Alerta Anti-raid")
+    .setDescription(
+      "Se han detectado **" + joinCount + " incorporaciones** en los últimos **" + config.intervalSeconds + " segundos**.\\n" +
+      "Umbral efectivo: " + effectiveJoinLimit + " incorporaciones." + verificationLine + joinLockLine + automaticActionLine + "\\n" +
+      "Revisa las incorporaciones recientes y las medidas de seguridad del servidor."
+    )
+    .setTimestamp();
+  await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(error => {
     console.error("[ANTI-RAID] No se pudo enviar la alerta:", error);
   });
 }
