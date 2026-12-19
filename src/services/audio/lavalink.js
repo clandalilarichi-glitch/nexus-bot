@@ -86,6 +86,9 @@ function handleNodeMessage(raw) {
         player.queue.shift();
         player.current = null;
         void playNext(player);
+      } else if (player.mode === "radio") {
+        player.current = null;
+        player.onTrackEnd?.();
       }
     }
     return;
@@ -204,6 +207,7 @@ export async function createOrGetPlayer(guild, voiceChannel, textChannel) {
 
 export async function playEncoded(player, encoded, mode = "music") {
   player.mode = mode;
+  if (mode !== "radio") player.onTrackEnd = null;
   await request(`/players/${player.guildId}?noReplace=false`, {
     method: "PATCH",
     body: JSON.stringify({
