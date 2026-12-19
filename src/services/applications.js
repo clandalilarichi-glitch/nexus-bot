@@ -48,6 +48,10 @@ function makeEmbed(title, description, color = COLOR) {
     .setFooter({ text: "NEXUS BOT · Postulaciones" }).setTimestamp();
 }
 
+function statusLabel(status) {
+  return ({open:"Abierta",claimed:"En revisión",interview:"Entrevista",accepted:"Aceptada",rejected:"Rechazada",closed:"Cerrada"})[status] || status;
+}
+
 function validId(value) {
   return typeof value === "string" && /^\d{17,20}$/.test(value);
 }
@@ -314,12 +318,12 @@ async function staffCommand(interaction, config, premium, subcommand) {
     const status = interaction.options.getString("estado");
     const limit = premium ? 100 : 15;
     const result = await pool.query("SELECT id,user_id,position_name,status,created_at FROM applications WHERE guild_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY created_at DESC LIMIT $3",[interaction.guildId,status,limit]);
-    const description = result.rows.map(row => "**#"+row.id+"** · "+row.position_name+" · "+row.status+" · <@"+row.user_id+"> · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n") || "No hay postulaciones para ese filtro.";
+    const description = result.rows.map(row => "**#"+row.id+"** · "+row.position_name+" · "+statusLabel(row.status)+" · <@"+row.user_id+"> · <t:"+Math.floor(new Date(row.created_at).getTime()/1000)+":R>").join("\n") || "No hay postulaciones para ese filtro.";
     return interaction.reply({ embeds:[makeEmbed("📚 Historial de postulaciones",description)],ephemeral:true,allowedMentions:{parse:[]} });
   }
   if (subcommand === "estadisticas") {
     const result = await pool.query("SELECT status,COUNT(*)::int AS total FROM applications WHERE guild_id=$1 GROUP BY status",[interaction.guildId]);
-    const description = result.rows.map(row => "**"+row.status+"**: "+row.total).join("\n") || "Todavía no hay postulaciones.";
+    const description = result.rows.map(row => "**"+statusLabel(row.status)+"**: "+row.total).join("\n") || "Todavía no hay postulaciones.";
     let extra = "";
     if (premium) {
       const byPosition = await pool.query("SELECT position_name,COUNT(*)::int AS total FROM applications WHERE guild_id=$1 GROUP BY position_name ORDER BY total DESC LIMIT 20",[interaction.guildId]);
