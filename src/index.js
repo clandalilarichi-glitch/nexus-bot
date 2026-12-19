@@ -91,6 +91,9 @@ import { syncApplicationsConfigurations } from "./services/applications-config-s
 import { initializeSuggestionsDatabase } from "./database/suggestions.js";
 import { suggestionsCommandDefinitions, handleSuggestionsInteraction } from "./services/suggestions.js";
 import { syncSuggestionsConfigurations } from "./services/suggestions-config-sync.js";
+import { initializePollsDatabase } from "./database/polls.js";
+import { pollsCommandDefinitions, handlePollsInteraction, processPollExpirations } from "./services/polls.js";
+import { syncPollsConfigurations } from "./services/polls-config-sync.js";
 import { processVoteEvents } from "./services/votes-sync.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
@@ -139,6 +142,8 @@ let reportsSyncTimer = null;
 let applicationsTimer = null;
 let applicationsSyncTimer = null;
 let suggestionsSyncTimer = null;
+let pollsTimer = null;
+let pollsSyncTimer = null;
 let votesSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
@@ -198,7 +203,7 @@ client.once("ready", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -242,6 +247,8 @@ client.once("ready", async (readyClient) => {
   await syncReportsConfigurations(readyClient);
   await syncApplicationsConfigurations(readyClient);
   await syncSuggestionsConfigurations(readyClient);
+  await syncPollsConfigurations(readyClient);
+  await processPollExpirations(readyClient).catch(error => console.error("[ENCUESTAS] Error en cierre inicial:", error));
   await processApplicationInterviewReminders(readyClient);
   await runAffiliationsAutomations(readyClient).catch(error => console.error('[AFILIACIONES] Error en automatizaciones:', error));
   await processPartnerRenewals(readyClient);
@@ -364,6 +371,12 @@ client.once("ready", async (readyClient) => {
   if (suggestionsSyncTimer) clearInterval(suggestionsSyncTimer);
   suggestionsSyncTimer = setInterval(() => { void syncSuggestionsConfigurations(client); }, 60 * 1000);
   suggestionsSyncTimer.unref?.();
+  if (pollsSyncTimer) clearInterval(pollsSyncTimer);
+  pollsSyncTimer = setInterval(() => { void syncPollsConfigurations(client); }, 60 * 1000);
+  pollsSyncTimer.unref?.();
+  if (pollsTimer) clearInterval(pollsTimer);
+  pollsTimer = setInterval(() => { void processPollExpirations(client).catch(error => console.error("[ENCUESTAS] Error cerrando encuestas:", error)); }, 60 * 1000);
+  pollsTimer.unref?.();
   if (applicationsTimer) clearInterval(applicationsTimer);
   applicationsTimer = setInterval(() => { void processApplicationInterviewReminders(client).catch(error => console.error("[POSTULACIONES] Error en recordatorios:", error)); }, 60 * 1000);
   applicationsTimer.unref?.();
@@ -450,6 +463,7 @@ client.on("interactionCreate", (interaction) => {
   void handleReportsInteraction(interaction).catch(error => console.error("[REPORTES] Error procesando comando:", error));
   void handleApplicationsInteraction(interaction).catch(error => console.error("[POSTULACIONES] Error procesando interacción:", error));
   void handleSuggestionsInteraction(interaction).catch(error => console.error("[SUGERENCIAS] Error procesando interacción:", error));
+  void handlePollsInteraction(interaction).catch(error => console.error("[ENCUESTAS] Error procesando interacción:", error));
   void handleEconomyInteraction(interaction);
   void handleEconomyExtraInteraction(interaction);
   void handleEconomyCasinoInteraction(interaction);
@@ -632,6 +646,8 @@ async function shutdown(signal) {
   if (applicationsSyncTimer) clearInterval(applicationsSyncTimer);
   if (applicationsTimer) clearInterval(applicationsTimer);
   if (suggestionsSyncTimer) clearInterval(suggestionsSyncTimer);
+  if (pollsSyncTimer) clearInterval(pollsSyncTimer);
+  if (pollsTimer) clearInterval(pollsTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   closeLavalink();
@@ -664,6 +680,7 @@ async function start() {
     await initializeReportsDatabase();
     await initializeApplicationsDatabase();
     await initializeSuggestionsDatabase();
+    await initializePollsDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
