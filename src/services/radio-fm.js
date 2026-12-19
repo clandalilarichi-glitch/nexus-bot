@@ -76,7 +76,7 @@ export async function handleRadioFmInteraction(interaction) {
   const sub = interaction.options.getSubcommand();
   try {
     const settings = await pool.query("SELECT enabled FROM radio_fm_settings WHERE guild_id = $1", [interaction.guildId]);
-    if (settings.rows[0]?.enabled === false) return reply(interaction, "El módulo Radio FM está desactivado en este servidor.");
+    if (settings.rows[0]?.enabled !== true) return reply(interaction, "El módulo Radio FM está desactivado en este servidor.");
     if ((sub === "add" || sub === "remove") && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return reply(interaction, "Necesitas el permiso Gestionar servidor para modificar el catálogo.");
     if (sub === "add") {
       const name = interaction.options.getString("nombre", true).trim();
