@@ -96,10 +96,11 @@ function inspectUrl(raw, config, premium) {
   if (config.blockPunycode && host.split(".").some(label => label.startsWith("xn--")) && !allowlisted) reasons.push("dominio internacional codificado (posible suplantación)");
   if (config.blockIpHosts && /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) && !allowlisted) reasons.push("enlace dirigido a una dirección IP");
   if (config.detectImpersonation && !allowlisted) {
-    const discordLike = /discord|nitro|gift|verify|login|boost/.test(host);
-    const steamLike = /steam|gift|verify|login/.test(host);
-    if (discordLike && /discord|nitro|gift|verify|login/.test(full) && !isTrustedHost(host, DISCORD_OFFICIAL)) reasons.push("posible suplantación de Discord o promoción Nitro falsa");
-    if (steamLike && /steam|gift|verify|login/.test(full) && !isTrustedHost(host, STEAM_OFFICIAL)) reasons.push("posible suplantación de Steam o regalo falso");
+    const suspiciousPromo = /nitro|gift|verify|login|free|claim|boost/.test(full);
+    const discordImpersonation = /discord/.test(host) && !isTrustedHost(host, DISCORD_OFFICIAL) && suspiciousPromo;
+    const steamImpersonation = /steam/.test(host) && !isTrustedHost(host, STEAM_OFFICIAL) && /gift|verify|login|free|claim/.test(full);
+    if (discordImpersonation) reasons.push("posible suplantación de Discord o promoción Nitro falsa");
+    if (steamImpersonation) reasons.push("posible suplantación de Steam o regalo falso");
     if (/free[-.]?nitro|discord[-.]?gift|steamcommunity[^/]*gift|nitro[^/]*claim/i.test(full)) reasons.push("patrón habitual de estafa o regalo falso");
   }
   return [...new Set(reasons)];
