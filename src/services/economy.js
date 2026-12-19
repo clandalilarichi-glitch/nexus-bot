@@ -138,9 +138,10 @@ async function handleMissions(interaction) {
        AND p.cycle_key=CASE m.mission_type WHEN 'daily' THEN $2 WHEN 'weekly' THEN $3 WHEN 'event' THEN 'event:' || to_char(m.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE 'once' END
      WHERE m.active=TRUE AND (m.starts_at IS NULL OR m.starts_at<=NOW())
        AND (m.ends_at IS NULL OR m.ends_at>=NOW())
+       AND (COALESCE((m.metadata->>'premium_only')::boolean,FALSE)=FALSE OR EXISTS (SELECT 1 FROM guild_settings gs WHERE gs.guild_id=$4 AND gs.premium_status='premium_permanent'))
      ORDER BY CASE m.mission_type WHEN 'daily' THEN 1 WHEN 'weekly' THEN 2 WHEN 'event' THEN 3 ELSE 4 END,m.title
      LIMIT 40`,
-    [interaction.user.id,dailyKey,weeklyKey]
+    [interaction.user.id,dailyKey,weeklyKey,interaction.guildId]
   );
   if(!result.rowCount){await interaction.reply({content:"Todavía no hay misiones RPG activas. El catálogo se administra desde NEXUS CONTROL.",ephemeral:true});return;}
   const labels={daily:"Diaria",weekly:"Semanal",event:"Evento",story:"Historia",achievement:"Logro"};
@@ -166,8 +167,9 @@ async function autocompleteMissionClaim(interaction) {
      WHERE m.active=TRUE AND p.progress>=m.target AND p.claimed_at IS NULL
        AND (m.starts_at IS NULL OR m.starts_at<=NOW()) AND (m.ends_at IS NULL OR m.ends_at>=NOW())
        AND ($4='' OR m.title ILIKE $5 OR m.mission_key ILIKE $5)
+       AND (COALESCE((m.metadata->>'premium_only')::boolean,FALSE)=FALSE OR EXISTS (SELECT 1 FROM guild_settings gs WHERE gs.guild_id=$6 AND gs.premium_status='premium_permanent'))
      ORDER BY m.title LIMIT 25`,
-    [interaction.user.id,dailyKey,weeklyKey,String(interaction.options.getFocused()||"").trim(),"%"+String(interaction.options.getFocused()||"").trim()+"%"]
+    [interaction.user.id,dailyKey,weeklyKey,String(interaction.options.getFocused()||"").trim(),"%"+String(interaction.options.getFocused()||"").trim()+"%",interaction.guildId]
   );
   await interaction.respond(result.rows.map(m=>({name:(m.title+" · "+m.mission_type).slice(0,100),value:m.mission_key})));
 }
@@ -179,8 +181,12 @@ async function handleMissionClaim(interaction) {
   try {
     await getGlobalEconomyWallet(interaction.user.id);
     await client.query("BEGIN");
-    const definition=await client.query("SELECT mission_key,mission_type,starts_at FROM economy_missions WHERE mission_key=$1 AND active=TRUE",[missionKey]);
+    const definition=await client.query("SELECT mission_key,mission_type,starts_at,metadata FROM economy_missions WHERE mission_key=$1 AND active=TRUE",[missionKey]);
     if(!definition.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"Esa misión no está disponible.",ephemeral:true});return;}
+    if(definition.rows[0].metadata?.premium_only){
+      const premium=await client.query("SELECT 1 FROM guild_settings WHERE guild_id=$1 AND premium_status='premium_permanent'",[interaction.guildId]);
+      if(!premium.rowCount){await client.query("ROLLBACK");await interaction.reply({content:"Este logro o desafío requiere NEXUS BOT PREMIUM.",ephemeral:true});return;}
+    }
     const cycleKey=getRpgMissionCycleKey(definition.rows[0].mission_type,new Date(),definition.rows[0].starts_at);
     await client.query(
       "INSERT INTO economy_user_missions(user_id,mission_key,cycle_key) VALUES($1,$2,$3) ON CONFLICT(user_id,mission_key,cycle_key) DO NOTHING",
