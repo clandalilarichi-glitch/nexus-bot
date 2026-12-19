@@ -4,7 +4,7 @@ export async function initializeAudioDatabase() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS music_settings (
       guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
-      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
       max_playlist_tracks INTEGER NOT NULL DEFAULT 100 CHECK (max_playlist_tracks BETWEEN 1 AND 500),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
@@ -22,9 +22,12 @@ export async function initializeAudioDatabase() {
       name VARCHAR(80) NOT NULL,
       stream_url TEXT NOT NULL,
       added_by VARCHAR(20) NOT NULL,
+      source VARCHAR(12) NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'control')),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (guild_id, name)
     );
+
+    ALTER TABLE radio_fm_stations ADD COLUMN IF NOT EXISTS source VARCHAR(12) NOT NULL DEFAULT 'manual';
 
     CREATE INDEX IF NOT EXISTS idx_radio_fm_stations_guild
       ON radio_fm_stations(guild_id, name);
