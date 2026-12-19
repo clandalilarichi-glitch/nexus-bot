@@ -2,7 +2,7 @@ import { EmbedBuilder, SlashCommandBuilder, ChannelType } from "discord.js";
 import { pool } from "../database/database.js";
 import {
   createOrGetPlayer, getPlayer, loadTracks, playNext, skipPlayer, pausePlayer,
-  stopPlayer, setPlayerVolume, disconnectPlayer
+  stopPlayer, setPlayerVolume, setPlayerFilters, disconnectPlayer
 } from "./audio/lavalink.js";
 
 export const musicCommandDefinitions = [
@@ -15,7 +15,16 @@ export const musicCommandDefinitions = [
   new SlashCommandBuilder().setName("queue").setDescription("Mostrar la cola de reproducción."),
   new SlashCommandBuilder().setName("nowplaying").setDescription("Mostrar la canción que está sonando."),
   new SlashCommandBuilder().setName("volume").setDescription("Cambiar el volumen de la música.")
-    .addIntegerOption(o => o.setName("nivel").setDescription("Volumen entre 0 y 100.").setRequired(true).setMinValue(0).setMaxValue(100))
+    .addIntegerOption(o => o.setName("nivel").setDescription("Volumen entre 0 y 100.").setRequired(true).setMinValue(0).setMaxValue(100)),
+  new SlashCommandBuilder().setName("filter").setDescription("Aplicar un filtro de audio (PREMIUM).")
+    .addStringOption(o => o.setName("tipo").setDescription("Filtro de audio.").setRequired(true)
+      .addChoices(
+        { name: "Desactivar filtros", value: "off" },
+        { name: "Bassboost", value: "bassboost" },
+        { name: "Nightcore", value: "nightcore" },
+        { name: "Vaporwave", value: "vaporwave" },
+        { name: "8D", value: "8d" }
+      ))
 ].map(command => command.toJSON());
 
 async function getMusicSettings(guildId) {
@@ -50,7 +59,7 @@ function requirePlayer(interaction) {
 }
 
 export async function handleMusicInteraction(interaction) {
-  if (!interaction.isChatInputCommand() || !["play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "volume"].includes(interaction.commandName)) return;
+  if (!interaction.isChatInputCommand() || !["play", "pause", "resume", "skip", "stop", "queue", "nowplaying", "volume", "filter"].includes(interaction.commandName)) return;
   if (!interaction.guildId) return reply(interaction, "Este comando solo se puede utilizar dentro de un servidor.");
   try {
     const musicSettings = await getMusicSettings(interaction.guildId);
@@ -127,6 +136,22 @@ export async function handleMusicInteraction(interaction) {
     if (interaction.commandName === "volume") {
       const volume = await setPlayerVolume(player, interaction.options.getInteger("nivel", true));
       return reply(interaction, `🔊 Volumen ajustado al ${volume}%.`, false);
+    }
+    if (interaction.commandName === "filter") {
+      const premium = await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id = $1", [interaction.guildId]);
+      if (premium.rows[0]?.premium_status !== "premium_permanent") {
+        return reply(interaction, "Los filtros de audio requieren NEXUS BOT PREMIUM.");
+      }
+      const type = interaction.options.getString("tipo", true);
+      const filters = {
+        off: {},
+        bassboost: { equalizer: Array.from({ length: 6 }, (_, band) => ({ band, gain: 0.15 })) },
+        nightcore: { timescale: { speed: 1.2, pitch: 1.2, rate: 1 } },
+        vaporwave: { timescale: { speed: 0.85, pitch: 0.85, rate: 1 } },
+        "8d": { rotation: { rotationHz: 0.2 } }
+      }[type];
+      await setPlayerFilters(player, filters);
+      return reply(interaction, `🎚️ Filtro ${type === "off" ? "desactivado" : "**" + type + "**"} aplicado.`, false);
     }
   } catch (error) {
     console.error("[MÚSICA] Error procesando comando:", error);
