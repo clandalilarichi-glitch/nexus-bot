@@ -86,8 +86,11 @@ function eventButtons(id, disabled = false) {
 async function publishEvent(client, event, count) {
   const channel = await client.channels.fetch(event.channel_id).catch(() => null);
   if (!channel?.isTextBased()) return false;
+  const botMember = channel.guild?.members?.me;
+  const permissions = botMember ? channel.permissionsFor(botMember) : null;
+  if (!permissions?.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) return false;
   const message = event.message_id ? await channel.messages.fetch(event.message_id).catch(() => null) : null;
-  const payload = { embeds: [eventEmbed(event, count)], components: eventButtons(event.id, event.status !== "scheduled") };
+  const payload = { embeds: [eventEmbed(event, count)], components: eventButtons(event.id, event.status !== "scheduled"), allowedMentions: { parse: [] } };
   if (message) await message.edit(payload);
   else {
     const sent = await channel.send(payload);
@@ -227,21 +230,64 @@ async function handleRsvp(interaction, id, joining) {
 }
 
 export async function processCalendarEvents(client) {
-  const due = await pool.query("SELECT * FROM calendar_events WHERE status='scheduled' AND starts_at<=NOW() ORDER BY starts_at LIMIT 50");
+  // Si el bot estuvo desconectado durante todo el evento, se finaliza sin anunciar un inicio atrasado.
+  const missed = await pool.query(
+    "UPDATE calendar_events SET status='completed',updated_at=NOW() WHERE status='scheduled' AND ends_at<=NOW() RETURNING *"
+  );
+  for (const event of missed.rows) {
+    await recordEvent(event.id, null, "completed", { missed_while_offline: true }).catch(error => console.error("[CALENDARIO] No se pudo registrar el cierre:", error));
+  }
+
+  // Solo se inicia un evento cuando el canal y los permisos están disponibles; si no, se reintentará.
+  const due = await pool.query("SELECT * FROM calendar_events WHERE status='scheduled' AND starts_at<=NOW() AND ends_at>NOW() ORDER BY starts_at LIMIT 50");
   for (const event of due.rows) {
     try {
-      const updated = await pool.query("UPDATE calendar_events SET status='started',started_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='scheduled' RETURNING *", [event.id]);
-      if (!updated.rowCount) continue;
-      const count = await participantCount(event.id);
-      await publishEvent(client, updated.rows[0], count);
       const channel = await client.channels.fetch(event.channel_id).catch(() => null);
-      if (channel?.isTextBased()) await channel.send({
-        embeds: [new EmbedBuilder().setColor(COLOR).setTitle("🚀 El evento ha comenzado")
-          .setDescription("**" + event.title + "** ya está en marcha.\nParticipantes confirmados: **" + count + "**.")
-          .setTimestamp().setFooter({ text: "NEXUS BOT · Calendario y eventos" })]
-      });
+      const botMember = channel?.guild?.members?.me;
+      const permissions = channel?.isTextBased() && botMember ? channel.permissionsFor(botMember) : null;
+      if (!permissions?.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) continue;
+      const updated = await pool.query(
+        "UPDATE calendar_events SET status='started',started_at=COALESCE(started_at,NOW()),updated_at=NOW() WHERE id=$1 AND status='scheduled' RETURNING *",
+        [event.id]
+      );
+      if (!updated.rowCount) continue;
+      await recordEvent(event.id, null, "started", {});
     } catch (error) {
       console.error("[CALENDARIO] Error iniciando el evento #" + event.id + ":", error);
+    }
+  }
+
+  // Reintenta actualizar el embed principal hasta confirmar el cambio de estado.
+  const startedPending = await pool.query("SELECT * FROM calendar_events WHERE status='started' AND started_message_updated_at IS NULL ORDER BY starts_at LIMIT 100");
+  for (const event of startedPending.rows) {
+    try {
+      const count = await participantCount(event.id);
+      if (await publishEvent(client, event, count)) {
+        await pool.query("UPDATE calendar_events SET started_message_updated_at=NOW() WHERE id=$1 AND started_message_updated_at IS NULL", [event.id]);
+      }
+    } catch (error) {
+      console.error("[CALENDARIO] Error actualizando el evento iniciado #" + event.id + ":", error);
+    }
+  }
+
+  // El anuncio de inicio también se reintenta si el canal no estaba disponible.
+  const announcements = await pool.query("SELECT * FROM calendar_events WHERE status='started' AND start_announcement_sent_at IS NULL ORDER BY starts_at LIMIT 100");
+  for (const event of announcements.rows) {
+    try {
+      const channel = await client.channels.fetch(event.channel_id).catch(() => null);
+      const botMember = channel?.guild?.members?.me;
+      const permissions = channel?.isTextBased() && botMember ? channel.permissionsFor(botMember) : null;
+      if (!permissions?.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) continue;
+      const count = await participantCount(event.id);
+      await channel.send({
+        embeds: [new EmbedBuilder().setColor(COLOR).setTitle("🚀 El evento ha comenzado")
+          .setDescription("**" + event.title + "** ya está en marcha.\\nParticipantes confirmados: **" + count + "**.")
+          .setTimestamp().setFooter({ text: "NEXUS BOT · Calendario y eventos" })],
+        allowedMentions: { parse: [] }
+      });
+      await pool.query("UPDATE calendar_events SET start_announcement_sent_at=NOW() WHERE id=$1 AND start_announcement_sent_at IS NULL", [event.id]);
+    } catch (error) {
+      console.error("[CALENDARIO] Error enviando el anuncio de inicio #" + event.id + ":", error);
     }
   }
 
@@ -254,10 +300,14 @@ export async function processCalendarEvents(client) {
       const remaining = new Date(event.starts_at).getTime() - Date.now();
       if (remaining > reminderMinutes * 60000) continue;
       const channel = await client.channels.fetch(event.channel_id).catch(() => null);
-      if (channel?.isTextBased()) await channel.send({
+      const botMember = channel?.guild?.members?.me;
+      const permissions = channel?.isTextBased() && botMember ? channel.permissionsFor(botMember) : null;
+      if (!permissions?.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) continue;
+      await channel.send({
         embeds: [new EmbedBuilder().setColor(COLOR).setTitle("⏰ Recordatorio de evento")
           .setDescription("**" + event.title + "** comienza <t:" + Math.floor(new Date(event.starts_at).getTime() / 1000) + ":R>.")
-          .setTimestamp().setFooter({ text: "NEXUS BOT · Calendario y eventos" })]
+          .setTimestamp().setFooter({ text: "NEXUS BOT · Calendario y eventos" })],
+        allowedMentions: { parse: [] }
       });
       await pool.query("UPDATE calendar_events SET reminder_sent_at=NOW(),updated_at=NOW() WHERE id=$1 AND reminder_sent_at IS NULL", [event.id]);
     } catch (error) {
@@ -265,9 +315,25 @@ export async function processCalendarEvents(client) {
     }
   }
 
-  await pool.query("UPDATE calendar_events SET status='completed',updated_at=NOW() WHERE status='started' AND ends_at<=NOW()");
-}
+  const completed = await pool.query(
+    "UPDATE calendar_events SET status='completed',updated_at=NOW() WHERE status='started' AND ends_at<=NOW() RETURNING *"
+  );
+  for (const event of completed.rows) {
+    await recordEvent(event.id, null, "completed", {}).catch(error => console.error("[CALENDARIO] No se pudo registrar el cierre:", error));
+  }
 
+  const completedPending = await pool.query("SELECT * FROM calendar_events WHERE status='completed' AND completed_message_updated_at IS NULL ORDER BY ends_at LIMIT 100");
+  for (const event of completedPending.rows) {
+    try {
+      const count = await participantCount(event.id);
+      if (await publishEvent(client, event, count)) {
+        await pool.query("UPDATE calendar_events SET completed_message_updated_at=NOW() WHERE id=$1 AND completed_message_updated_at IS NULL", [event.id]);
+      }
+    } catch (error) {
+      console.error("[CALENDARIO] Error actualizando el evento finalizado #" + event.id + ":", error);
+    }
+  }
+}
 export async function handleCalendarInteraction(interaction) {
   try {
     if (interaction.isButton() && interaction.customId.startsWith("calendar:")) {
