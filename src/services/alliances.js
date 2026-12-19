@@ -156,8 +156,8 @@ async function activateAlliance(interaction, application, config) {
   const channel = config.announcement_channel_id ? await interaction.guild.channels.fetch(config.announcement_channel_id).catch(() => null) : null;
   if (channel?.isTextBased() && !channel.isDMBased()) {
     await channel.send({ embeds: [makeEmbed("🤝 Nueva alianza: " + application.server_name,
-      "**Comunidad:** " + application.server_name + "\\n**Invitación:** " + application.invite_url +
-      "\\n\\n" + application.description, config.embed_config || DEFAULT_EMBED)] });
+      "**Comunidad:** " + application.server_name + "\n**Invitación:** " + application.invite_url +
+      "\n\n" + application.description, config.embed_config || DEFAULT_EMBED)] });
   }
   await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type,details) VALUES($1,$2,'activated',$3::jsonb)",
     [application.id, interaction.user.id, JSON.stringify({ announcementChannelId: channel?.id || null })]);
