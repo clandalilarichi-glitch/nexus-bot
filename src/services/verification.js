@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle
@@ -38,16 +39,16 @@ async function completeVerification(interaction, settings) {
   const member = await guild.members.fetch(interaction.user.id);
   const role = await guild.roles.fetch(settings.verified_role_id).catch(() => null);
   if (!role || !role.editable || role.managed) {
-    await interaction.reply({ content: "No puedo asignar el rol configurado. Comprueba la jerarquía y los permisos de NEXUS BOT.", ephemeral: true });
+    await replyEmbed(interaction, { content: "No puedo asignar el rol configurado. Comprueba la jerarquía y los permisos de NEXUS BOT.", ephemeral: true });
     return;
   }
   if (member.roles.cache.has(role.id)) {
-    await interaction.reply({ content: "Tu cuenta ya está verificada.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Tu cuenta ya está verificada.", ephemeral: true });
     return;
   }
   const accountAgeDays = (Date.now() - interaction.user.createdTimestamp) / 86400000;
   if (settings.block_suspicious_accounts && accountAgeDays < settings.min_account_age_days) {
-    await interaction.reply({ content: `Tu cuenta debe tener al menos ${settings.min_account_age_days} días para completar la verificación. Contacta con el equipo del servidor si necesitas ayuda.`, ephemeral: true });
+    await replyEmbed(interaction, { content: `Tu cuenta debe tener al menos ${settings.min_account_age_days} días para completar la verificación. Contacta con el equipo del servidor si necesitas ayuda.`, ephemeral: true });
     await sendVerificationLog(guild, settings, member, false, "Cuenta por debajo de la antigüedad mínima");
     return;
   }
@@ -56,14 +57,14 @@ async function completeVerification(interaction, settings) {
     : null;
   if (settings.unverified_role_id && member.roles.cache.has(settings.unverified_role_id) &&
       (!pendingRole || !pendingRole.editable || pendingRole.managed)) {
-    await interaction.reply({ content: "No puedo retirar el rol de acceso pendiente. Comprueba la jerarquía y los permisos de NEXUS BOT.", ephemeral: true });
+    await replyEmbed(interaction, { content: "No puedo retirar el rol de acceso pendiente. Comprueba la jerarquía y los permisos de NEXUS BOT.", ephemeral: true });
     return;
   }
   try {
     await member.roles.add(role, "Verificación completada mediante NEXUS BOT");
   } catch (error) {
     console.error("[VERIFICACIÓN] No se pudo asignar el rol verificado:", error);
-    await interaction.reply({ content: "No he podido asignarte el rol verificado. Contacta con el equipo del servidor.", ephemeral: true });
+    await replyEmbed(interaction, { content: "No he podido asignarte el rol verificado. Contacta con el equipo del servidor.", ephemeral: true });
     return;
   }
   if (pendingRole) {
@@ -73,7 +74,7 @@ async function completeVerification(interaction, settings) {
       console.error("[VERIFICACIÓN] Se asignó el rol verificado, pero no se pudo retirar el rol pendiente:", error);
     }
   }
-  await interaction.reply({ content: "¡Verificación completada! Ya tienes acceso al servidor.", ephemeral: true });
+  await replyEmbed(interaction, { content: "¡Verificación completada! Ya tienes acceso al servidor.", ephemeral: true });
   await sendVerificationLog(guild, settings, member, true, "Rol de verificado asignado");
 }
 
@@ -130,7 +131,7 @@ async function startChallenge(interaction, settings) {
     answer = String(settings.question_answer || "").trim().toLowerCase();
   }
   if (!answer) {
-    await interaction.reply({ content: "La verificación no está configurada correctamente. Avisa al equipo del servidor.", ephemeral: true });
+    await replyEmbed(interaction, { content: "La verificación no está configurada correctamente. Avisa al equipo del servidor.", ephemeral: true });
     return;
   }
 
@@ -138,7 +139,7 @@ async function startChallenge(interaction, settings) {
   const now = Date.now();
   if (challenge?.locked_until && new Date(challenge.locked_until).getTime() > now) {
     const minutes = Math.ceil((new Date(challenge.locked_until).getTime() - now) / 60000);
-    await interaction.reply({ content: `Has agotado los intentos. Podrás volver a intentarlo en ${minutes} minuto(s).`, ephemeral: true });
+    await replyEmbed(interaction, { content: `Has agotado los intentos. Podrás volver a intentarlo en ${minutes} minuto(s).`, ephemeral: true });
     return;
   }
   if (challenge?.expires_at && new Date(challenge.expires_at).getTime() <= now) {
@@ -200,12 +201,12 @@ export async function handleVerificationInteraction(interaction) {
   if (!isStart && !isAnswer) return false;
   try {
     if (!interaction.guild || !interaction.guildId) {
-      await interaction.reply({ content: "Esta verificación solo funciona dentro de un servidor.", ephemeral: true });
+      await replyEmbed(interaction, { content: "Esta verificación solo funciona dentro de un servidor.", ephemeral: true });
       return true;
     }
     const settings = await getVerificationSettings(interaction.guildId);
     if (!settings?.enabled) {
-      await interaction.reply({ content: "La verificación no está activa en este servidor.", ephemeral: true });
+      await replyEmbed(interaction, { content: "La verificación no está activa en este servidor.", ephemeral: true });
       return true;
     }
     if (isStart) {
@@ -213,7 +214,7 @@ export async function handleVerificationInteraction(interaction) {
       const premium = guildSettings?.premium_status === "premium_permanent";
       const premiumOptions = settings.method !== "buttons" || settings.auto_kick || settings.block_suspicious_accounts;
       if (premiumOptions && !premium) {
-        await interaction.reply({ content: "Esta opción requiere NEXUS BOT PREMIUM.", ephemeral: true });
+        await replyEmbed(interaction, { content: "Esta opción requiere NEXUS BOT PREMIUM.", ephemeral: true });
         return true;
       }
       if (settings.method === "buttons") await completeVerification(interaction, settings);
@@ -222,19 +223,19 @@ export async function handleVerificationInteraction(interaction) {
     }
     const guildSettings = await getGuildSettings(interaction.guildId);
     if (guildSettings?.premium_status !== "premium_permanent") {
-      await interaction.reply({ content: "Esta opción requiere NEXUS BOT PREMIUM.", ephemeral: true });
+      await replyEmbed(interaction, { content: "Esta opción requiere NEXUS BOT PREMIUM.", ephemeral: true });
       return true;
     }
     const challenge = await getVerificationChallenge(interaction.guildId, interaction.user.id);
     const now = Date.now();
     if (challenge?.locked_until && new Date(challenge.locked_until).getTime() > now) {
       const minutes = Math.ceil((new Date(challenge.locked_until).getTime() - now) / 60000);
-      await interaction.reply({ content: `Has agotado los intentos. Podrás volver a intentarlo en ${minutes} minuto(s).`, ephemeral: true });
+      await replyEmbed(interaction, { content: `Has agotado los intentos. Podrás volver a intentarlo en ${minutes} minuto(s).`, ephemeral: true });
       return true;
     }
     if (!challenge || new Date(challenge.expires_at).getTime() <= now) {
       await deleteVerificationChallenge(interaction.guildId, interaction.user.id);
-      await interaction.reply({ content: "La verificación ha caducado. Pulsa de nuevo el botón del panel.", ephemeral: true });
+      await replyEmbed(interaction, { content: "La verificación ha caducado. Pulsa de nuevo el botón del panel.", ephemeral: true });
       return true;
     }
     const answer = interaction.fields.getTextInputValue("answer").trim().toLowerCase();
@@ -245,14 +246,14 @@ export async function handleVerificationInteraction(interaction) {
         const latest = await getVerificationChallenge(interaction.guildId, interaction.user.id);
         if (latest?.locked_until && new Date(latest.locked_until).getTime() > Date.now()) {
           const minutes = Math.ceil((new Date(latest.locked_until).getTime() - Date.now()) / 60000);
-          await interaction.reply({ content: `Has agotado los intentos. Podrás volver a intentarlo en ${minutes} minuto(s).`, ephemeral: true });
+          await replyEmbed(interaction, { content: `Has agotado los intentos. Podrás volver a intentarlo en ${minutes} minuto(s).`, ephemeral: true });
         } else {
-          await interaction.reply({ content: "La verificación ha caducado. Pulsa de nuevo el botón del panel.", ephemeral: true });
+          await replyEmbed(interaction, { content: "La verificación ha caducado. Pulsa de nuevo el botón del panel.", ephemeral: true });
         }
         return true;
       }
       if (updated.locked_until) {
-        await interaction.reply({ content: "Has agotado los intentos de verificación. Tendrás que esperar antes de volver a intentarlo.", ephemeral: true });
+        await replyEmbed(interaction, { content: "Has agotado los intentos de verificación. Tendrás que esperar antes de volver a intentarlo.", ephemeral: true });
         if (updated.auto_kick) {
           const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
           if (member?.kickable) await member.kick("No superó la verificación de NEXUS BOT").catch(() => null);
@@ -260,7 +261,7 @@ export async function handleVerificationInteraction(interaction) {
         const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
         if (member) await sendVerificationLog(interaction.guild, settings, member, false, "Intentos agotados");
       } else {
-        await interaction.reply({ content: `Respuesta incorrecta. Te quedan ${updated.max_attempts - updated.attempts} intento(s). Vuelve a pulsar el botón para intentarlo de nuevo.`, ephemeral: true });
+        await replyEmbed(interaction, { content: `Respuesta incorrecta. Te quedan ${updated.max_attempts - updated.attempts} intento(s). Vuelve a pulsar el botón para intentarlo de nuevo.`, ephemeral: true });
       }
       return true;
     }
@@ -270,7 +271,7 @@ export async function handleVerificationInteraction(interaction) {
   } catch (error) {
     console.error("[VERIFICACIÓN] Error procesando interacción:", error);
     if (!interaction.replied && !interaction.deferred) {
-      await interaction.reply({ content: "No se pudo completar la verificación. Contacta con el equipo del servidor.", ephemeral: true }).catch(() => {});
+      await replyEmbed(interaction, { content: "No se pudo completar la verificación. Contacta con el equipo del servidor.", ephemeral: true }).catch(() => {});
     }
     return true;
   }
