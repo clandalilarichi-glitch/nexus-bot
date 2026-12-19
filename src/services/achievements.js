@@ -73,7 +73,7 @@ async function listMissions(interaction, achievementsOnly) {
          WHEN 'event' THEN 'event:' || to_char(m.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
          ELSE 'once' END
      WHERE m.active=TRUE
-       AND ($4='all' OR m.mission_type=$4)
+       AND (($4='all' AND m.mission_type<>'achievement') OR m.mission_type=$4)
        AND (m.starts_at IS NULL OR m.starts_at<=NOW())
        AND (m.ends_at IS NULL OR m.ends_at>=NOW())
        AND (COALESCE((m.metadata->>'premium_only')::boolean,FALSE)=FALSE OR $5=TRUE)
