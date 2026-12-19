@@ -276,3 +276,37 @@ export async function handleAffiliationsInteraction(i){
   if(i.isButton()&&i.customId.startsWith("nexus_affiliation_reject:")){const [,id,side="requester"]=i.customId.split(":");await reviewAction(i,id,"reject",side);return;}
  }catch(error){console.error("[AFILIACIONES] Error:",error);const p=reply("⚠️ No se pudo completar la acción","Comprueba los permisos del bot y vuelve a intentarlo.","#e05252");if(i.deferred||i.replied)await i.followUp(p).catch(()=>{});else await i.reply(p).catch(()=>{});}
 }
+
+
+export async function runAffiliationsAutomations(client) {
+  const pending=(await pool.query(`
+    SELECT a.id,a.guild_id,a.requester_id,a.server_name,a.created_at,
+      s.review_channel_id,s.embed_config
+    FROM affiliations_applications a
+    JOIN affiliations_settings s ON s.guild_id=a.guild_id AND s.enabled=TRUE
+    JOIN guild_settings gs ON gs.guild_id=a.guild_id AND gs.premium_status='premium_permanent'
+    WHERE a.status='pending'
+      AND s.premium_options @> '{"automations":true}'::jsonb
+      AND a.created_at<NOW()-INTERVAL '24 hours'
+      AND (a.last_reminder_at IS NULL OR a.last_reminder_at<NOW()-INTERVAL '24 hours')
+    ORDER BY a.created_at ASC
+    LIMIT 50
+  `)).rows;
+  let processed=0;
+  for(const item of pending){
+    try{
+      const guild=await client.guilds.fetch(item.guild_id).catch(()=>null);
+      const channel=guild&&item.review_channel_id?await guild.channels.fetch(item.review_channel_id).catch(()=>null):null;
+      const embed=makeEmbed("⏰ Recordatorio de afiliación pendiente",
+        "La solicitud **#"+item.id+" · "+item.server_name+"** lleva más de 24 horas pendiente de revisión.",item.embed_config);
+      if(channel?.isTextBased()&&!channel.isDMBased())await channel.send({embeds:[embed],allowedMentions:{parse:[]}});
+      const applicant=await client.users.fetch(item.requester_id).catch(()=>null);
+      await applicant?.send({embeds:[makeEmbed("⏰ Tu solicitud sigue pendiente",
+        "La solicitud de afiliación **#"+item.id+" · "+item.server_name+"** continúa pendiente de revisión en **"+(guild?.name||"el servidor")+"**.",item.embed_config)]}).catch(()=>{});
+      await pool.query("UPDATE affiliations_applications SET last_reminder_at=NOW() WHERE id=$1 AND status='pending'",[item.id]);
+      processed++;
+    }catch(error){console.error("[AFILIACIONES] Error en recordatorio automático #"+item.id+":",error);}
+  }
+  if(processed)console.log("[AFILIACIONES] Recordatorios PREMIUM enviados: "+processed+".");
+  return {processed};
+}
