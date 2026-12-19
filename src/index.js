@@ -404,7 +404,7 @@ client.on("messageCreate", (message) => {
   void handleBumpMessage(message);
   void handleAntiSpamMessage(message).catch(error => console.error("[ANTI-SPAM] Error procesando mensaje:", error));
   void rewardChatActivity(message);
-  if (!message.author.bot && message.guildId) {
+  if (!message.author.bot && message.guildId && !message.webhookId && !message.system && message.content.trim().length >= 3) {
     void recordWeeklyMissionProgress({ guildId: message.guildId, userId: message.author.id, type: "messages" })
       .catch(error => console.error("[ECONOMÍA] Error registrando progreso de misión:", error));
   }
