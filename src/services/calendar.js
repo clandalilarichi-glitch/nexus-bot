@@ -180,7 +180,7 @@ async function listEvents(interaction) {
     .setDescription(result.rows.map(event =>
       "**#" + event.id + " · " + event.title + "**\n<t:" + Math.floor(new Date(event.starts_at).getTime() / 1000) + ":F> · " +
       event.participants + (event.capacity ? "/" + event.capacity : "") + " participantes · " + (event.status === "started" ? "En curso" : "Programado")
-    ).join("\n\n".slice(0,4000))
+    ).join("\n\n").slice(0,4000))
     .setFooter({ text: "NEXUS BOT · Calendario y eventos" }).setTimestamp();
   return interaction.reply({ embeds: [embed], ephemeral: true });
 }
@@ -203,27 +203,49 @@ async function manageEvent(interaction, sub) {
     if (dateText && !startsAt) return replyEmbed(interaction, { content: "La nueva fecha no es válida o ya ha pasado. Usa ISO 8601 con zona horaria.", ephemeral: true });
     if (title !== null && title.length < 3) return replyEmbed(interaction, { content: "El título debe tener al menos 3 caracteres.", ephemeral: true });
     if (title === null && description === null && !dateText && !duration) return replyEmbed(interaction, { content: "Indica al menos un campo que quieras modificar.", ephemeral: true });
-    const endsAt = new Date(startsAt.getTime() + (duration || Math.round((new Date(event.ends_at) - new Date(event.starts_at)) / 60000)) * 60000);
-    const updated = await pool.query("UPDATE calendar_events SET title=COALESCE($2,title),description=COALESCE($3,description),starts_at=$4,ends_at=$5,updated_at=NOW() WHERE id=$1 AND status='scheduled' RETURNING *",
-      [id, title, description, startsAt, endsAt]);
-    if (!updated.rowCount) return replyEmbed(interaction, { content: "El evento ha comenzado o se ha cerrado mientras lo editabas.", ephemeral: true });
-    await recordEvent(id, interaction.user.id, "edited", { title, description, starts_at: startsAt.toISOString() });
-    await publishEvent(interaction.client, updated.rows[0], await participantCount(id));
-    return replyEmbed(interaction, { content: "✅ Evento #" + id + " actualizado.", ephemeral: true });
-    const updated = (await pool.query("SELECT * FROM calendar_events WHERE id=$1", [id])).rows[0];
-    await publishEvent(interaction.client, updated, await participantCount(id));
-    return replyEmbed(interaction, { content: "✅ Evento #" + id + " actualizado.", ephemeral: true });
+    const oldDuration = Math.round((new Date(event.ends_at) - new Date(event.starts_at)) / 60000);
+    const endsAt = new Date(startsAt.getTime() + (duration || oldDuration) * 60000);
+    const db = await pool.connect();
+    let updated;
+    try {
+      await db.query("BEGIN");
+      updated = await db.query("UPDATE calendar_events SET title=COALESCE($2,title),description=COALESCE($3,description),starts_at=$4,ends_at=$5,updated_at=NOW() WHERE id=$1 AND guild_id=$6 AND status='scheduled' RETURNING *",
+        [id, title, description, startsAt, endsAt, interaction.guildId]);
+      if (!updated.rowCount) {
+        await db.query("ROLLBACK");
+        return replyEmbed(interaction, { content: "El evento ha comenzado o se ha cerrado mientras lo editabas.", ephemeral: true });
+      }
+      await db.query("INSERT INTO calendar_event_logs(event_id,actor_id,action,details) VALUES($1,$2,'edited',$3::jsonb)",
+        [id, interaction.user.id, JSON.stringify({ title, description, starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString() })]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally { db.release(); }
+    const refreshed = await publishEvent(interaction.client, updated.rows[0], await participantCount(id)).catch(() => false);
+    return replyEmbed(interaction, { content: refreshed ? "✅ Evento #" + id + " actualizado." : "El evento se ha actualizado, pero no se pudo refrescar su embed. Comprueba los permisos del canal.", ephemeral: true });
   }
 
   if (sub === "cancelar") {
     if (event.status === "cancelled" || event.status === "completed") return replyEmbed(interaction, { content: "Este evento ya está cerrado.", ephemeral: true });
     const reason = interaction.options.getString("motivo") || "Sin motivo indicado";
-    const updated = await pool.query("UPDATE calendar_events SET status='cancelled',cancelled_at=NOW(),cancel_reason=$2,updated_at=NOW() WHERE id=$1 AND status IN ('scheduled','started') RETURNING *", [id, reason]);
-    if (!updated.rowCount) return replyEmbed(interaction, { content: "El evento ya se ha cerrado y no puede cancelarse.", ephemeral: true });
-    await recordEvent(id, interaction.user.id, "cancelled", { reason });
-    await publishEvent(interaction.client, updated.rows[0], await participantCount(id));
-    return replyEmbed(interaction, { content: "Evento #" + id + " cancelado. Motivo: " + reason, ephemeral: true });
-    return replyEmbed(interaction, { content: "Evento #" + id + " cancelado. Motivo: " + reason, ephemeral: true });
+    const db = await pool.connect();
+    let updated;
+    try {
+      await db.query("BEGIN");
+      updated = await db.query("UPDATE calendar_events SET status='cancelled',cancelled_at=NOW(),cancel_reason=$2,updated_at=NOW() WHERE id=$1 AND guild_id=$3 AND status IN ('scheduled','started') RETURNING *", [id, reason, interaction.guildId]);
+      if (!updated.rowCount) {
+        await db.query("ROLLBACK");
+        return replyEmbed(interaction, { content: "El evento ya se ha cerrado y no puede cancelarse.", ephemeral: true });
+      }
+      await db.query("INSERT INTO calendar_event_logs(event_id,actor_id,action,details) VALUES($1,$2,'cancelled',$3::jsonb)", [id, interaction.user.id, JSON.stringify({ reason })]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally { db.release(); }
+    const refreshed = await publishEvent(interaction.client, updated.rows[0], await participantCount(id)).catch(() => false);
+    return replyEmbed(interaction, { content: refreshed ? "Evento #" + id + " cancelado. Motivo: " + reason : "El evento se ha cancelado, pero no se pudo refrescar su embed. Motivo: " + reason, ephemeral: true });
   }
 }
 
