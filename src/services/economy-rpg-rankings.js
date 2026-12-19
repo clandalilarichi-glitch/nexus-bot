@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 
@@ -55,15 +56,15 @@ export async function handleEconomyRpgRankingInteraction(interaction){
     const category=interaction.options.getString("categoria",true);
     const ranking=await getRanking(category);
     if(!ranking.rows.length){
-      await interaction.editReply({content:"Todavía no hay datos suficientes para esta clasificación global."});
+      await editReplyEmbed(interaction, {content:"Todavía no hay datos suficientes para esta clasificación global."});
       return;
     }
     const lines=ranking.rows.map((row,index)=>medal(index)+" "+ranking.description(row));
-    await interaction.editReply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle(ranking.title).setDescription(lines.join("\n\n").slice(0,3900)).setFooter({text:"Clasificaciones globales: el progreso se comparte entre todos los servidores."})]});
+    await editReplyEmbed(interaction, {embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle(ranking.title).setDescription(lines.join("\n\n").slice(0,3900)).setFooter({text:"Clasificaciones globales: el progreso se comparte entre todos los servidores."})]});
   }catch(error){
     console.error("[RANKINGS RPG] Error:",error);
     const payload={content:"No se pudo consultar la clasificación global."};
-    if(interaction.deferred||interaction.replied)await interaction.editReply(payload).catch(()=>{});
-    else await interaction.reply({...payload,ephemeral:true}).catch(()=>{});
+    if(interaction.deferred||interaction.replied)await editReplyEmbed(interaction, payload).catch(()=>{});
+    else await replyEmbed(interaction, {...payload,ephemeral:true}).catch(()=>{});
   }
 }
