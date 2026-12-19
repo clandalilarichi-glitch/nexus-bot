@@ -30,6 +30,7 @@ export async function initializeAffiliationsDatabase() {
       requires_partner_approval BOOLEAN NOT NULL DEFAULT FALSE,
       requester_approved_by VARCHAR(20),
       partner_approved_by VARCHAR(20),
+      requester_review_message_id VARCHAR(20),
       partner_review_message_id VARCHAR(20),
       last_reminder_at TIMESTAMPTZ,
       end_reason TEXT,
@@ -40,6 +41,7 @@ export async function initializeAffiliationsDatabase() {
     ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS requires_partner_approval BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS requester_approved_by VARCHAR(20);
     ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS partner_approved_by VARCHAR(20);
+    ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS requester_review_message_id VARCHAR(20);
     ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS partner_review_message_id VARCHAR(20);
     ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS last_reminder_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS idx_affiliations_guild_status
