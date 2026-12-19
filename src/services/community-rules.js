@@ -1,3 +1,4 @@
+import { EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 
 let publishing = false;
@@ -31,11 +32,17 @@ export async function publishPendingCommunityRules(client) {
           continue;
         }
 
-        await channel.send({
-          content: rules.rules_content,
-          embeds: rules.rules_image_url ? [{ image: { url: rules.rules_image_url } }] : [],
-          allowedMentions: { parse: [] }
+        const chunks = String(rules.rules_content).match(/[\\s\\S]{1,4000}/g) || ["Consulta las normas de este servidor."];
+        const embeds = chunks.slice(0, 10).map((description, index) => {
+          const embed = new EmbedBuilder()
+            .setColor(0x5865f2)
+            .setTitle(index === 0 ? "📜 Normas del servidor" : "📜 Normas del servidor · " + (index + 1))
+            .setDescription(description)
+            .setFooter({ text: "NEXUS BOT · Respeta las normas de la comunidad" });
+          if (index === 0 && rules.rules_image_url) embed.setImage(rules.rules_image_url);
+          return embed;
         });
+        await channel.send({ embeds, allowedMentions: { parse: [] } });
 
         await pool.query(
           `UPDATE community_settings
