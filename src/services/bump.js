@@ -2,6 +2,7 @@ import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.
 import { getGuildSettings } from "../database/guilds.js";
 import { pool } from "../database/database.js";
 import { grantReachedMilestones } from "./community-rewards.js";
+import { recordRpgMissionProgress } from "./economy.js";
 
 const DISBOARD_BOT_ID = "302050872383242240";
 const SUCCESS_PATTERNS = [
@@ -156,6 +157,8 @@ async function publishBump(interaction, settings) {
   );
   await db.query("COMMIT");
   committed = true;
+  await recordRpgMissionProgress({ guildId: interaction.guildId, userId: interaction.user.id, type: "bump", amount: 1 })
+    .catch(error => console.error("[LOGROS] No se pudo registrar el bump:", error));
 
   const destinations = await pool.query(
     `SELECT guild_id, bump_channel_id

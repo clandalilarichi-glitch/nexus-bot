@@ -300,16 +300,16 @@ export async function syncEconomyConfigurations(discordClient = null) {
     if (payload.rpg_missions !== undefined && payload.rpg_missions !== null) {
       if (!Array.isArray(payload.rpg_missions) || payload.rpg_missions.length > 500) throw new Error("Catálogo global de misiones RPG no válido.");
       const keys = new Set();
-      const objectives = ["fishing","mining","exploration","woodcutting","hunting","crafting","pet_adventure","profession_work","trading","club_contribution","golem_collect"];
+      const objectives = ["fishing","mining","exploration","woodcutting","hunting","crafting","pet_adventure","profession_work","trading","club_contribution","golem_collect","messages","daily","xp_earned","level_up","voice_minutes","bump","vote"];
       for (const mission of payload.rpg_missions) {
         if (!mission || !/^[a-z0-9_]{2,100}$/.test(mission.mission_key || "") || keys.has(mission.mission_key) ||
             typeof mission.title !== "string" || !mission.title.trim() || mission.title.length > 160 ||
             typeof mission.description !== "string" || !mission.description.trim() || mission.description.length > 500 ||
-            !["daily","weekly","event","story"].includes(mission.mission_type) || !objectives.includes(mission.objective_type) ||
+            !["daily","weekly","event","story","achievement"].includes(mission.mission_type) || !objectives.includes(mission.objective_type) ||
             !Number.isSafeInteger(mission.target) || mission.target < 1 || mission.target > 1000000000 ||
             !Number.isSafeInteger(mission.reward_coins) || mission.reward_coins < 0 || mission.reward_coins > 1000000000 ||
             !Number.isSafeInteger(mission.reward_xp) || mission.reward_xp < 0 || mission.reward_xp > 1000000000 ||
-            typeof mission.active !== "boolean" || !Array.isArray(mission.reward_items) || mission.reward_items.length > 20) {
+            typeof mission.active !== "boolean" || (mission.metadata !== undefined && (!mission.metadata || typeof mission.metadata !== "object" || Array.isArray(mission.metadata))) || !Array.isArray(mission.reward_items) || mission.reward_items.length > 20) {
           throw new Error("Definición de misión RPG inválida.");
         }
         keys.add(mission.mission_key);
@@ -347,7 +347,7 @@ export async function syncEconomyConfigurations(discordClient = null) {
                ends_at=EXCLUDED.ends_at,active=EXCLUDED.active,metadata=EXCLUDED.metadata`,
             [mission.mission_key,mission.title.trim(),mission.description,mission.mission_type,mission.objective_type,
              mission.target,mission.reward_coins,mission.reward_xp,JSON.stringify(mission.reward_items),
-             mission.starts_at || null,mission.ends_at || null,mission.active,JSON.stringify({source:"nexus_control"})]
+             mission.starts_at || null,mission.ends_at || null,mission.active,JSON.stringify(mission.metadata || {})]
           );
         }
         await client.query("UPDATE economy_missions SET active=FALSE WHERE NOT (mission_key = ANY($1::varchar[]))", [payload.rpg_missions.map(m => m.mission_key)]);

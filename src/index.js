@@ -29,6 +29,7 @@ import { economyLotteryCommandDefinitions, handleEconomyLotteryInteraction, proc
 import { economyRpgPetGameCommandDefinitions, handleEconomyRpgPetGameInteraction } from "./services/economy-rpg-pet-games.js";
 import { economyRpgRankingCommandDefinitions, handleEconomyRpgRankingInteraction } from "./services/economy-rpg-rankings.js";
 import { economyRpgStallCommandDefinitions, handleEconomyRpgStallInteraction } from "./services/economy-rpg-stalls.js";
+import { achievementsCommandDefinitions, handleAchievementsInteraction } from "./services/achievements.js";
 import { processVoiceActivityRewards, rewardChatActivity, seedVoiceActivity } from "./services/economy-activity.js";
 import { processRoleSalaryPayments } from "./services/economy-salaries.js";
 import {
@@ -158,7 +159,7 @@ client.once("ready", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -361,6 +362,7 @@ client.on("interactionCreate", (interaction) => {
   void handleEconomyRpgPetGameInteraction(interaction);
   void handleEconomyRpgRankingInteraction(interaction);
   void handleEconomyRpgStallInteraction(interaction);
+  void handleAchievementsInteraction(interaction);
   void handleEconomyRpgCommunityInteraction(interaction).catch((error) => {
     console.error("[ECONOMÍA RPG · CLUBS/GÓLEMS] Error procesando comando:", error);
   });
@@ -402,7 +404,7 @@ client.on("messageCreate", (message) => {
   void handleBumpMessage(message);
   void handleAntiSpamMessage(message).catch(error => console.error("[ANTI-SPAM] Error procesando mensaje:", error));
   void rewardChatActivity(message);
-  if (!message.author.bot && message.guildId) {
+  if (!message.author.bot && message.guildId && !message.webhookId && !message.system && message.content.trim().length >= 3) {
     void recordWeeklyMissionProgress({ guildId: message.guildId, userId: message.author.id, type: "messages" })
       .catch(error => console.error("[ECONOMÍA] Error registrando progreso de misión:", error));
   }

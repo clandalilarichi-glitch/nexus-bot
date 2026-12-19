@@ -383,6 +383,16 @@ const ECONOMY_RPG_SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_economy_user_missions_active
     ON economy_user_missions(user_id, completed_at, claimed_at);
 
+  CREATE TABLE IF NOT EXISTS economy_user_titles (
+    user_id VARCHAR(20) NOT NULL REFERENCES economy_profiles(user_id) ON DELETE CASCADE,
+    title_key VARCHAR(100) NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    source_mission_key VARCHAR(100) REFERENCES economy_missions(mission_key) ON DELETE SET NULL,
+    unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id,title_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_economy_user_titles_user ON economy_user_titles(user_id,unlocked_at DESC);
+
   -- Mercado entre jugadores con reserva/escrow y pujas.
   CREATE TABLE IF NOT EXISTS economy_market_listings (
     listing_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -1,5 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
+import { recordRpgMissionProgress } from "./economy.js";
 
 const XP_PER_LEVEL = 100;
 
@@ -280,9 +281,11 @@ export async function awardMessageXp(message) {
     if (result.rowCount === 0) return;
 
     const totalXp = Number(result.rows[0].total_xp);
+    await recordRpgMissionProgress({ guildId: message.guild.id, userId: message.author.id, type: "xp_earned", amount: gainedXp }).catch(error => console.error("[LOGROS] No se pudo registrar la XP:", error));
     const previousLevel = calculateLevel(totalXp - gainedXp);
     const newLevel = calculateLevel(totalXp);
     if (newLevel > previousLevel) {
+      await recordRpgMissionProgress({ guildId: message.guild.id, userId: message.author.id, type: "level_up", amount: newLevel - previousLevel }).catch(error => console.error("[LOGROS] No se pudo registrar el nivel alcanzado:", error));
       await applyLevelRoleRewards(message.guild, message.author.id, previousLevel, newLevel, settings.role_rewards);
 
       if (settings.level_up_channel_id) {
