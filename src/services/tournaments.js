@@ -130,7 +130,6 @@ async function leaveTournament(guildId,tournamentId,userId) {
   } catch(error) { await db.query("ROLLBACK").catch(()=>{}); throw error; }
   finally { db.release(); }
 }
-function nextPowerOfTwo(value) { let n=1;while(n<value)n*=2;return n; }
 async function startTournament(guildId,tournamentId,actorId) {
   const db=await pool.connect();
   try {
@@ -141,7 +140,7 @@ async function startTournament(guildId,tournamentId,actorId) {
     const players=(await db.query("SELECT id FROM tournament_participants WHERE tournament_id=$1 AND status='registered' ORDER BY registered_at,id",[tournamentId])).rows;
     if(players.length<2) throw new Error("Se necesitan al menos dos participantes.");
     if(tournament.format==="single_elimination") {
-      const size=nextPowerOfTwo(players.length),matches=size/2;
+      const matches=Math.ceil(players.length/2);
       for(let i=0;i<matches;i++) {
         const a=players[i*2]?.id||null,b=players[i*2+1]?.id||null;
         const bye=!a||!b;
@@ -197,14 +196,15 @@ async function advanceSingleElimination(tournamentId) {
 }
 async function finalizeRoundRobin(tournamentId) {
   const result=await pool.query(
-    "SELECT m.winner_participant_id,p.user_id,p.display_name,COUNT(*) FILTER (WHERE m.winner_participant_id=p.id)::int AS wins,COUNT(*)::int AS played FROM tournament_participants p JOIN tournament_matches m ON (m.participant_a_id=p.id OR m.participant_b_id=p.id) WHERE p.tournament_id=$1 GROUP BY p.id,p.user_id,p.display_name ORDER BY wins DESC,played ASC,p.display_name LIMIT 1",
+    "SELECT p.id AS winner_participant_id,p.user_id,p.display_name,COUNT(*) FILTER (WHERE m.winner_participant_id=p.id)::int AS wins,COALESCE(SUM(CASE WHEN m.participant_a_id=p.id THEN m.score_a-m.score_b ELSE m.score_b-m.score_a END),0)::int AS score_diff,COALESCE(SUM(CASE WHEN m.participant_a_id=p.id THEN m.score_a ELSE m.score_b END),0)::int AS points_for FROM tournament_participants p JOIN tournament_matches m ON (m.participant_a_id=p.id OR m.participant_b_id=p.id) WHERE p.tournament_id=$1 GROUP BY p.id,p.user_id,p.display_name ORDER BY wins DESC,score_diff DESC,points_for DESC,p.display_name LIMIT 1",
     [tournamentId]);
   if(!result.rowCount)return;
   await pool.query("UPDATE tournament_participants SET status=CASE WHEN id=$2 THEN 'winner' ELSE 'eliminated' END WHERE tournament_id=$1",[tournamentId,result.rows[0].winner_participant_id]);
   await pool.query("UPDATE tournaments SET status='completed',winner_user_id=$2,finished_at=NOW(),updated_at=NOW() WHERE id=$1",[tournamentId,result.rows[0].user_id]);
   await pool.query("INSERT INTO tournament_events(tournament_id,event_type,details) VALUES($1,'tournament_completed',$2::jsonb)",[tournamentId,JSON.stringify({winner_user_id:result.rows[0].user_id})]);
 }
-async function confirmMatch(guildId,matchId,actorId,config) {
+async function confirmMatch(interaction,matchId,config) {
+  const guildId=interaction.guildId,actorId=interaction.user.id;
   const db=await pool.connect();
   let tournamentId=null,format=null;
   try {
@@ -215,10 +215,9 @@ async function confirmMatch(guildId,matchId,actorId,config) {
     const match=result.rows[0];
     if(!match||match.status!=="reported"||match.tournament_status!=="in_progress") throw new Error("No hay un resultado pendiente de confirmación para ese partido.");
     const participants=await db.query("SELECT id,user_id FROM tournament_participants WHERE id=ANY($1::bigint[])",[[match.participant_a_id,match.participant_b_id].filter(Boolean)]);
-    const isOpponent=participants.rows.some(p=>p.user_id===actorId&&p.id!==match.reported_by_participant_id);
-    const isAdmin=await isStaff({memberPermissions:null,member:{roles:{cache:new Map()} }},config);
     const opponentId=participants.rows.find(p=>p.user_id!==match.reported_by)?.user_id;
-    if(actorId!==opponentId&&!isAdmin) throw new Error("Solo el rival o el equipo autorizado puede confirmar el resultado.");
+    const staff=await isStaff(interaction,config);
+    if(actorId!==opponentId&&!staff) throw new Error("Solo el rival o el equipo autorizado puede confirmar el resultado.");
     await db.query("UPDATE tournament_matches SET status='confirmed',confirmed_by=$2,updated_at=NOW() WHERE id=$1",[matchId,actorId]);
     await logEvent(db,match.tournament_id,actorId,"match_confirmed",{match_id:matchId});
     tournamentId=match.tournament_id;format=match.format;
@@ -351,7 +350,7 @@ export async function handleTournamentsInteraction(interaction) {
       await interaction.reply({content:"Resultado enviado. El rival debe confirmarlo con /torneos confirmar.",ephemeral:true});return;
     }
     if(sub==="confirmar") {
-      await confirmMatch(interaction.guildId,interaction.options.getInteger("partido"),interaction.user.id,config);
+      await confirmMatch(interaction,interaction.options.getInteger("partido"),config);
       await interaction.reply({content:"Resultado confirmado. El cuadro se ha actualizado.",ephemeral:true});return;
     }
     if(sub==="cancelar") {
