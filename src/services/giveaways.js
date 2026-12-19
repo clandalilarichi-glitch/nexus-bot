@@ -192,7 +192,7 @@ async function chooseWinners(giveawayId, requestedCount, actorId, reroll = false
     "UPDATE giveaways SET status=$2,winners=$3::jsonb,previous_winners=$4::jsonb,closed_at=CASE WHEN $2='completed' THEN NOW() ELSE closed_at END,updated_at=NOW() WHERE id=$1",
     [giveawayId, reroll ? (winners.length ? "completed" : row.status) : (winners.length ? "completed" : "no_entries"), JSON.stringify(winners), JSON.stringify(nextPrevious)]);
   await recordEvent(giveawayId, actorId, reroll ? "reroll" : "closed", { winners, eligible_count: eligible.length });
-  return { ...row, winners, previous_winners: nextPrevious, status: reroll ? row.status : (winners.length ? "completed" : "no_entries") };
+  return { ...row, winners, previous_winners: nextPrevious, status: reroll ? (winners.length ? "completed" : row.status) : (winners.length ? "completed" : "no_entries") };
 }
 
 export async function processDueGiveaways(client) {
