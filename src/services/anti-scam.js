@@ -1,5 +1,6 @@
 import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { pool } from "../database/database.js";
+import { getGuildSettings } from "../database/guilds.js";
 
 const COLOR = 0x5865f2;
 const ALERT = 0xed4245;
@@ -70,8 +71,8 @@ export function setAntiScamConfig(guildId, config, updatedAt) {
 async function hasPermanentPremium(guildId) {
   const cached = premiumCache.get(guildId);
   if (cached && Date.now() - cached.checkedAt < PREMIUM_CACHE_TTL_MS) return cached.active;
-  const result = await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id=$1", [guildId]);
-  const active = result.rows[0]?.premium_status === PREMIUM;
+  const settings = await getGuildSettings(guildId).catch(() => null);
+  const active = settings?.premium_status === PREMIUM;
   premiumCache.set(guildId, { active, checkedAt: Date.now() });
   if (premiumCache.size > 5000) {
     const first = premiumCache.keys().next().value;
@@ -150,7 +151,7 @@ export async function handleAntiScamMessage(message) {
   if (!message.guild || message.author.bot || message.webhookId || !message.member || message.system || !message.content) return;
   if (message.guild.ownerId === message.author.id) return;
   const permissions = message.member.permissions;
-  if ([PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ModerateMembers, PermissionFlagsBits.KickMembers, PermissionFlagsBits.BanMembers].some(bit => permissions.has(bit))) return;
+  if ([PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.ModerateMembers, PermissionFlagsBits.KickMembers, PermissionFlagsBits.BanMembers, PermissionFlagsBits.ManageRoles].some(bit => permissions.has(bit))) return;
   const config = configs.get(message.guild.id);
   if (!config?.enabled) return;
   const premium = await hasPermanentPremium(message.guild.id).catch(() => false);
