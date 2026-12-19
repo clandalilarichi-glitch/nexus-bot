@@ -1,10 +1,14 @@
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 import { env } from "./config/env.js";
+import { initializeLavalink, handleDiscordRawPacket, closeLavalink } from "./services/audio/lavalink.js";
+import { musicCommandDefinitions, handleMusicInteraction } from "./services/music.js";
+import { radioFmCommandDefinitions, handleRadioFmInteraction } from "./services/radio-fm.js";
 import {
   closeDatabase,
   connectDatabase
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
+import { initializeAudioDatabase } from "./database/audio.js";
 import { initializeAlliancesDatabase } from "./database/alliances.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
 import { initializeEconomyRpgDatabase } from "./database/economy-rpg.js";
@@ -144,8 +148,9 @@ async function syncGlobalStats() {
 
 client.once("ready", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
+  initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -310,6 +315,8 @@ client.once("ready", async (readyClient) => {
   statsSyncTimer.unref?.();
 });
 
+client.on("raw", packet => handleDiscordRawPacket(packet));
+
 client.on("interactionCreate", (interaction) => {
   void handleCommunityRoleInteraction(interaction);
   void handleVerificationInteraction(interaction);
@@ -336,6 +343,8 @@ client.on("interactionCreate", (interaction) => {
   void handleEconomyRpgCommunityInteraction(interaction).catch((error) => {
     console.error("[ECONOMÍA RPG · CLUBS/GÓLEMS] Error procesando comando:", error);
   });
+  void handleMusicInteraction(interaction).catch(error => console.error("[MÚSICA] Error procesando comando:", error));
+  void handleRadioFmInteraction(interaction).catch(error => console.error("[RADIO FM] Error procesando comando:", error));
   void handleModerationInteraction(interaction).catch((error) => {
     console.error("[MODERACIÓN] Error procesando comando:", error);
   });
@@ -479,6 +488,7 @@ async function shutdown(signal) {
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
+  closeLavalink();
   client.destroy();
 
   try {
@@ -497,6 +507,7 @@ async function start() {
   try {
     await connectDatabase();
     await initializeDatabase();
+    await initializeAudioDatabase();
     await initializeAlliancesDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
