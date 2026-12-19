@@ -200,6 +200,9 @@ async function submitApplication(interaction, config, positionId) {
   if (answers.some(answer => answer.answer.length < 5)) return interaction.editReply({ embeds:[makeEmbed("Formulario incompleto","Responde todas las preguntas con al menos 5 caracteres.",ALERT)] });
   const duplicate = await pool.query("SELECT id,channel_id FROM applications WHERE guild_id=$1 AND user_id=$2 AND position_id=$3 AND status IN ('open','claimed','interview')",[interaction.guildId,interaction.user.id,position.id]);
   if (duplicate.rowCount) return interaction.editReply({ embeds:[makeEmbed("Postulación existente","Ya tienes una postulación abierta para este puesto: <#" + duplicate.rows[0].channel_id + ">.",ALERT)] });
+  const activeCount = await pool.query("SELECT COUNT(*)::int AS total FROM applications WHERE guild_id=$1 AND user_id=$2 AND status IN ('open','claimed','interview')",[interaction.guildId,interaction.user.id]);
+  const activeLimit = premium ? 10 : 3;
+  if (activeCount.rows[0]?.total >= activeLimit) return interaction.editReply({ embeds:[makeEmbed("Límite de postulaciones activas","Puedes tener hasta " + activeLimit + " postulaciones activas a la vez en este servidor.",ALERT)] });
   const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
   if (!member) return interaction.editReply({ embeds:[makeEmbed("Miembro no disponible","No se pudo verificar tu pertenencia al servidor.",ALERT)] });
   const overwrites = [
