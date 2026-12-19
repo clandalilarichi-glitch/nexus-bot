@@ -11,7 +11,7 @@ export async function initializeAudioDatabase() {
 
     CREATE TABLE IF NOT EXISTS radio_fm_settings (
       guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
-      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
       always_on BOOLEAN NOT NULL DEFAULT FALSE,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
