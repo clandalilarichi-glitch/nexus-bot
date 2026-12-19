@@ -373,7 +373,7 @@ async function showStats(interaction){
   if(await hasPermanentPremium(interaction.guildId)){
     const breakdown=await pool.query("SELECT game_type,COUNT(*)::int AS games,SUM(reward_coins)::bigint AS coins FROM minigame_sessions WHERE guild_id=$1 AND user_id=$2 AND status='completed' GROUP BY game_type ORDER BY games DESC",[interaction.guildId,interaction.user.id]);
     const labels={dice:"Dados",rps:"Piedra, papel o tijera",guess:"Adivina el número",trivia:"Trivia",calculation:"Cálculo rápido"};
-    description+="\\n\\n**Desglose PREMIUM**\\n"+breakdown.rows.map(item=>(labels[item.game_type]||item.game_type)+": "+item.games+" partidas · "+Number(item.coins||0).toLocaleString("es-ES")+" 🪙").join("\\n");
+    description+="\n\n**Desglose PREMIUM**\n"+breakdown.rows.map(item=>(labels[item.game_type]||item.game_type)+": "+item.games+" partidas · "+Number(item.coins||0).toLocaleString("es-ES")+" 🪙").join("\n");
   }
   return interaction.reply({embeds:[makeEmbed("📈 Tus estadísticas de Minijuegos",description)],ephemeral:true});
 }
