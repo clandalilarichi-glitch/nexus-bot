@@ -44,6 +44,7 @@ export async function initializeAffiliationsDatabase() {
     ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS requester_review_message_id VARCHAR(20);
     ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS partner_review_message_id VARCHAR(20);
     ALTER TABLE affiliations_applications ADD COLUMN IF NOT EXISTS last_reminder_at TIMESTAMPTZ;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliations_one_pending_per_guild ON affiliations_applications(guild_id) WHERE status='pending';
     CREATE INDEX IF NOT EXISTS idx_affiliations_guild_status
       ON affiliations_applications(guild_id,status,created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_affiliations_cooldown
