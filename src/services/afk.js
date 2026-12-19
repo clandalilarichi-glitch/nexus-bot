@@ -1,5 +1,6 @@
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
 import { pool } from "../database/database.js";
+import { getAfkConfig } from "../database/afk.js";
 
 const mentionCooldowns = new Map();
 const MENTION_COOLDOWN_MS = 15_000;
@@ -35,6 +36,11 @@ export async function handleAfkInteraction(interaction) {
     return;
   }
 
+  const config = await getAfkConfig(interaction.guildId);
+  if (!config.enabled) {
+    await interaction.reply({ embeds: [afkEmbed("Sistema AFK desactivado", "Un administrador debe activar el módulo AFK desde NEXUS CONTROL.", 0xed4245)], ephemeral: true });
+    return;
+  }
   const reason = interaction.options.getString("motivo")?.trim() || "Sin motivo indicado";
   await pool.query(
     `INSERT INTO afk_status (guild_id, user_id, reason, since, updated_at)
@@ -54,10 +60,14 @@ export async function handleAfkMessage(message) {
   if (!message.guildId || message.author.bot || message.webhookId || message.system) return;
 
   try {
-    const cleared = await pool.query(
-      "DELETE FROM afk_status WHERE guild_id = $1 AND user_id = $2 RETURNING since",
-      [message.guildId, message.author.id]
-    );
+    const config = await getAfkConfig(message.guildId);
+    if (!config.enabled) return;
+    const cleared = config.auto_clear_on_message
+      ? await pool.query(
+          "DELETE FROM afk_status WHERE guild_id = $1 AND user_id = $2 RETURNING since",
+          [message.guildId, message.author.id]
+        )
+      : { rowCount: 0, rows: [] };
 
     if (cleared.rowCount > 0) {
       const elapsed = Math.max(0, Math.floor((Date.now() - new Date(cleared.rows[0].since).getTime()) / 1000));
@@ -71,6 +81,7 @@ export async function handleAfkMessage(message) {
       }).catch(error => console.error("[AFK] No se pudo anunciar el regreso:", error));
     }
 
+    if (!config.notify_mentions) return;
     const mentionedIds = [...new Set(message.mentions.users
       .filter(user => !user.bot && user.id !== message.author.id)
       .map(user => user.id))].slice(0, 10);
