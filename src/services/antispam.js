@@ -1,4 +1,4 @@
-import { PermissionFlagsBits } from "discord.js";
+import { EmbedBuilder, PermissionFlagsBits } from "discord.js";
 import { pool } from "../database/database.js";
 import { setAntiRaidConfig } from "./antiraid.js";
 import { getGuildSettings } from "../database/guilds.js";
@@ -171,10 +171,10 @@ async function logDetection(message, config, reason) {
   const channel = await message.guild.channels.fetch(channelId).catch(() => null);
   const botMember = message.guild.members.me;
   if (!channel?.isTextBased() || !botMember || !channel.permissionsFor(botMember)?.has("SendMessages")) return;
-  await channel.send({
-    content: `🛡️ **Anti-spam:** ${message.author.tag} (${message.author.id}) — ${reason}`,
-    allowedMentions: { parse: [] }
-  }).catch(() => {});
+  const embed = new EmbedBuilder().setColor(0xed4245).setTitle("🛡️ NEXUS BOT · Alerta Anti-spam")
+    .setDescription("**Miembro:** " + message.author.tag + " (" + message.author.id + ")\n**Motivo:** " + reason)
+    .setTimestamp();
+  await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
 }
 
 async function recordWarning(message, reason, config) {
@@ -183,7 +183,7 @@ async function recordWarning(message, reason, config) {
     [message.guild.id, message.author.id, message.author.tag, message.client.user.id, message.client.user.tag, "Anti-spam: " + reason]
   );
   if (config.warningsDmEnabled) {
-    await message.author.send(`Has recibido un aviso automático en **${message.guild.name}**. Motivo: ${reason}`).catch(() => {});
+    await message.author.send({ embeds: [new EmbedBuilder().setColor(0xfee75c).setTitle("NEXUS BOT · Aviso Anti-spam").setDescription("Has recibido un aviso automático en **" + message.guild.name + "**.\n**Motivo:** " + reason).setTimestamp()] }).catch(() => {});
   }
 }
 
