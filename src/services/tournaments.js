@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder,
   PermissionFlagsBits, SlashCommandBuilder
@@ -334,11 +335,11 @@ export async function handleTournamentsInteraction(interaction) {
         if(!config.enabled)throw new Error("El módulo Torneos está desactivado en NEXUS CONTROL.");
         await joinTournament(interaction.guildId,id,interaction.user);
         await refreshRegistrationPanel(interaction.client,interaction.guildId,id);
-        await interaction.reply({content:"Te has inscrito correctamente en el torneo.",ephemeral:true});
+        await replyEmbed(interaction, {content:"Te has inscrito correctamente en el torneo.",ephemeral:true});
       } else if(action==="info") {
         const tournament=await getTournament(interaction.guildId,id);
         if(!tournament) throw new Error("No se encontró ese torneo.");
-        await interaction.reply(responseEmbed("🏆 "+tournament.title,"Formato: "+formatName(tournament.format)+"\nLímite: "+tournament.max_participants+" participantes\nEstado: "+tournament.status));
+        await replyEmbed(interaction, responseEmbed("🏆 "+tournament.title,"Formato: "+formatName(tournament.format)+"\nLímite: "+tournament.max_participants+" participantes\nEstado: "+tournament.status));
       }
       return;
     }
@@ -363,24 +364,24 @@ export async function handleTournamentsInteraction(interaction) {
       await pool.query("INSERT INTO tournament_events(tournament_id,actor_id,event_type,details) VALUES($1,$2,'tournament_created','{}'::jsonb)",[inserted.rows[0].id,interaction.user.id]);
       const message=await publishRegistrationPanel(interaction.client,inserted.rows[0]);
       const target=message?"Panel publicado en el canal configurado.":"No hay canal de inscripción configurado; comparte el ID del torneo para que se inscriban con /torneos unirse.";
-      await interaction.reply(responseEmbed("Torneo creado · #"+inserted.rows[0].id,target+"\nFormato: "+formatName(format)+"\nParticipantes máximos: "+max));
+      await replyEmbed(interaction, responseEmbed("Torneo creado · #"+inserted.rows[0].id,target+"\nFormato: "+formatName(format)+"\nParticipantes máximos: "+max));
       return;
     }
     if(sub==="listar") {
       const rows=await listTournaments(interaction.guildId);
-      await interaction.reply(responseEmbed("🏆 Torneos del servidor",rows.length?rows.map(t=>"#"+t.id+" · **"+t.title+"** · "+(t.status==="registration"?"Inscripciones abiertas":"En curso")+" · "+formatName(t.format)).join("\n"):"No hay torneos abiertos actualmente."));
+      await replyEmbed(interaction, responseEmbed("🏆 Torneos del servidor",rows.length?rows.map(t=>"#"+t.id+" · **"+t.title+"** · "+(t.status==="registration"?"Inscripciones abiertas":"En curso")+" · "+formatName(t.format)).join("\n"):"No hay torneos abiertos actualmente."));
       return;
     }
     if(sub==="unirse") {
       if(!config.enabled)throw new Error("El módulo Torneos está desactivado en NEXUS CONTROL.");
       await joinTournament(interaction.guildId,id,interaction.user);
       await refreshRegistrationPanel(interaction.client,interaction.guildId,id);
-      await interaction.reply({content:"Te has inscrito correctamente.",ephemeral:true});return;
+      await replyEmbed(interaction, {content:"Te has inscrito correctamente.",ephemeral:true});return;
     }
     if(sub==="salir") {
       await leaveTournament(interaction.guildId,id,interaction.user.id);
       await refreshRegistrationPanel(interaction.client,interaction.guildId,id);
-      await interaction.reply({content:"Tu inscripción ha sido retirada.",ephemeral:true});return;
+      await replyEmbed(interaction, {content:"Tu inscripción ha sido retirada.",ephemeral:true});return;
     }
     if(sub==="iniciar") {
       if(!await isStaff(interaction,config))throw new Error("Solo el equipo autorizado puede iniciar torneos.");
@@ -394,19 +395,19 @@ export async function handleTournamentsInteraction(interaction) {
       const channelId=config.announcement_channel_id;
       const channel=channelId?await interaction.client.channels.fetch(channelId).catch(()=>null):interaction.channel;
       if(channel?.isTextBased())await channel.send({embeds:responseEmbed("⚔️ ¡Comienza "+tournament.title+"!","El cuadro ya está generado. Consulta /torneos cuadro id:"+id).embeds});
-      await interaction.reply({content:"Torneo iniciado y cuadro generado.",ephemeral:true});return;
+      await replyEmbed(interaction, {content:"Torneo iniciado y cuadro generado.",ephemeral:true});return;
     }
     if(sub==="cuadro") {
       const description=await renderBracket(interaction.guildId,id);
-      await interaction.reply(responseEmbed("🏆 Cuadro del torneo #"+id,description));return;
+      await replyEmbed(interaction, responseEmbed("🏆 Cuadro del torneo #"+id,description));return;
     }
     if(sub==="resultado") {
       await reportMatch(interaction.guildId,interaction.options.getInteger("partido"),interaction.user.id,interaction.options.getInteger("marcador_a"),interaction.options.getInteger("marcador_b"));
-      await interaction.reply({content:"Resultado enviado. El rival debe confirmarlo con /torneos confirmar.",ephemeral:true});return;
+      await replyEmbed(interaction, {content:"Resultado enviado. El rival debe confirmarlo con /torneos confirmar.",ephemeral:true});return;
     }
     if(sub==="confirmar") {
       await confirmMatch(interaction,interaction.options.getInteger("partido"),config);
-      await interaction.reply({content:"Resultado confirmado. El cuadro se ha actualizado.",ephemeral:true});return;
+      await replyEmbed(interaction, {content:"Resultado confirmado. El cuadro se ha actualizado.",ephemeral:true});return;
     }
     if(sub==="cancelar") {
       if(!await isStaff(interaction,config))throw new Error("Solo el equipo autorizado puede cancelar torneos.");
@@ -415,11 +416,11 @@ export async function handleTournamentsInteraction(interaction) {
       try{await db.query("BEGIN");const found=await db.query("SELECT id FROM tournaments WHERE guild_id=$1 AND id=$2 AND status IN ('registration','in_progress') FOR UPDATE",[interaction.guildId,id]);if(!found.rowCount)throw new Error("No hay un torneo activo con ese ID.");await db.query("UPDATE tournaments SET status='cancelled',updated_at=NOW(),finished_at=NOW() WHERE id=$1",[id]);await logEvent(db,id,interaction.user.id,"tournament_cancelled",{reason});await db.query("COMMIT");}
       catch(error){await db.query("ROLLBACK").catch(()=>{});throw error;}finally{db.release();}
       await disableRegistrationPanel(interaction.client,id);
-      await interaction.reply({content:"Torneo cancelado. Motivo: "+reason,ephemeral:true});return;
+      await replyEmbed(interaction, {content:"Torneo cancelado. Motivo: "+reason,ephemeral:true});return;
     }
   } catch(error) {
     const message=error instanceof Error?error.message:"No se pudo completar la acción.";
-    if(interaction.deferred||interaction.replied)await interaction.followUp({content:message,ephemeral:true}).catch(()=>{});
-    else await interaction.reply({content:message,ephemeral:true}).catch(()=>{});
+    if(interaction.deferred||interaction.replied)await followUpEmbed(interaction, {content:message,ephemeral:true}).catch(()=>{});
+    else await replyEmbed(interaction, {content:message,ephemeral:true}).catch(()=>{});
   }
 }
