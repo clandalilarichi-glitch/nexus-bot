@@ -348,11 +348,11 @@ export async function processCalendarEvents(client) {
       const channel = await client.channels.fetch(event.channel_id).catch(() => null);
       const botMember = channel?.guild?.members?.me;
       const permissions = channel?.isTextBased() && botMember ? channel.permissionsFor(botMember) : null;
-      if (!permissions?.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) continue;
+      if (!permissions?.has(PermissionFlagsBits.ViewChannel) || !permissions.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) continue;
       const count = await participantCount(event.id);
       await channel.send({
         embeds: [new EmbedBuilder().setColor(COLOR).setTitle("🚀 El evento ha comenzado")
-          .setDescription("**" + event.title + "** ya está en marcha.\\nParticipantes confirmados: **" + count + "**.")
+          .setDescription("**" + event.title + "** ya está en marcha.\nParticipantes confirmados: **" + count + "**.")
           .setTimestamp().setFooter({ text: "NEXUS BOT · Calendario y eventos" })],
         allowedMentions: { parse: [] }
       });
@@ -373,7 +373,7 @@ export async function processCalendarEvents(client) {
       const channel = await client.channels.fetch(event.channel_id).catch(() => null);
       const botMember = channel?.guild?.members?.me;
       const permissions = channel?.isTextBased() && botMember ? channel.permissionsFor(botMember) : null;
-      if (!permissions?.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) continue;
+      if (!permissions?.has(PermissionFlagsBits.ViewChannel) || !permissions.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) continue;
       await channel.send({
         embeds: [new EmbedBuilder().setColor(COLOR).setTitle("⏰ Recordatorio de evento")
           .setDescription("**" + event.title + "** comienza <t:" + Math.floor(new Date(event.starts_at).getTime() / 1000) + ":R>.")
