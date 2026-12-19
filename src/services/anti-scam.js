@@ -79,11 +79,11 @@ function isTrustedHost(host, list) {
 }
 
 function extractUrls(content) {
-  return content.match(/https?:\/\/[^\s<>()]+|www\.[^\s<>()]+/giu) || [];
+  return content.match(/(?:https?:\/\/|www\.)[^\s<>()]+|(?<![@\w])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<>()]*)?/giu) || [];
 }
 
 function inspectUrl(raw, config, premium) {
-  const candidate = raw.startsWith("www.") ? "https://" + raw : raw;
+  const candidate = /^https?:\/\//i.test(raw) ? raw : "https://" + raw;
   let parsed;
   try { parsed = new URL(candidate); } catch { return ["URL mal formada"]; }
   const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
@@ -168,6 +168,7 @@ export async function handleAntiScamMessage(message) {
 
 export async function handleAntiScamInteraction(interaction) {
   if (!interaction.isChatInputCommand() || interaction.commandName !== "antifraude") return;
+  if (!interaction.guildId) return interaction.reply({ embeds: [makeEmbed("Servidor requerido", "Este comando solo se puede usar dentro de un servidor.", ALERT)], ephemeral: true });
   if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages) && !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
     return interaction.reply({ embeds: [makeEmbed("Acceso restringido", "Necesitas Gestionar mensajes o Administrador para revisar enlaces.", ALERT)], ephemeral: true });
   }
