@@ -1,3 +1,4 @@
+import { EmbedBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 
 let publishing = false;
@@ -32,11 +33,17 @@ export async function publishPendingCommunityAnnouncements(client) {
           continue;
         }
 
-        await channel.send({
-          content: announcement.announcement_message,
-          embeds: announcement.announcement_image_url ? [{ image: { url: announcement.announcement_image_url } }] : [],
-          allowedMentions: { parse: [] }
+        const chunks = String(announcement.announcement_message).match(/[\s\S]{1,4000}/g) || ["Anuncio de la comunidad."];
+        const embeds = chunks.slice(0, 10).map((description, index) => {
+          const embed = new EmbedBuilder()
+            .setColor(0x5865f2)
+            .setTitle(index === 0 ? "📢 Anuncio de la comunidad" : "📢 Anuncio · " + (index + 1))
+            .setDescription(description)
+            .setFooter({ text: "NEXUS BOT · Comunidad" });
+          if (index === 0 && announcement.announcement_image_url) embed.setImage(announcement.announcement_image_url);
+          return embed;
         });
+        await channel.send({ embeds, allowedMentions: { parse: [] } });
 
         await pool.query(
           `UPDATE community_settings
