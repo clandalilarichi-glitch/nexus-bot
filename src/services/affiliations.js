@@ -80,6 +80,22 @@ export async function publishAffiliationsPanel(client,guildId) {
   else message=await channel.send({embeds:[embed],components:panelComponents()});
   await pool.query("UPDATE affiliations_settings SET panel_message_id=$2 WHERE guild_id=$1",[guildId,message.id]);
 }
+async function updateReviewMessages(client,row,embed) {
+  const targets=[
+    {guildId:row.guild_id,messageId:row.requester_review_message_id},
+    {guildId:row.server_id,messageId:row.partner_review_message_id}
+  ];
+  for(const target of targets){
+    if(!target.guildId||!target.messageId)continue;
+    const cfg=await getConfig(target.guildId);
+    if(!cfg?.review_channel_id)continue;
+    const guild=await client.guilds.fetch(target.guildId).catch(()=>null);
+    const channel=guild?await guild.channels.fetch(cfg.review_channel_id).catch(()=>null):null;
+    if(!channel?.isTextBased()||channel.isDMBased())continue;
+    const message=await channel.messages.fetch(target.messageId).catch(()=>null);
+    if(message)await message.edit({embeds:[embed],components:[]}).catch(()=>{});
+  }
+}
 async function showApplicationModal(i) {
   const m=new ModalBuilder().setCustomId("nexus_affiliation_application").setTitle("Solicitar afiliación");
   m.addComponents(
@@ -135,8 +151,9 @@ async function submitApplication(i) {
       const partnerMessage=await partnerReview.send({embeds:[makeEmbed("📨 Solicitud de afiliación recibida #"+row.id,description,partnerConfig.embed_config)],components:reviewComponents(row.id,"partner"),allowedMentions:{parse:[],users:[representative]}});
       await pool.query("UPDATE affiliations_applications SET partner_review_message_id=$2 WHERE id=$1",[row.id,partnerMessage.id]);
     }
-    await review.send({embeds:[makeEmbed("📨 Nueva solicitud de afiliación #"+row.id,description,config.embed_config)],
+    const requesterMessage=await review.send({embeds:[makeEmbed("📨 Nueva solicitud de afiliación #"+row.id,description,config.embed_config)],
       components:reviewComponents(row.id,"requester"),allowedMentions:{parse:[],users:[representative]}});
+    await pool.query("UPDATE affiliations_applications SET requester_review_message_id=$2 WHERE id=$1",[row.id,requesterMessage.id]);
     await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'submitted',$3::jsonb)",[row.id,i.user.id,JSON.stringify({reviewChannelId:review.id,partnerGuildId:requiresPartnerApproval?serverId:null,requiresPartnerApproval})]);
     await i.editReply(reply("✅ Solicitud enviada",requiresPartnerApproval?"La solicitud se ha enviado a ambos equipos. Necesita la aprobación de los dos servidores.":"Tu solicitud de afiliación se ha enviado al equipo para su revisión."));
   }catch(error){
@@ -168,6 +185,7 @@ async function reviewAction(i,id,action,side="requester") {
     }
     const applicant=await i.client.users.fetch(row.requester_id).catch(()=>null);
     await applicant?.send({embeds:[notice]}).catch(()=>{});
+    await updateReviewMessages(i.client,row,notice);
     await i.message.edit({embeds:[notice],components:[]}).catch(()=>{});
     await i.editReply(reply("✅ Revisión completada","La solicitud #"+id+" ha sido rechazada."));
     return;
@@ -199,6 +217,7 @@ async function reviewAction(i,id,action,side="requester") {
   const notice={embeds:[embed]};
   await applicant?.send(notice).catch(()=>{});
   if(rep&&rep.id!==applicant?.id)await rep.send(notice).catch(()=>{});
+  await updateReviewMessages(i.client,row,embed);
   await i.message.edit({embeds:[embed],components:[]}).catch(()=>{});
   await i.editReply(reply("✅ Revisión completada","La afiliación #"+id+" ha sido aprobada"+(row.requires_partner_approval?" por ambos servidores.":".")));
 }
