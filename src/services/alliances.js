@@ -125,8 +125,8 @@ async function submitApplication(interaction) {
   let invite;
   try { invite = new URL(inviteUrl); } catch { invite = null; }
   if (!serverName || !invite || !["discord.gg","www.discord.gg","discord.com","www.discord.com"].includes(invite.hostname) ||
-      !/^\d{17,20}$/.test(representative) || (targetGuild && !validId(targetGuild))) {
-    await interaction.editReply(replyEmbed("❌ Datos no válidos", "Comprueba el nombre, el enlace de invitación y los ID de Discord.", "#e05252"));
+      !/^\d{17,20}$/.test(representative) || (targetGuild && (!validId(targetGuild) || targetGuild === interaction.guildId))) {
+    await interaction.editReply(replyEmbed("❌ Datos no válidos", "Comprueba el nombre, el enlace de invitación y los ID de Discord. El servidor de destino debe ser distinto.", "#e05252"));
     return;
   }
   const targetGuildObject = targetGuild ? interaction.client.guilds.cache.get(targetGuild) || null : null;
@@ -337,7 +337,8 @@ export async function handleAlliancesInteraction(interaction) {
     else if (action === "nexus_alliance_approve") await approve(interaction, id);
     else if (action === "nexus_alliance_reject") await reject(interaction, id);
     else if (action === "nexus_alliance_rep_accept") await representativeDecision(interaction, id, true);
-    else if (action === "nexus_alliance_rep_reject") await representativeDecision(interaction, id, false);\n    else if (action === "nexus_alliance_target_approve") await targetDecision(interaction, id, true);\n    else if (action === "nexus_alliance_target_reject") await targetDecision(interaction, id, false);
+    else if (action === "nexus_alliance_rep_reject") await representativeDecision(interaction, id, false);
+    else if (action === "nexus_alliance_target_approve") await targetDecision(interaction, id, true);\n    else if (action === "nexus_alliance_target_reject") await targetDecision(interaction, id, false);
   } catch (error) {
     console.error("[ALIANZAS] Error procesando interacción:", error);
     const payload = replyEmbed("⚠️ No se pudo completar la acción", "Comprueba los permisos del bot y vuelve a intentarlo.", "#e05252");
