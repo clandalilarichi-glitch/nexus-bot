@@ -32,7 +32,7 @@ export async function publishPendingCommunityRules(client) {
           continue;
         }
 
-        const chunks = String(rules.rules_content).match(/[\\s\\S]{1,4000}/g) || ["Consulta las normas de este servidor."];
+        const chunks = String(rules.rules_content).match(/[\s\S]{1,4000}/g) || ["Consulta las normas de este servidor."];
         const embeds = chunks.slice(0, 10).map((description, index) => {
           const embed = new EmbedBuilder()
             .setColor(0x5865f2)
