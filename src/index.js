@@ -667,6 +667,7 @@ async function shutdown(signal) {
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
   if (boostersSyncTimer) clearInterval(boostersSyncTimer);
+  if (afkSyncTimer) clearInterval(afkSyncTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
   if (calendarTimer) clearInterval(calendarTimer);
