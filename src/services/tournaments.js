@@ -97,6 +97,22 @@ async function publishRegistrationPanel(client,row) {
     [row.id,message.id,channel.id]);
   return message;
 }
+async function refreshRegistrationPanel(client,guildId,tournamentId) {
+  const tournament=await getTournament(guildId,tournamentId);
+  if(!tournament||tournament.status!=="registration"||!tournament.registration_message_id||!tournament.registration_channel_id)return;
+  const channel=await client.channels.fetch(tournament.registration_channel_id).catch(()=>null);
+  const message=channel?.messages?.fetch?await channel.messages.fetch(tournament.registration_message_id).catch(()=>null):null;
+  if(!message)return;
+  const participants=await pool.query("SELECT id FROM tournament_participants WHERE tournament_id=$1 AND status='registered'",[tournamentId]);
+  const full=participants.rowCount>=tournament.max_participants;
+  await message.edit({
+    embeds:[tournamentEmbed(tournament,participants.rows)],
+    components:[new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("nexus_tournament_join:"+tournament.id).setLabel("Inscribirme").setStyle(ButtonStyle.Success).setDisabled(full),
+      new ButtonBuilder().setCustomId("nexus_tournament_info:"+tournament.id).setLabel("Ver detalles").setStyle(ButtonStyle.Secondary)
+    )]
+  }).catch(()=>{});
+}
 async function getTournament(guildId,id) {
   const result=await pool.query("SELECT * FROM tournaments WHERE guild_id=$1 AND id=$2",[guildId,id]);
   return result.rows[0]||null;
@@ -284,7 +300,10 @@ export async function handleTournamentsInteraction(interaction) {
       const [action,idText]=interaction.customId.replace("nexus_tournament_","").split(":");
       const id=Number(idText);
       if(action==="join") {
+        const config=await getConfig(interaction.guildId);
+        if(!config.enabled)throw new Error("El módulo Torneos está desactivado en NEXUS CONTROL.");
         await joinTournament(interaction.guildId,id,interaction.user);
+        await refreshRegistrationPanel(interaction.client,interaction.guildId,id);
         await interaction.reply({content:"Te has inscrito correctamente en el torneo.",ephemeral:true});
       } else if(action==="info") {
         const tournament=await getTournament(interaction.guildId,id);
@@ -323,11 +342,14 @@ export async function handleTournamentsInteraction(interaction) {
       return;
     }
     if(sub==="unirse") {
+      if(!config.enabled)throw new Error("El módulo Torneos está desactivado en NEXUS CONTROL.");
       await joinTournament(interaction.guildId,id,interaction.user);
+      await refreshRegistrationPanel(interaction.client,interaction.guildId,id);
       await interaction.reply({content:"Te has inscrito correctamente.",ephemeral:true});return;
     }
     if(sub==="salir") {
       await leaveTournament(interaction.guildId,id,interaction.user.id);
+      await refreshRegistrationPanel(interaction.client,interaction.guildId,id);
       await interaction.reply({content:"Tu inscripción ha sido retirada.",ephemeral:true});return;
     }
     if(sub==="iniciar") {
