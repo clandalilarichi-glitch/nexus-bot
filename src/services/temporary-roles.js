@@ -6,6 +6,7 @@ const COLOR=0x5865f2;
 const PREMIUM="premium_permanent";
 const FREE_MAX=7*1440;
 const PREMIUM_MAX=365*1440;
+let processingTemporaryRoles=false;
 
 export const temporaryRolesCommandDefinitions=[
   new SlashCommandBuilder()
@@ -62,21 +63,21 @@ function premiumMaxMinutes(config){
   return days*1440;
 }
 async function appendFailure(id,message){
-  await pool.query("UPDATE temporary_role_assignments SET status='failed',reason=LEFT(reason || E'\\n[Incidencia] ' || $2,500),updated_at=NOW() WHERE id=$1 AND status IN ('active','scheduled')",[id,String(message).slice(0,200)]);
+  await pool.query("UPDATE temporary_role_assignments SET status='failed',reason=LEFT(reason || E'\\n[Incidencia] ' || $2,500),updated_at=NOW() WHERE id=$1 AND status IN ('active','scheduled','activating')",[id,String(message).slice(0,200)]);
 }
 async function listAssignments(interaction){
   const member=interaction.options.getUser("miembro");
   const values=[interaction.guildId];
-  let filter="guild_id=$1 AND status IN ('active','scheduled') AND expires_at>NOW()";
+  let filter="guild_id=$1 AND status IN ('active','scheduled','activating') AND expires_at>NOW()";
   if(member){values.push(member.id);filter+=" AND user_id=$2";}
   const result=await pool.query("SELECT * FROM temporary_role_assignments WHERE "+filter+" ORDER BY starts_at,expires_at LIMIT 25",values);
-  const description=result.rows.map(row=>
-    "**#"+row.id+"** "+(row.status==="scheduled"?"🕒 Programado":"🟢 Activo")
+  const description=(result.rows.map(row=>
+    "**#"+row.id+"** "+(row.status==="scheduled"?"🕒 Programado":row.status==="activating"?"⚙️ Activando":"🟢 Activo")
     +" · <@&"+row.role_id+"> → <@"+row.user_id+">"
     +"\nInicio: <t:"+Math.floor(new Date(row.starts_at).getTime()/1000)+":F>"
     +" · Caduca: <t:"+Math.floor(new Date(row.expires_at).getTime()/1000)+":R>"
     +"\nMotivo: "+row.reason
-  ).join("\n\n")||"No hay asignaciones activas ni programadas.";
+  ).join("\n\n")||"No hay asignaciones activas ni programadas.").slice(0,4000);
   return interaction.reply({embeds:[makeEmbed("📋 Roles temporales",description)],ephemeral:true,allowedMentions:{parse:[]}});
 }
 async function renewAssignment(interaction,config){
@@ -121,7 +122,7 @@ async function revokeAssignment(interaction){
   const id=interaction.options.getInteger("id",true);
   const reason=interaction.options.getString("motivo",true).trim();
   if(!reason)return replyEmbed(interaction,{content:"El motivo es obligatorio.",ephemeral:true});
-  const result=await pool.query("SELECT * FROM temporary_role_assignments WHERE id=$1 AND guild_id=$2 AND status IN ('active','scheduled')",[id,interaction.guildId]);
+  const result=await pool.query("SELECT * FROM temporary_role_assignments WHERE id=$1 AND guild_id=$2 AND status IN ('active','scheduled','activating')",[id,interaction.guildId]);
   const assignment=result.rows[0];
   if(!assignment)return replyEmbed(interaction,{content:"No existe esa asignación activa o programada.",ephemeral:true});
   if(assignment.status==="active"){
@@ -132,7 +133,7 @@ async function revokeAssignment(interaction){
       await member.roles.remove(role,reason);
     }
   }
-  const updated=await pool.query("UPDATE temporary_role_assignments SET status='revoked',reason=LEFT(reason || E'\\nRetirada: ' || $2,500),updated_at=NOW() WHERE id=$1 AND status IN ('active','scheduled') RETURNING id",[id,reason]);
+  const updated=await pool.query("UPDATE temporary_role_assignments SET status='revoked',reason=LEFT(reason || E'\\nRetirada: ' || $2,500),updated_at=NOW() WHERE id=$1 AND status IN ('active','scheduled','activating') RETURNING id",[id,reason]);
   if(!updated.rowCount)return replyEmbed(interaction,{content:"La asignación ya había cambiado de estado.",ephemeral:true});
   return interaction.reply({embeds:[makeEmbed("🗑️ Asignación retirada","La asignación **#"+id+"** ha sido retirada o cancelada.\nMotivo: "+reason)],ephemeral:true});
 }
@@ -193,8 +194,11 @@ async function markAssignmentFailed(id,message){
   await pool.query("UPDATE temporary_role_assignments SET status='failed',reason=LEFT(reason || E'\\n[Incidencia] ' || $2,500),updated_at=NOW() WHERE id=$1 AND status='scheduled'",[id,String(message).slice(0,200)]);
 }
 export async function processExpiredTemporaryRoles(client){
+  if(processingTemporaryRoles)return 0;
+  processingTemporaryRoles=true;
+  try{
   await pool.query("UPDATE temporary_role_assignments SET status='expired',updated_at=NOW() WHERE status='scheduled' AND expires_at<=NOW()");
-  const scheduled=await pool.query("SELECT * FROM temporary_role_assignments WHERE status='scheduled' AND starts_at<=NOW() AND expires_at>NOW() ORDER BY starts_at LIMIT 100");
+  const scheduled=await pool.query("SELECT * FROM temporary_role_assignments WHERE status IN ('scheduled','activating') AND starts_at<=NOW() AND expires_at>NOW() ORDER BY starts_at LIMIT 100");
   for(const assignment of scheduled.rows){
     const guild=client.guilds.cache.get(assignment.guild_id);
     if(!guild){await markAssignmentFailed(assignment.id,"El bot ya no está en el servidor.");continue;}
@@ -202,20 +206,24 @@ export async function processExpiredTemporaryRoles(client){
     const role=await guild.roles.fetch(assignment.role_id).catch(()=>null);
     if(!member){await markAssignmentFailed(assignment.id,"El miembro ya no está en el servidor.");continue;}
     if(!role){await markAssignmentFailed(assignment.id,"El rol ya no existe.");continue;}
-    if(member.roles.cache.has(role.id)){await markAssignmentFailed(assignment.id,"El miembro ya tenía el rol antes del inicio programado.");continue;}
-    const settings=await getConfig(assignment.guild_id);
-    if(!settings?.enabled){await markAssignmentFailed(assignment.id,"El módulo se desactivó antes del inicio programado.");continue;}
-    const allowed=Array.isArray(settings.allowed_role_ids)?settings.allowed_role_ids:[];
-    if(allowed.length&&!allowed.includes(role.id)){await markAssignmentFailed(assignment.id,"El rol dejó de estar permitido antes del inicio programado.");continue;}
-    const excluded=Array.isArray(settings.excluded_role_ids)?settings.excluded_role_ids:[];
-    if(excluded.some(id=>member.roles.cache.has(id))){await markAssignmentFailed(assignment.id,"El miembro obtuvo un rol excluido antes del inicio programado.");continue;}
-    if(!manageable(role,guild)){console.error("[ROLES TEMPORALES] El rol #"+role.id+" no es gestionable; se reintentará la asignación #"+assignment.id+".");continue;}
+    if(assignment.status==="scheduled"){
+      if(member.roles.cache.has(role.id)){await markAssignmentFailed(assignment.id,"El miembro ya tenía el rol antes del inicio programado.");continue;}
+      const settings=await getConfig(assignment.guild_id);
+      if(!settings?.enabled){await markAssignmentFailed(assignment.id,"El módulo se desactivó antes del inicio programado.");continue;}
+      const allowed=Array.isArray(settings.allowed_role_ids)?settings.allowed_role_ids:[];
+      if(allowed.length&&!allowed.includes(role.id)){await markAssignmentFailed(assignment.id,"El rol dejó de estar permitido antes del inicio programado.");continue;}
+      const excluded=Array.isArray(settings.excluded_role_ids)?settings.excluded_role_ids:[];
+      if(excluded.some(id=>member.roles.cache.has(id))){await markAssignmentFailed(assignment.id,"El miembro obtuvo un rol excluido antes del inicio programado.");continue;}
+      if(!manageable(role,guild)){console.error("[ROLES TEMPORALES] El rol #"+role.id+" no es gestionable; se reintentará la asignación #"+assignment.id+".");continue;}
+      const claimed=await pool.query("UPDATE temporary_role_assignments SET status='activating',updated_at=NOW() WHERE id=$1 AND status='scheduled' RETURNING id",[assignment.id]);
+      if(!claimed.rowCount)continue;
+    }
     try{
-      await member.roles.add(role,"Inicio de asignación temporal programada.");
-      const activated=await pool.query("UPDATE temporary_role_assignments SET status='active',updated_at=NOW() WHERE id=$1 AND status='scheduled' RETURNING id",[assignment.id]);
-      if(!activated.rowCount)await member.roles.remove(role,"La asignación temporal fue cancelada antes de activarse.");
+      if(!member.roles.cache.has(role.id))await member.roles.add(role,"Inicio de asignación temporal programada.");
+      const activated=await pool.query("UPDATE temporary_role_assignments SET status='active',updated_at=NOW() WHERE id=$1 AND status='activating' RETURNING id",[assignment.id]);
+      if(!activated.rowCount&&member.roles.cache.has(role.id))await member.roles.remove(role,"La asignación temporal fue cancelada antes de activarse.");
     }catch(error){
-      console.error("[ROLES TEMPORALES] Error al activar asignación programada #"+assignment.id,error);
+      console.error("[ROLES TEMPORALES] Error al activar asignación programada #"+assignment.id+"; se reintentará.",error);
     }
   }
   const due=await pool.query("SELECT * FROM temporary_role_assignments WHERE status='active' AND expires_at<=NOW() ORDER BY expires_at LIMIT 100");
@@ -239,4 +247,5 @@ export async function processExpiredTemporaryRoles(client){
     await pool.query("UPDATE temporary_role_assignments SET status='expired',updated_at=NOW() WHERE id=$1 AND status='active'",[assignment.id]);
   }
   return scheduled.rowCount+due.rowCount;
+  }finally{processingTemporaryRoles=false;}
 }
