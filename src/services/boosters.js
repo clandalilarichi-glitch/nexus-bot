@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed, sendEmbed } from "./embed-messages.js";
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
 import { pool } from "../database/database.js";
 import { recordRpgMissionProgress } from "./economy.js";
@@ -172,20 +173,20 @@ export async function handleBoosterMemberRemove(member,client) {
 
 export async function handleBoostersInteraction(interaction) {
   if(!interaction.isChatInputCommand()||interaction.commandName!=="boosters")return;
-  if(!interaction.inGuild()){await interaction.reply({content:"Este comando solo se puede utilizar dentro de un servidor.",ephemeral:true});return;}
+  if(!interaction.inGuild()){await replyEmbed(interaction, {content:"Este comando solo se puede utilizar dentro de un servidor.",ephemeral:true});return;}
   const config=await getConfig(interaction.guildId);
   const sub=interaction.options.getSubcommand();
   if(sub==="estado"){
     const active=await pool.query("SELECT COUNT(*)::int AS count FROM booster_members WHERE guild_id=$1 AND active=TRUE",[interaction.guildId]);
     const total=interaction.guild.premiumSubscriptionCount??0;
-    await interaction.reply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("💎 Estado de Boosters")
+    await replyEmbed(interaction, {embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("💎 Estado de Boosters")
       .setDescription(`**Boosts actuales de Discord:** ${total}\n**Boosters registrados por NEXUS:** ${active.rows[0]?.count??0}\n**Módulo:** ${config?.enabled?"Activo":"Desactivado"}`)] ,ephemeral:true});
     return;
   }
   if(sub==="top"){
     const result=await pool.query("SELECT user_id,total_boosts,active FROM booster_members WHERE guild_id=$1 ORDER BY total_boosts DESC,last_boosted_at DESC LIMIT 10",[interaction.guildId]);
     const lines=result.rows.map((row,index)=>`${index+1}. <@${row.user_id}> — ${row.total_boosts} boosts ${row.active?"💎":" "}`);
-    await interaction.reply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("🏆 Top Boosters")
+    await replyEmbed(interaction, {embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("🏆 Top Boosters")
       .setDescription(lines.join("\n")||"Todavía no hay boosters registrados.")],allowedMentions:{parse:[],users:[],roles:[]},ephemeral:false});
     return;
   }
@@ -195,6 +196,6 @@ export async function handleBoostersInteraction(interaction) {
     const details=enabled
       ? `**Monedas por nuevo boost:** ${Number(config.reward_coins||0).toLocaleString("es-ES")}\n**XP por nuevo boost:** ${Number(config.reward_xp||0).toLocaleString("es-ES")}`
       : "Este servidor no tiene recompensas automáticas de Boosters activadas.";
-    await interaction.reply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("🎁 Beneficios de Boosters").setDescription(details)],ephemeral:true});
+    await replyEmbed(interaction, {embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle("🎁 Beneficios de Boosters").setDescription(details)],ephemeral:true});
   }
 }
