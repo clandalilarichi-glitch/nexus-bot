@@ -73,7 +73,7 @@ export async function handleMusicInteraction(interaction) {
       const playlistName = result.data?.info?.name;
       const title = playlist ? `Playlist **${playlistName || "sin nombre"}**` : `**${trackTitle(accepted[0])}**`;
       const skipped = tracks.length - accepted.length;
-      return interaction.editReply(`<:nexus_music:0> ${title} añadida a la cola. ${accepted.length} pista(s) cargadas.${skipped > 0 ? ` Se han omitido ${skipped} por el límite de cola.` : ""}`);
+      return interaction.editReply(`🎵 ${title} añadida a la cola. ${accepted.length} pista(s) cargadas.${skipped > 0 ? ` Se han omitido ${skipped} por el límite de cola.` : ""}`);
     }
 
     const player = requirePlayer(interaction);
