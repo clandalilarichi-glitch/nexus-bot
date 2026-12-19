@@ -78,7 +78,7 @@ function handleNodeMessage(raw) {
         if (player.mode === "music" && player.queue.length) player.queue.shift();
         player.current = null;
         if (player.mode === "music") void playNext(player);
-        else player.onTrackEnd?.();
+        else Promise.resolve(player.onTrackEnd?.()).catch(error => console.error("[RADIO FM] Error recuperando stream:", error));
       }
     } else if (payload.type === "TrackExceptionEvent" || payload.type === "TrackStuckEvent") {
       console.error("[LAVALINK] Error de pista:", payload.exception?.message ?? payload.type);
@@ -88,7 +88,7 @@ function handleNodeMessage(raw) {
         void playNext(player);
       } else if (player.mode === "radio") {
         player.current = null;
-        player.onTrackEnd?.();
+        Promise.resolve(player.onTrackEnd?.()).catch(error => console.error("[RADIO FM] Error recuperando stream:", error));
       }
     }
     return;
