@@ -182,7 +182,7 @@ async function listEvents(interaction) {
       event.participants + (event.capacity ? "/" + event.capacity : "") + " participantes · " + (event.status === "started" ? "En curso" : "Programado")
     ).join("\n\n").slice(0,4000))
     .setFooter({ text: "NEXUS BOT · Calendario y eventos" }).setTimestamp();
-  return interaction.reply({ embeds: [embed], ephemeral: true });
+  return interaction.reply({ embeds: [embed], ephemeral: true, allowedMentions: { parse: [] } });
 }
 
 async function manageEvent(interaction, sub) {
@@ -316,7 +316,7 @@ export async function processCalendarEvents(client) {
       const channel = await client.channels.fetch(event.channel_id).catch(() => null);
       const botMember = channel?.guild?.members?.me;
       const permissions = channel?.isTextBased() && botMember ? channel.permissionsFor(botMember) : null;
-      if (!permissions?.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) continue;
+      if (!permissions?.has(PermissionFlagsBits.ViewChannel) || !permissions.has(PermissionFlagsBits.SendMessages) || !permissions.has(PermissionFlagsBits.EmbedLinks)) continue;
       const updated = await pool.query(
         "UPDATE calendar_events SET status='started',started_at=COALESCE(started_at,NOW()),updated_at=NOW() WHERE id=$1 AND status='scheduled' RETURNING *",
         [event.id]
@@ -413,7 +413,7 @@ export async function handleCalendarInteraction(interaction) {
     if (interaction.isButton() && interaction.customId.startsWith("calendar:")) {
       const [, action, rawId] = interaction.customId.split(":");
       const id = Number(rawId);
-      if (!Number.isSafeInteger(id) || id <= 0 || !interaction.inGuild()) return replyEmbed(interaction, { content: "No se pudo identificar este evento.", ephemeral: true });
+      if (!Number.isSafeInteger(id) || id <= 0 || !interaction.inGuild() || !["join","leave"].includes(action)) return replyEmbed(interaction, { content: "No se pudo identificar este evento.", ephemeral: true });
       return handleRsvp(interaction, id, action === "join");
     }
     if (!interaction.isChatInputCommand() || interaction.commandName !== "evento" || !interaction.inGuild()) return;
