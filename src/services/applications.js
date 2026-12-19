@@ -154,7 +154,7 @@ async function refreshApplicationMessage(guild, application) {
   await original.edit({ embeds:[await buildApplicationEmbed(application)], components: application.status === "accepted" || application.status === "rejected" || application.status === "closed" ? [] : [applicationActionRow(application.id)], allowedMentions:{ parse:[] } }).catch(() => {});
 }
 
-async function publishApplicationPanel(interaction, config) {
+async function publishApplicationPanel(interaction, config, premium) {
   if (!config.enabled) return interaction.reply({ embeds:[makeEmbed("Módulo desactivado","Activa Postulaciones desde NEXUS CONTROL.",ALERT)],ephemeral:true });
   if (!config.panelChannelId) return interaction.reply({ embeds:[makeEmbed("Panel sin configurar","Selecciona un canal para publicar el panel de puestos.",ALERT)],ephemeral:true });
   const channel = await interaction.guild.channels.fetch(config.panelChannelId).catch(() => null);
@@ -162,7 +162,7 @@ async function publishApplicationPanel(interaction, config) {
   if (!channel?.isTextBased() || !botMember || !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages) || !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) {
     return interaction.reply({ embeds:[makeEmbed("Canal no disponible","El bot no puede publicar el panel en el canal configurado.",ALERT)],ephemeral:true });
   }
-  const positions = config.positions.filter(position => position.enabled);
+  const positions = config.positions.filter(position => position.enabled).slice(0,premium ? 100 : 6);
   if (!positions.length) return interaction.reply({ embeds:[makeEmbed("Sin puestos","Activa al menos un puesto desde NEXUS CONTROL.",ALERT)],ephemeral:true });
   const groups = [];
   for (let index=0; index<positions.length; index+=25) groups.push(positions.slice(index,index+25));
@@ -209,6 +209,7 @@ async function submitApplication(interaction, config, positionId) {
     ...config.staffRoleIds.map(id => ({ id, allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory] }))
   ];
   let channel;
+  let applicationId = null;
   try {
     channel = await interaction.guild.channels.create({
       name:("postulacion-" + position.id + "-" + interaction.user.username).toLowerCase().replace(/[^a-z0-9-]/g,"-").slice(0,90),
@@ -222,10 +223,12 @@ async function submitApplication(interaction, config, positionId) {
       [interaction.guildId,interaction.user.id,position.id,position.name,position.roleId,channel.id,JSON.stringify(answers)]
     );
     const application = saved.rows[0];
+    applicationId = application.id;
     await addEvent(application.id,interaction.user.id,"created",{positionId:position.id});
     await channel.send({ embeds:[await buildApplicationEmbed(application,answers)],components:[applicationActionRow(application.id)],allowedMentions:{parse:[]} });
     return interaction.editReply({ embeds:[makeEmbed("Postulación creada","Tu postulación para **" + position.name + "** está lista. Continúa en <#" + channel.id + ">\n**Referencia:** #" + application.id)] });
   } catch (error) {
+    if (applicationId) await pool.query("DELETE FROM applications WHERE id=$1",[applicationId]).catch(() => {});
     if (channel) await channel.delete("No se pudo crear la postulación").catch(() => {});
     if (error?.code === "23505") return interaction.editReply({ embeds:[makeEmbed("Postulación existente","Ya tienes una postulación abierta para este puesto.",ALERT)] });
     throw error;
@@ -269,8 +272,9 @@ async function rejectApplication(interaction, application, reason) {
 }
 
 async function closeApplication(interaction, application, reason = "") {
-  if (application.status === "closed") return interaction.reply({ embeds:[makeEmbed("Canal ya cerrado","Esta postulación ya está cerrada.",ALERT)],ephemeral:true });
-  const updated = await pool.query("UPDATE applications SET status='closed',decision_reason=$2,closed_at=NOW(),updated_at=NOW() WHERE id=$1 RETURNING *",[application.id,reason || null]);
+  if (application.closed_at || application.status === "closed") return interaction.reply({ embeds:[makeEmbed("Canal ya cerrado","Esta postulación ya está cerrada.",ALERT)],ephemeral:true });
+  const nextStatus = ["accepted","rejected"].includes(application.status) ? application.status : "closed";
+  const updated = await pool.query("UPDATE applications SET status=$2,decision_reason=COALESCE($3,decision_reason),closed_at=NOW(),updated_at=NOW() WHERE id=$1 RETURNING *",[application.id,nextStatus,reason || null]);
   await addEvent(application.id,interaction.user.id,"closed",{reason});
   const channel = await interaction.guild.channels.fetch(application.channel_id).catch(() => null);
   if (channel?.isTextBased()) {
@@ -295,10 +299,10 @@ async function scheduleInterview(interaction, application, dateValue, note, conf
 
 async function staffCommand(interaction, config, premium, subcommand) {
   if (!canManage(interaction,config)) return interaction.reply({ embeds:[makeEmbed("Acceso restringido","Necesitas permisos de moderación o un rol revisor configurado.",ALERT)],ephemeral:true });
-  if (subcommand === "crear") return publishApplicationPanel(interaction,config);
+  if (subcommand === "crear") return publishApplicationPanel(interaction,config,premium);
   if (subcommand === "configurar") return interaction.reply({ embeds:[makeEmbed("Configuración de Postulaciones","Configura puestos, preguntas, roles y canales desde NEXUS CONTROL.")],ephemeral:true });
   if (subcommand === "puestos") {
-    const positions = config.positions.filter(position => position.enabled);
+    const positions = config.positions.filter(position => position.enabled).slice(0,premium ? 100 : 6);
     return interaction.reply({ embeds:[makeEmbed("📋 Puestos disponibles",positions.map(position => "**"+position.name+"**"+(position.roleId?" · rol asignado":"") +"\n"+(position.description||"—")).join("\n\n") || "No hay puestos activos.")],ephemeral:true });
   }
   if (subcommand === "historial") {
@@ -368,8 +372,12 @@ export async function processApplicationInterviewReminders(client) {
     if (!guild) continue;
     const channel = await guild.channels.fetch(application.channel_id).catch(() => null);
     if (!channel?.isTextBased()) continue;
-    await channel.send({ embeds:[makeEmbed("⏰ Recordatorio de entrevista","La entrevista de la postulación **#" + application.id + "** está programada para <t:" + Math.floor(new Date(application.interview_at).getTime()/1000) + ":R>. Solicitante: <@" + application.user_id + ">")],allowedMentions:{users:[application.user_id]} }).catch(error => console.error("[POSTULACIONES] No se pudo enviar recordatorio:",error));
-    await pool.query("UPDATE applications SET interview_reminder_sent=TRUE,updated_at=NOW() WHERE id=$1",[application.id]);
+    try {
+      await channel.send({ embeds:[makeEmbed("⏰ Recordatorio de entrevista","La entrevista de la postulación **#" + application.id + "** está programada para <t:" + Math.floor(new Date(application.interview_at).getTime()/1000) + ":R>. Solicitante: <@" + application.user_id + ">")],allowedMentions:{users:[application.user_id]} });
+      await pool.query("UPDATE applications SET interview_reminder_sent=TRUE,updated_at=NOW() WHERE id=$1",[application.id]);
+    } catch (error) {
+      console.error("[POSTULACIONES] No se pudo enviar recordatorio; se reintentará:",error);
+    }
   }
   return due.rowCount;
 }
