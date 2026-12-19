@@ -2,6 +2,16 @@ import { pool } from "./database.js";
 
 export async function initializeGiveawaysDatabase() {
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS giveaways_settings (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      announcement_channel_id VARCHAR(20),
+      staff_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
+      premium_options JSONB NOT NULL DEFAULT '{}'::JSONB,
+      control_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
     CREATE TABLE IF NOT EXISTS giveaways (
       id BIGSERIAL PRIMARY KEY,
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
