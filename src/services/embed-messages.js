@@ -37,5 +37,6 @@ export function editReplyEmbed(interaction, payload) {
 }
 
 export function sendEmbed(target, payload) {
+  if (!target?.send) return Promise.resolve(null);
   return target.send(asEmbedPayload(payload));
 }
