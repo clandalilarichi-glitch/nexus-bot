@@ -8,6 +8,7 @@ export async function initializeSuggestionsDatabase() {
       author_id VARCHAR(20) NOT NULL,
       category VARCHAR(50) NOT NULL DEFAULT 'general',
       content VARCHAR(2000) NOT NULL,
+      is_anonymous BOOLEAN NOT NULL DEFAULT FALSE,
       status VARCHAR(16) NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending','review','accepted','rejected','implemented','closed')),
       channel_id VARCHAR(20),
@@ -18,6 +19,8 @@ export async function initializeSuggestionsDatabase() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       closed_at TIMESTAMPTZ
     );
+
+    ALTER TABLE suggestions ADD COLUMN IF NOT EXISTS is_anonymous BOOLEAN NOT NULL DEFAULT FALSE;
 
     CREATE INDEX IF NOT EXISTS idx_suggestions_queue
       ON suggestions(guild_id,status,created_at DESC);
