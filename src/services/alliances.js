@@ -162,6 +162,16 @@ async function submitApplication(interaction) {
     await interaction.editReply(replyEmbed("📨 Solicitud pendiente", "Ya tienes una solicitud de alianza pendiente de revisión.", "#e0a12b"));
     return;
   }
+  const cooldown = await pool.query(
+    "SELECT created_at FROM alliances_applications WHERE guild_id=$1 AND created_at > NOW() - INTERVAL '12 hours' ORDER BY created_at DESC LIMIT 1",
+    [interaction.guildId]
+  );
+  if (cooldown.rowCount) {
+    const nextAllowed = Math.floor((new Date(cooldown.rows[0].created_at).getTime() + 12 * 60 * 60 * 1000) / 1000);
+    await interaction.editReply(replyEmbed("⏳ Espera antes de enviar otra solicitud",
+      "Este servidor podrá enviar otra solicitud de alianza <t:" + nextAllowed + ":R>. El cooldown es de 12 horas.", "#e0a12b"));
+    return;
+  }
   const row = (await pool.query(`
     INSERT INTO alliances_applications
       (guild_id,requester_id,server_name,target_guild_id,invite_url,representative_user_id,description,target_bot_installed)
