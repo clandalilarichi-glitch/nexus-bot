@@ -34,7 +34,7 @@ export const tournamentsCommandDefinitions = [
     .addSubcommand(s=>s.setName("resultado").setDescription("Enviar el resultado de tu enfrentamiento.")
       .addIntegerOption(o=>o.setName("partido").setDescription("ID del partido.").setMinValue(1).setRequired(true))
       .addIntegerOption(o=>o.setName("marcador_a").setDescription("Puntuación del primer participante.").setMinValue(0).setRequired(true))
-      .addIntegerOption(o=>o.setName("marcador_b").setDescription("Puntuación del segundo participante.").setMinValue(0).setRequired(true)))
+      .addIntegerOption(o=>o.setName("marcador_b").setDescription("Puntuación del segundo participante.").setMinValue(0).setMaxValue(10000).setRequired(true)))
     .addSubcommand(s=>s.setName("confirmar").setDescription("Confirmar el resultado enviado por tu rival.")
       .addIntegerOption(o=>o.setName("partido").setDescription("ID del partido.").setMinValue(1).setRequired(true)))
     .addSubcommand(s=>s.setName("cancelar").setDescription("Cancelar un torneo.")
@@ -212,13 +212,21 @@ async function advanceSingleElimination(tournamentId) {
   finally { db.release(); }
 }
 async function finalizeRoundRobin(tournamentId) {
-  const result=await pool.query(
-    "SELECT p.id AS winner_participant_id,p.user_id,p.display_name,COUNT(*) FILTER (WHERE m.winner_participant_id=p.id)::int AS wins,COALESCE(SUM(CASE WHEN m.participant_a_id=p.id THEN m.score_a-m.score_b ELSE m.score_b-m.score_a END),0)::int AS score_diff,COALESCE(SUM(CASE WHEN m.participant_a_id=p.id THEN m.score_a ELSE m.score_b END),0)::int AS points_for FROM tournament_participants p JOIN tournament_matches m ON (m.participant_a_id=p.id OR m.participant_b_id=p.id) WHERE p.tournament_id=$1 GROUP BY p.id,p.user_id,p.display_name ORDER BY wins DESC,score_diff DESC,points_for DESC,p.display_name LIMIT 1",
-    [tournamentId]);
-  if(!result.rowCount)return;
-  await pool.query("UPDATE tournament_participants SET status=CASE WHEN id=$2 THEN 'winner' ELSE 'eliminated' END WHERE tournament_id=$1",[tournamentId,result.rows[0].winner_participant_id]);
-  await pool.query("UPDATE tournaments SET status='completed',winner_user_id=$2,finished_at=NOW(),updated_at=NOW() WHERE id=$1",[tournamentId,result.rows[0].user_id]);
-  await pool.query("INSERT INTO tournament_events(tournament_id,event_type,details) VALUES($1,'tournament_completed',$2::jsonb)",[tournamentId,JSON.stringify({winner_user_id:result.rows[0].user_id})]);
+  const db=await pool.connect();
+  try {
+    await db.query("BEGIN");
+    const tournament=await db.query("SELECT status FROM tournaments WHERE id=$1 FOR UPDATE",[tournamentId]);
+    if(!tournament.rowCount||tournament.rows[0].status!=="in_progress"){await db.query("ROLLBACK");return;}
+    const result=await db.query(
+      "SELECT p.id AS winner_participant_id,p.user_id,p.display_name,COUNT(*) FILTER (WHERE m.winner_participant_id=p.id)::int AS wins,COALESCE(SUM(CASE WHEN m.participant_a_id=p.id THEN m.score_a-m.score_b ELSE m.score_b-m.score_a END),0)::int AS score_diff,COALESCE(SUM(CASE WHEN m.participant_a_id=p.id THEN m.score_a ELSE m.score_b END),0)::int AS points_for FROM tournament_participants p JOIN tournament_matches m ON (m.participant_a_id=p.id OR m.participant_b_id=p.id) WHERE p.tournament_id=$1 GROUP BY p.id,p.user_id,p.display_name ORDER BY wins DESC,score_diff DESC,points_for DESC,p.display_name LIMIT 1",
+      [tournamentId]);
+    if(!result.rowCount){await db.query("ROLLBACK");return;}
+    await db.query("UPDATE tournament_participants SET status=CASE WHEN id=$2 THEN 'winner' ELSE 'eliminated' END WHERE tournament_id=$1",[tournamentId,result.rows[0].winner_participant_id]);
+    await db.query("UPDATE tournaments SET status='completed',winner_user_id=$2,finished_at=NOW(),updated_at=NOW() WHERE id=$1",[tournamentId,result.rows[0].user_id]);
+    await logEvent(db,tournamentId,null,"tournament_completed",{winner_user_id:result.rows[0].user_id});
+    await db.query("COMMIT");
+  } catch(error){await db.query("ROLLBACK").catch(()=>{});throw error;}
+  finally{db.release();}
 }
 async function confirmMatch(interaction,matchId,config) {
   const guildId=interaction.guildId,actorId=interaction.user.id;
@@ -362,6 +370,7 @@ export async function handleTournamentsInteraction(interaction) {
       if(!tournament)throw new Error("No se encontró ese torneo.");
       const premium=await isPremium(interaction.guildId);
       if(tournament.format==="round_robin"&&(!premium||!config.premium_options.round_robin))throw new Error("El formato todos contra todos requiere NEXUS BOT PREMIUM y estar activado en NEXUS CONTROL.");
+      if(tournament.max_participants>16&&(!premium||!config.premium_options.expanded_capacity))throw new Error("Este torneo necesita la ampliación de capacidad PREMIUM activa.");
       await startTournament(interaction.guildId,id,interaction.user.id);
       const channelId=config.announcement_channel_id;
       const channel=channelId?await interaction.client.channels.fetch(channelId).catch(()=>null):interaction.channel;
