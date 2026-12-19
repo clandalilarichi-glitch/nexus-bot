@@ -54,7 +54,8 @@ export const moderationCommandDefinitions = [
     .setDescription("Retirar el baneo de un usuario.")
     .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers)
     .addStringOption(option => option.setName("usuario_id").setDescription("ID de Discord del usuario baneado.").setRequired(true).setMinLength(17).setMaxLength(20))
-    .addStringOption(option => option.setName("motivo").setDescription("Motivo para retirar el baneo.").setRequired(true).setMaxLength(1000))
+    .addStringOption(option => option.setName("motivo").setDescription("Motivo para retirar el baneo.").setRequired(true).setMaxLength(1000)),
+  new SlashCommandBuilder().setName("sanciones").setDescription("Muestra los tipos de sanciones y su significado.")
 ].map(command => command.toJSON());
 
 export async function registerModerationCommands(additionalCommands = []) {
@@ -293,7 +294,7 @@ async function applyProgressiveSanction(guild, member, warningCount) {
     });
     await publishModerationLog(guild, embed);
     if (settings.sanctionsDmEnabled) {
-      await member.send("Se ha aplicado una sanción automática en **" + guild.name + "**. Motivo: " + reason).catch(() => {});
+      await member.send({ embeds: [buildModerationEmbed({ action: rule.action, target: member.user.tag, moderator: botMember.user.tag, reason, durationMinutes, guildName: guild.name })] }).catch(() => {});
     }
     return { action: rule.action, durationMinutes };
   } catch (error) {
@@ -394,10 +395,10 @@ async function handleModerationCommand(interaction) {
     }
 
     if (action === "warn" && runtimeConfig?.warningsDmEnabled) {
-      await user.send("Has recibido un aviso en **" + interaction.guild.name + "**. Motivo: " + reason).catch(() => {});
+      await user.send({ embeds: [buildModerationEmbed({ action: "warn", target: user.tag, moderator: interaction.user.tag, reason, guildName: interaction.guild.name })] }).catch(() => {});
     } else if (["kick", "timeout", "ban", "tempban"].includes(action) && runtimeConfig?.sanctionsDmEnabled) {
       const durationText = action === "tempban" ? " Duración: " + (interaction.options.getInteger("duracion") || runtimeConfig?.temporaryBanDurationMinutes || 1440) + " minutos." : "";
-      await user.send("Se va a aplicar una sanción en **" + interaction.guild.name + "**. Motivo: " + reason + durationText).catch(() => {});
+      await user.send({ embeds: [buildModerationEmbed({ action, target: user.tag, moderator: interaction.user.tag, reason, durationMinutes: action === "tempban" ? (interaction.options.getInteger("duracion") || runtimeConfig?.temporaryBanDurationMinutes || 1440) : null, guildName: interaction.guild.name })] }).catch(() => {});
     }
 
     let durationMinutes = null;
@@ -535,6 +536,20 @@ export async function processExpiredTemporaryBans(discordClient) {
 
 export async function handleModerationInteraction(interaction) {
   if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName === "sanciones") {
+    const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("NEXUS BOT · Tipos de sanciones")
+      .setDescription("Estas son las medidas de moderación que puede aplicar el equipo del servidor.")
+      .addFields(
+        { name: "⚠️ WARN · Advertencia", value: "Registra una advertencia por incumplir las normas.", inline: false },
+        { name: "👢 KICK · Expulsión", value: "Retira al miembro del servidor; puede volver mediante una invitación válida.", inline: false },
+        { name: "⏳ TIMEOUT · Suspensión temporal", value: "Impide temporalmente que el miembro envíe mensajes o participe en canales compatibles.", inline: false },
+        { name: "🔨 BAN · Baneo", value: "Impide que el usuario vuelva a entrar mientras el baneo siga activo.", inline: false },
+        { name: "🕒 TEMPBAN · Baneo temporal", value: "Baneo con vencimiento automático. Función PREMIUM.", inline: false },
+        { name: "🔓 UNBAN · Retirada del baneo", value: "Retira un baneo activo y permite volver a entrar con invitación.", inline: false }
+      ).setFooter({ text: "NEXUS BOT · Toda sanción requiere un motivo." }).setTimestamp();
+    await interaction.reply({ embeds: [embed], ephemeral: false });
+    return;
+  }
   if (interaction.commandName === "warnings") {
     await handleWarningsCommand(interaction);
     return;
