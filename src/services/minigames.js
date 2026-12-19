@@ -350,7 +350,13 @@ async function showStats(interaction){
     [interaction.guildId,interaction.user.id]
   );
   const row=result.rows[0]||{};
-  return interaction.reply({embeds:[makeEmbed("📈 Tus estadísticas de Minijuegos","**Partidas:** "+(row.games||0)+"\n**Victorias:** "+(row.wins||0)+"\n**Empates:** "+(row.draws||0)+"\n**Monedas ganadas:** "+Number(row.coins||0).toLocaleString("es-ES")+" 🪙\n**XP ganada:** "+Number(row.xp||0))],ephemeral:true});
+  let description="**Partidas:** "+(row.games||0)+"\\n**Victorias:** "+(row.wins||0)+"\\n**Empates:** "+(row.draws||0)+"\\n**Monedas ganadas:** "+Number(row.coins||0).toLocaleString("es-ES")+" 🪙\\n**XP ganada:** "+Number(row.xp||0);
+  if(await hasPermanentPremium(interaction.guildId)){
+    const breakdown=await pool.query("SELECT game_type,COUNT(*)::int AS games,SUM(reward_coins)::bigint AS coins FROM minigame_sessions WHERE guild_id=$1 AND user_id=$2 AND status='completed' GROUP BY game_type ORDER BY games DESC",[interaction.guildId,interaction.user.id]);
+    const labels={dice:"Dados",rps:"Piedra, papel o tijera",guess:"Adivina el número",trivia:"Trivia",calculation:"Cálculo rápido"};
+    description+="\\n\\n**Desglose PREMIUM**\\n"+breakdown.rows.map(item=>(labels[item.game_type]||item.game_type)+": "+item.games+" partidas · "+Number(item.coins||0).toLocaleString("es-ES")+" 🪙").join("\\n");
+  }
+  return interaction.reply({embeds:[makeEmbed("📈 Tus estadísticas de Minijuegos",description)],ephemeral:true});
 }
 export async function handleMinigamesInteraction(interaction){
   const isCommand=interaction.isChatInputCommand()&&interaction.commandName==="minijuego";
