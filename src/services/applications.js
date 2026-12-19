@@ -177,9 +177,9 @@ async function publishApplicationPanel(interaction, config, premium) {
 
 async function showApplicationModal(interaction, config, positionId) {
   if (!config.enabled) return interaction.reply({ embeds:[makeEmbed("Postulaciones desactivadas","Este módulo no está activo en el servidor.",ALERT)],ephemeral:true });
-  const position = config.positions.find(item => item.id === positionId && item.enabled);
-  if (!position) return interaction.reply({ embeds:[makeEmbed("Puesto no disponible","Este puesto ya no está disponible.",ALERT)],ephemeral:true });
   const premium = await hasPermanentPremium(interaction.guildId);
+  const position = config.positions.filter(item => item.enabled).slice(0,premium ? 100 : 6).find(item => item.id === positionId);
+  if (!position) return interaction.reply({ embeds:[makeEmbed("Puesto no disponible","Este puesto ya no está disponible en tu plan actual.",ALERT)],ephemeral:true });
   const questions = (position.questions.length ? position.questions : DEFAULT_QUESTIONS).slice(0,premium ? 5 : 3);
   const modal = new ModalBuilder().setCustomId("nexus_application_form:" + position.id).setTitle("Postulación · " + position.name.slice(0,35));
   modal.addComponents(...questions.map((question,index) => {
@@ -192,9 +192,9 @@ async function showApplicationModal(interaction, config, positionId) {
 async function submitApplication(interaction, config, positionId) {
   await interaction.deferReply({ ephemeral:true });
   if (!config.enabled) return interaction.editReply({ embeds:[makeEmbed("Postulaciones desactivadas","Este módulo no está activo.",ALERT)] });
-  const position = config.positions.find(item => item.id === positionId && item.enabled);
-  if (!position) return interaction.editReply({ embeds:[makeEmbed("Puesto no disponible","Este puesto ya no está disponible.",ALERT)] });
   const premium = await hasPermanentPremium(interaction.guildId);
+  const position = config.positions.filter(item => item.enabled).slice(0,premium ? 100 : 6).find(item => item.id === positionId);
+  if (!position) return interaction.editReply({ embeds:[makeEmbed("Puesto no disponible","Este puesto ya no está disponible en tu plan actual.",ALERT)] });
   const questions = (position.questions.length ? position.questions : DEFAULT_QUESTIONS).slice(0,premium ? 5 : 3);
   const answers = questions.map((question,index) => ({ question, answer:interaction.fields.getTextInputValue("answer_" + index).trim() }));
   if (answers.some(answer => answer.answer.length < 5)) return interaction.editReply({ embeds:[makeEmbed("Formulario incompleto","Responde todas las preguntas con al menos 5 caracteres.",ALERT)] });
