@@ -80,6 +80,8 @@ import { calendarCommandDefinitions, handleCalendarInteraction, processCalendarE
 import { syncCalendarConfigurations } from "./services/calendar-config-sync.js";
 import { temporaryRolesCommandDefinitions, handleTemporaryRolesInteraction, processExpiredTemporaryRoles } from "./services/temporary-roles.js";
 import { syncTemporaryRolesConfigurations } from "./services/temporary-roles-config-sync.js";
+import { antiScamCommandDefinitions, handleAntiScamInteraction, handleAntiScamMessage } from "./services/anti-scam.js";
+import { syncAntiScamConfigurations } from "./services/anti-scam-config-sync.js";
 import { processVoteEvents } from "./services/votes-sync.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
@@ -123,6 +125,7 @@ let calendarTimer = null;
 let calendarSyncTimer = null;
 let temporaryRolesTimer = null;
 let temporaryRolesSyncTimer = null;
+let antiScamSyncTimer = null;
 let votesSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
@@ -182,7 +185,7 @@ client.once("ready", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -222,6 +225,7 @@ client.once("ready", async (readyClient) => {
   await syncCalendarConfigurations(readyClient);
   await syncTemporaryRolesConfigurations(readyClient);
   await processExpiredTemporaryRoles(readyClient);
+  await syncAntiScamConfigurations(readyClient);
   await runAffiliationsAutomations(readyClient).catch(error => console.error('[AFILIACIONES] Error en automatizaciones:', error));
   await processPartnerRenewals(readyClient);
   await syncInvitesConfigurations(readyClient, false, true);
@@ -331,6 +335,9 @@ client.once("ready", async (readyClient) => {
   temporaryRolesSyncTimer = setInterval(() => { void syncTemporaryRolesConfigurations(client); }, 60 * 1000);
   temporaryRolesTimer.unref?.();
   temporaryRolesSyncTimer.unref?.();
+  if (antiScamSyncTimer) clearInterval(antiScamSyncTimer);
+  antiScamSyncTimer = setInterval(() => { void syncAntiScamConfigurations(client); }, 60 * 1000);
+  antiScamSyncTimer.unref?.();
   calendarSyncTimer = setInterval(() => { void syncCalendarConfigurations(client); }, 60000);
   calendarTimer.unref?.();
   calendarSyncTimer.unref?.();
@@ -410,6 +417,7 @@ client.on("interactionCreate", (interaction) => {
   void handleGiveawaysInteraction(interaction);
   void handleCalendarInteraction(interaction);
   void handleTemporaryRolesInteraction(interaction);
+  void handleAntiScamInteraction(interaction).catch(error => console.error("[ANTI-ESTAFAS] Error procesando comando:", error));
   void handleEconomyInteraction(interaction);
   void handleEconomyExtraInteraction(interaction);
   void handleEconomyCasinoInteraction(interaction);
@@ -465,6 +473,7 @@ client.on("messageCreate", (message) => {
   void handlePartnerMessage(message).catch(error => console.error("[SOCIOS] Error procesando solicitud:", error));
   void handleBumpMessage(message);
   void handleAntiSpamMessage(message).catch(error => console.error("[ANTI-SPAM] Error procesando mensaje:", error));
+  void handleAntiScamMessage(message).catch(error => console.error("[ANTI-ESTAFAS] Error analizando mensaje:", error));
   void rewardChatActivity(message);
   if (!message.author.bot && message.guildId && !message.webhookId && !message.system && message.content.trim().length >= 3) {
     void recordWeeklyMissionProgress({ guildId: message.guildId, userId: message.author.id, type: "messages" })
@@ -583,6 +592,10 @@ async function shutdown(signal) {
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
   if (calendarTimer) clearInterval(calendarTimer);
   if (calendarSyncTimer) clearInterval(calendarSyncTimer);
+
+  if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
+  if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
+  if (antiScamSyncTimer) clearInterval(antiScamSyncTimer);
 
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   closeLavalink();
