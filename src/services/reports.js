@@ -172,8 +172,12 @@ async function createReport(interaction, config, premium, data) {
   await addEvent(report.id, interaction.user.id, "created", { category, targetUserId:data.targetUserId || null });
   const channel = await interaction.guild.channels.fetch(config.reportChannelId).catch(() => null);
   const botMember = interaction.guild.members.me;
-  if (!channel?.isTextBased() || !botMember || !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)) {
-    return interaction.reply({ embeds:[embed("Reporte guardado","Tu reporte **#" + report.id + "** se ha guardado, pero el bot no puede publicar en el canal configurado. Avisa al equipo de administración.",ALERT)], ephemeral:true });
+  if (!channel?.isTextBased() || !botMember || !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages) || !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) {
+    return interaction.reply({ embeds:[embed("Reporte guardado","Tu reporte **#" + report.id + "** se ha guardado, pero el bot no puede publicar embeds en el canal configurado. Avisa al equipo de administración.",ALERT)], ephemeral:true });
+  }
+  const everyonePermissions = channel.permissionsFor(interaction.guild.roles.everyone);
+  if (everyonePermissions?.has(PermissionFlagsBits.ViewChannel)) {
+    return interaction.reply({ embeds:[embed("Canal de reportes público","El reporte **#" + report.id + "** se ha guardado, pero no se ha publicado porque el canal configurado es visible para todos. Configura un canal privado para proteger la identidad del reportante.",ALERT)], ephemeral:true });
   }
   const reportEmbed = await buildReportEmbed(report, config, premium);
   let posted;
