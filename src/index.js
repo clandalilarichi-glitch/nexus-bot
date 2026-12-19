@@ -298,6 +298,9 @@ client.once("ready", async (readyClient) => {
   boostersSyncTimer.unref?.();
   if (votesSyncTimer) clearInterval(votesSyncTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
+  giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
+  giveawaysTimer.unref?.();
+  void processDueGiveaways(client);
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
   votesSyncTimer.unref?.();
   let votesConfigSyncTimer = setInterval(() => { void syncVotesConfigurations(); }, 60000);
