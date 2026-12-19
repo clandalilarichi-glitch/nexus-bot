@@ -273,3 +273,10 @@ export function closeLavalink() {
   socket = null;
   sessionId = null;
 }
+
+export async function setPlayerFilters(player, filters) {
+  await request(`/players/${player.guildId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ filters })
+  });
+}
