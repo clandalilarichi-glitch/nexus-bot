@@ -36,7 +36,7 @@ async function requestAi(question, config) {
     body: JSON.stringify({
       model: env.aiModel,
       temperature: config.isPremium ? config.premium_temperature : 0.7,
-      max_tokens: config.isPremium ? 1200 : 600,
+      max_completion_tokens: config.isPremium ? 1200 : 600,
       messages: [
         { role: "system", content: BASE_SYSTEM_PROMPT + (config.isPremium && config.premium_system_prompt ? "\n\nInstrucciones adicionales del servidor: " + config.premium_system_prompt : "") },
         { role: "user", content: question }
