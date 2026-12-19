@@ -139,6 +139,8 @@ async function submitConfession(interaction,config,premium){
   if(!reviewChannel?.isTextBased()||!publishChannel?.isTextBased()||!botMember||!reviewChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!reviewChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)||!publishChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)||!publishChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) return interaction.editReply({embeds:[makeEmbed("Canales no disponibles","El bot necesita permisos para enviar embeds en los canales configurados.",ALERT)],ephemeral:true});
   const everyonePermissions=reviewChannel.permissionsFor(interaction.guild.roles.everyone);
   if(everyonePermissions?.has(PermissionFlagsBits.ViewChannel)) return interaction.editReply({embeds:[makeEmbed("Canal de revisión público","El canal de revisión debe ser privado para proteger la identidad del autor.",ALERT)],ephemeral:true});
+  const publicPermissions=publishChannel.permissionsFor(interaction.guild.roles.everyone);
+  if(!publicPermissions?.has(PermissionFlagsBits.ViewChannel)) return interaction.editReply({embeds:[makeEmbed("Canal de publicación privado","El canal de publicación debe ser visible para los miembros del servidor.",ALERT)],ephemeral:true});
   const saved=await pool.query("INSERT INTO confessions(guild_id,author_id,content,content_hash) VALUES($1,$2,$3,$4) RETURNING *",[interaction.guildId,interaction.user.id,validation.content,digest]);
   const confession=saved.rows[0];
   try{
