@@ -259,7 +259,11 @@ async function approve(interaction, id, manualVerification = false) {
     return;
   }
   const activated = (await pool.query("UPDATE alliances_applications SET status='active',updated_at=NOW() WHERE id=$1 AND status='pending' RETURNING *", [application.id])).rows[0];
-  await activateAlliance(interaction, activated || application, config);
+  if (!activated) {
+    await interaction.editReply(replyEmbed("ℹ️ Alianza ya gestionada", "La solicitud ya ha sido activada por otra aprobación. No se ha duplicado el anuncio.", "#e0a12b"));
+    return;
+  }
+  await activateAlliance(interaction, activated, config);
   await interaction.editReply(replyEmbed("✅ Alianza aprobada", "La alianza con **" + application.server_name + "** se ha activado."));
 }
 async function targetDecision(interaction, id, accepted) {
@@ -569,7 +573,7 @@ export async function handleAlliancesInteraction(interaction) {
       await handleAlliancesManagementCommand(interaction);
       return;
     }
-    if (interaction.isButton() && interaction.customId === "nexus_alliance_request_info") {
+    if (interaction.isButton() && interaction.customId.startsWith("nexus_alliance_request_info:")) {
       const [, id] = interaction.customId.split(":");
       await showRequestInfoModal(interaction, id);
       return;
