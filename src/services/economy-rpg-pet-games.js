@@ -1,3 +1,4 @@
+import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import { SlashCommandBuilder, EmbedBuilder } from "discord.js";
 import { randomInt } from "node:crypto";
 import { pool } from "../database/database.js";
@@ -45,7 +46,7 @@ async function playPetGame(interaction,gameKey) {
     const rpg=guild.rows[0]?.settings?.rpg;
     if(rpg?.enabled===false||rpg?.activities?.pets?.enabled===false){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"El sistema de mascotas RPG está desactivado en este servidor.",ephemeral:true});
+      await replyEmbed(interaction, {content:"El sistema de mascotas RPG está desactivado en este servidor.",ephemeral:true});
       return;
     }
     await client.query("INSERT INTO economy_profiles(user_id) VALUES($1) ON CONFLICT DO NOTHING",[userId]);
@@ -55,13 +56,13 @@ async function playPetGame(interaction,gameKey) {
     );
     if(!petResult.rowCount){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"Necesitas una mascota activa. Usa /pet active para elegirla.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Necesitas una mascota activa. Usa /pet active para elegirla.",ephemeral:true});
       return;
     }
     const pet=petResult.rows[0],petName=pet.nickname||pet.name;
     if(Number(pet.hunger)>75||Number(pet.happiness)<40){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"Tu mascota necesita comer o recibir cuidados antes de jugar. Usa /pet care.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Tu mascota necesita comer o recibir cuidados antes de jugar. Usa /pet care.",ephemeral:true});
       return;
     }
     const cooldownKey="petgame:"+gameKey;
@@ -69,24 +70,24 @@ async function playPetGame(interaction,gameKey) {
     const cd=await client.query("SELECT expires_at FROM economy_global_cooldowns WHERE user_id=$1 AND activity_key=$2 FOR UPDATE",[userId,cooldownKey]);
     if(cd.rowCount&&new Date(cd.rows[0].expires_at)>new Date()){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"Tu mascota necesita descansar. Podrá volver a jugar <t:"+Math.floor(new Date(cd.rows[0].expires_at).getTime()/1000)+":R>.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Tu mascota necesita descansar. Podrá volver a jugar <t:"+Math.floor(new Date(cd.rows[0].expires_at).getTime()/1000)+":R>.",ephemeral:true});
       return;
     }
     const required=await client.query("SELECT item_key,name,item_type,active,stackable FROM economy_items WHERE item_key=$1 FOR SHARE",[cfg.itemKey]);
     if(!required.rowCount||!required.rows[0].active){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"El objeto necesario para este juego no está disponible en el catálogo RPG.",ephemeral:true});
+      await replyEmbed(interaction, {content:"El objeto necesario para este juego no está disponible en el catálogo RPG.",ephemeral:true});
       return;
     }
     const inventory=await client.query("SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key=$2 FOR UPDATE",[userId,cfg.itemKey]);
     if(!inventory.rowCount||Number(inventory.rows[0].quantity)<1){
       await client.query("ROLLBACK");
-      await interaction.reply({content:gameKey==="fetch"?"Necesitas 1 gusano en tu inventario para que tu mascota pueda pescar.":"Necesitas una brújula olvidada en tu inventario para buscar tesoros.",ephemeral:true});
+      await replyEmbed(interaction, {content:gameKey==="fetch"?"Necesitas 1 gusano en tu inventario para que tu mascota pueda pescar.":"Necesitas una brújula olvidada en tu inventario para buscar tesoros.",ephemeral:true});
       return;
     }
     if((gameKey==="fetch"&&required.rows[0].item_type!=="bait")||(gameKey==="treasure"&&required.rows[0].item_type!=="collectible")){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"El objeto de cebo configurado no es válido. No se ha consumido.",ephemeral:true});
+      await replyEmbed(interaction, {content:"El objeto de cebo configurado no es válido. No se ha consumido.",ephemeral:true});
       return;
     }
     const rewards=await client.query(
@@ -95,7 +96,7 @@ async function playPetGame(interaction,gameKey) {
     );
     if(!rewards.rowCount){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"No hay recompensas activas para este juego. No se ha consumido ningún objeto.",ephemeral:true});
+      await replyEmbed(interaction, {content:"No hay recompensas activas para este juego. No se ha consumido ningún objeto.",ephemeral:true});
       return;
     }
     const reward=chooseReward(rewards.rows,Number(pet.level),Number(pet.happiness));
@@ -103,7 +104,7 @@ async function playPetGame(interaction,gameKey) {
     const current=await client.query("SELECT quantity FROM economy_global_inventory WHERE user_id=$1 AND item_key=$2 FOR UPDATE",[userId,reward.item_key]);
     if(Number(current.rows[0]?.quantity||0)+1>Number(reward.max_stack)){
       await client.query("ROLLBACK");
-      await interaction.reply({content:"No tienes espacio en la pila de "+reward.name+". Guarda objetos en /chest antes de jugar.",ephemeral:true});
+      await replyEmbed(interaction, {content:"No tienes espacio en la pila de "+reward.name+". Guarda objetos en /chest antes de jugar.",ephemeral:true});
       return;
     }
     const run=await client.query(
@@ -133,10 +134,10 @@ async function playPetGame(interaction,gameKey) {
   } catch(error) {
     await client.query("ROLLBACK").catch(()=>{});
     console.error("[JUEGOS DE MASCOTAS] Error:",error);
-    await interaction.reply({content:"No se pudo completar el juego. No se ha consumido ningún objeto.",ephemeral:true}).catch(()=>{});
+    await replyEmbed(interaction, {content:"No se pudo completar el juego. No se ha consumido ningún objeto.",ephemeral:true}).catch(()=>{});
     return;
   } finally { client.release(); }
-  await interaction.reply({
+  await replyEmbed(interaction, {
     embeds:[new EmbedBuilder().setColor(0x57f287).setTitle(cfg.title)
       .setDescription("**"+outcome.petName+"** ha conseguido **"+outcome.rewardName+"** ("+outcome.rewardRarity+").")
       .addFields(
@@ -155,6 +156,6 @@ export async function handleEconomyRpgPetGameInteraction(interaction) {
     if(sub==="fetch"||sub==="treasure")await playPetGame(interaction,sub);
   } catch(error) {
     console.error("[JUEGOS DE MASCOTAS] Error procesando comando:",error);
-    await interaction.reply({content:"No se pudo procesar el juego de mascotas.",ephemeral:true}).catch(()=>{});
+    await replyEmbed(interaction, {content:"No se pudo procesar el juego de mascotas.",ephemeral:true}).catch(()=>{});
   }
 }
