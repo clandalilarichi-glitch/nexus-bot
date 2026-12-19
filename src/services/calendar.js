@@ -180,7 +180,7 @@ async function listEvents(interaction) {
     .setDescription(result.rows.map(event =>
       "**#" + event.id + " · " + event.title + "**\n<t:" + Math.floor(new Date(event.starts_at).getTime() / 1000) + ":F> · " +
       event.participants + (event.capacity ? "/" + event.capacity : "") + " participantes · " + (event.status === "started" ? "En curso" : "Programado")
-    ).join("\n\n"))
+    ).join("\n\n".slice(0,4000))
     .setFooter({ text: "NEXUS BOT · Calendario y eventos" }).setTimestamp();
   return interaction.reply({ embeds: [embed], ephemeral: true });
 }
@@ -204,9 +204,12 @@ async function manageEvent(interaction, sub) {
     if (title !== null && title.length < 3) return replyEmbed(interaction, { content: "El título debe tener al menos 3 caracteres.", ephemeral: true });
     if (title === null && description === null && !dateText && !duration) return replyEmbed(interaction, { content: "Indica al menos un campo que quieras modificar.", ephemeral: true });
     const endsAt = new Date(startsAt.getTime() + (duration || Math.round((new Date(event.ends_at) - new Date(event.starts_at)) / 60000)) * 60000);
-    await pool.query("UPDATE calendar_events SET title=COALESCE($2,title),description=COALESCE($3,description),starts_at=$4,ends_at=$5,updated_at=NOW() WHERE id=$1",
+    const updated = await pool.query("UPDATE calendar_events SET title=COALESCE($2,title),description=COALESCE($3,description),starts_at=$4,ends_at=$5,updated_at=NOW() WHERE id=$1 AND status='scheduled' RETURNING *",
       [id, title, description, startsAt, endsAt]);
+    if (!updated.rowCount) return replyEmbed(interaction, { content: "El evento ha comenzado o se ha cerrado mientras lo editabas.", ephemeral: true });
     await recordEvent(id, interaction.user.id, "edited", { title, description, starts_at: startsAt.toISOString() });
+    await publishEvent(interaction.client, updated.rows[0], await participantCount(id));
+    return replyEmbed(interaction, { content: "✅ Evento #" + id + " actualizado.", ephemeral: true });
     const updated = (await pool.query("SELECT * FROM calendar_events WHERE id=$1", [id])).rows[0];
     await publishEvent(interaction.client, updated, await participantCount(id));
     return replyEmbed(interaction, { content: "✅ Evento #" + id + " actualizado.", ephemeral: true });
@@ -215,10 +218,11 @@ async function manageEvent(interaction, sub) {
   if (sub === "cancelar") {
     if (event.status === "cancelled" || event.status === "completed") return replyEmbed(interaction, { content: "Este evento ya está cerrado.", ephemeral: true });
     const reason = interaction.options.getString("motivo") || "Sin motivo indicado";
-    await pool.query("UPDATE calendar_events SET status='cancelled',cancelled_at=NOW(),cancel_reason=$2,updated_at=NOW() WHERE id=$1", [id, reason]);
+    const updated = await pool.query("UPDATE calendar_events SET status='cancelled',cancelled_at=NOW(),cancel_reason=$2,updated_at=NOW() WHERE id=$1 AND status IN ('scheduled','started') RETURNING *", [id, reason]);
+    if (!updated.rowCount) return replyEmbed(interaction, { content: "El evento ya se ha cerrado y no puede cancelarse.", ephemeral: true });
     await recordEvent(id, interaction.user.id, "cancelled", { reason });
-    const updated = (await pool.query("SELECT * FROM calendar_events WHERE id=$1", [id])).rows[0];
-    await publishEvent(interaction.client, updated, await participantCount(id));
+    await publishEvent(interaction.client, updated.rows[0], await participantCount(id));
+    return replyEmbed(interaction, { content: "Evento #" + id + " cancelado. Motivo: " + reason, ephemeral: true });
     return replyEmbed(interaction, { content: "Evento #" + id + " cancelado. Motivo: " + reason, ephemeral: true });
   }
 }
