@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
 import { getPlayer } from "./audio/lavalink.js";
+import { armAlwaysOnStreamRecovery } from "./radio-fm.js";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
@@ -87,6 +88,13 @@ export async function syncAudioConfigurations() {
           "UPDATE radio_fm_settings SET station_id = $2, voice_channel_id = $3, text_channel_id = $4 WHERE guild_id = $1",
           [item.guildId, activePlayer.radioStationId, activePlayer.voiceChannelId, activePlayer.textChannelId]
         );
+        const station = await db.query(
+          "SELECT id, name, stream_url FROM radio_fm_stations WHERE guild_id = $1 AND id = $2",
+          [item.guildId, activePlayer.radioStationId]
+        );
+        if (station.rows[0]) armAlwaysOnStreamRecovery(activePlayer, item.guildId, station.rows[0]);
+      } else if (!alwaysOn && activePlayer?.mode === "radio") {
+        activePlayer.onTrackEnd = null;
       }
       const stationLimit = hasPremium ? 100 : 3;
       const stations = Array.isArray(item.config.stations) ? item.config.stations.slice(0, stationLimit) : [];
