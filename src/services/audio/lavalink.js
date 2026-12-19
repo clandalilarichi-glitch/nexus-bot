@@ -2,45 +2,77 @@ import WebSocket from "ws";
 import { env } from "../../config/env.js";
 
 const players = new Map();
+const nodes = env.lavalinkNodes ?? [];
 let client = null;
 let socket = null;
 let sessionId = null;
+let currentNodeIndex = 0;
 let reconnectTimer = null;
+let readyTimer = null;
+let heartbeatTimer = null;
+let lastPongAt = 0;
 let reconnectDelay = 5000;
 let intentionalClose = false;
 let nodeReadyHandler = null;
 
-function configured() {
-  return Boolean(env.lavalinkHost && env.lavalinkPassword);
+function currentNode() {
+  return nodes[currentNodeIndex] ?? null;
 }
 
-function baseUrl() {
-  const scheme = env.lavalinkSecure ? "https" : "http";
-  return `${scheme}://${env.lavalinkHost}:${env.lavalinkPort}`;
+function configured() {
+  return nodes.length > 0 && nodes.every(node => node.host && node.password);
+}
+
+function baseUrl(node = currentNode()) {
+  if (!node) throw new Error("No hay ningún nodo Lavalink configurado.");
+  const scheme = node.secure ? "https" : "http";
+  return `${scheme}://${node.host}:${node.port}`;
+}
+
+function rotateNode(failedIndex = currentNodeIndex) {
+  if (nodes.length > 1) currentNodeIndex = (failedIndex + 1) % nodes.length;
+  const node = currentNode();
+  console.warn(`[LAVALINK] Siguiente nodo: ${node?.identifier ?? node?.host ?? "ninguno"}.`);
+}
+
+function failCurrentNode(reason) {
+  if (intentionalClose) return;
+  console.warn(`[LAVALINK] Se descarta el nodo actual: ${reason}`);
+  if (socket && socket.readyState !== WebSocket.CLOSED) socket.terminate();
 }
 
 async function request(path, options = {}) {
   if (!sessionId) throw new Error("El nodo Lavalink todavía no ha creado una sesión.");
-  const response = await fetch(`${baseUrl()}/v4/sessions/${sessionId}${path}`, {
-    ...options,
-    headers: {
-      Authorization: env.lavalinkPassword,
-      "Content-Type": "application/json",
-      ...(options.headers ?? {})
-    },
-    signal: AbortSignal.timeout(15000)
-  });
+  const node = currentNode();
+  let response;
+  try {
+    response = await fetch(`${baseUrl(node)}/v4/sessions/${sessionId}${path}`, {
+      ...options,
+      headers: {
+        Authorization: node.password,
+        "Content-Type": "application/json",
+        ...(options.headers ?? {})
+      },
+      signal: AbortSignal.timeout(15000)
+    });
+  } catch (error) {
+    failCurrentNode(error.message);
+    throw error;
+  }
   if (!response.ok) {
     const body = await response.text().catch(() => "");
+    if (response.status === 401 || response.status === 403 || response.status >= 500) {
+      failCurrentNode(`HTTP ${response.status}`);
+    }
     throw new Error(`Lavalink HTTP ${response.status}: ${body.slice(0, 300)}`);
   }
   if (response.status === 204) return null;
   return response.json().catch(() => null);
 }
 
-function sendVoiceData(player) {
+async function sendVoiceData(player) {
   if (!player.voice.sessionId || !player.voice.token || !player.voice.endpoint || !sessionId) return;
-  void request(`/players/${player.guildId}?noReplace=true`, {
+  await request(`/players/${player.guildId}?noReplace=true`, {
     method: "PATCH",
     body: JSON.stringify({
       voice: {
@@ -49,22 +81,46 @@ function sendVoiceData(player) {
         endpoint: player.voice.endpoint
       }
     })
-  }).catch(error => console.error("[LAVALINK] No se pudo enviar la conexión de voz:", error));
+  });
+}
+
+async function restoreConnectedPlayers() {
+  for (const player of players.values()) {
+    try {
+      await sendVoiceData(player);
+      // Music can be restored from its in-memory queue. Persistent Radio FM
+      // sessions are restored by the database-backed ready handler below.
+      if (player.mode === "music" && player.current?.encoded) {
+        await request(`/players/${player.guildId}?noReplace=false`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            track: { encoded: player.current.encoded },
+            volume: player.volume,
+            paused: false
+          })
+        });
+      }
+    } catch (error) {
+      console.error(`[LAVALINK] No se pudo recuperar el reproductor ${player.guildId}:`, error.message);
+    }
+  }
 }
 
 function handleNodeMessage(raw) {
   let payload;
   try { payload = JSON.parse(String(raw)); } catch { return; }
   if (payload.op === "ready") {
+    if (readyTimer) clearTimeout(readyTimer);
+    readyTimer = null;
     sessionId = payload.sessionId;
     reconnectDelay = 5000;
-    console.log("[LAVALINK] Sesión de audio preparada.");
-    for (const player of players.values()) sendVoiceData(player);
-    if (nodeReadyHandler) {
-      Promise.resolve().then(() => nodeReadyHandler()).catch(error =>
-        console.error("[LAVALINK] Error restaurando sesiones persistentes:", error)
-      );
-    }
+    console.log(`[LAVALINK] Sesión preparada en ${currentNode()?.identifier ?? currentNode()?.host}.`);
+    void (async () => {
+      await restoreConnectedPlayers();
+      if (nodeReadyHandler) await nodeReadyHandler();
+    })().catch(error =>
+      console.error("[LAVALINK] Error restaurando sesiones persistentes:", error)
+    );
     return;
   }
   if (payload.op === "event") {
@@ -88,6 +144,7 @@ function handleNodeMessage(raw) {
         void playNext(player);
       } else if (player.mode === "radio") {
         player.current = null;
+        failCurrentNode(`fallo de reproducción Radio FM (${payload.type})`);
         Promise.resolve(player.onTrackEnd?.()).catch(error => console.error("[RADIO FM] Error recuperando stream:", error));
       }
     }
@@ -110,23 +167,54 @@ function scheduleReconnect() {
 }
 
 function connectNode() {
-  if (!configured() || socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) return;
-  const protocol = env.lavalinkSecure ? "wss" : "ws";
-  const url = `${protocol}://${env.lavalinkHost}:${env.lavalinkPort}/v4/websocket`;
-  socket = new WebSocket(url, {
+  if (!configured() || !client?.user || socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) return;
+  const nodeIndex = currentNodeIndex;
+  const node = nodes[nodeIndex];
+  const protocol = node.secure ? "wss" : "ws";
+  const url = `${protocol}://${node.host}:${node.port}/v4/websocket`;
+  const candidate = new WebSocket(url, {
     headers: {
-      Authorization: env.lavalinkPassword,
+      Authorization: node.password,
       "User-Id": client.user.id,
       "Client-Name": env.lavalinkClientName
     },
     handshakeTimeout: 10000
   });
-  socket.on("open", () => console.log("[LAVALINK] Conectado al nodo."));
-  socket.on("message", handleNodeMessage);
-  socket.on("error", error => console.error("[LAVALINK] Error de conexión:", error.message));
-  socket.on("close", () => {
+  socket = candidate;
+  candidate.on("open", () => {
+    console.log(`[LAVALINK] Conectado a ${node.identifier ?? node.host}; esperando sesión.`);
+    lastPongAt = Date.now();
+    candidate.on("pong", () => { lastPongAt = Date.now(); });
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    heartbeatTimer = setInterval(() => {
+      if (socket !== candidate || candidate.readyState !== WebSocket.OPEN) return;
+      if (Date.now() - lastPongAt > 70000) {
+        console.warn("[LAVALINK] El nodo no responde al heartbeat; se cambiará de nodo.");
+        candidate.terminate();
+        return;
+      }
+      candidate.ping();
+    }, 30000);
+    heartbeatTimer.unref?.();
+    if (readyTimer) clearTimeout(readyTimer);
+    readyTimer = setTimeout(() => {
+      if (socket === candidate && !sessionId) candidate.terminate();
+    }, 12000);
+    readyTimer.unref?.();
+  });
+  candidate.on("message", handleNodeMessage);
+  candidate.on("error", error => console.error(`[LAVALINK] Error en ${node.identifier ?? node.host}:`, error.message));
+  candidate.on("close", () => {
+    if (socket !== candidate) return;
+    if (readyTimer) clearTimeout(readyTimer);
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    readyTimer = null;
+    heartbeatTimer = null;
+    socket = null;
     sessionId = null;
-    console.warn("[LAVALINK] Conexión cerrada; se intentará reconectar.");
+    if (intentionalClose) return;
+    console.warn(`[LAVALINK] Nodo ${node.identifier ?? node.host} desconectado.`);
+    rotateNode(nodeIndex);
     scheduleReconnect();
   });
 }
@@ -138,10 +226,11 @@ export function setLavalinkReadyHandler(handler) {
 export function initializeLavalink(discordClient) {
   client = discordClient;
   if (!configured()) {
-    console.warn("[LAVALINK] No configurado. Define LAVALINK_HOST y LAVALINK_PASSWORD para activar el audio.");
+    console.warn("[LAVALINK] No hay nodos configurados. Define LAVALINK_NODES o LAVALINK_*.");
     return false;
   }
   intentionalClose = false;
+  console.log(`[LAVALINK] ${nodes.length} nodo(s) gratuito(s) configurado(s) para failover.`);
   connectNode();
   return true;
 }
@@ -153,23 +242,35 @@ export function handleDiscordRawPacket(packet) {
     if (!player) return;
     player.voice.sessionId = packet.d.session_id;
     if (!packet.d.channel_id) player.voice = { sessionId: null, token: null, endpoint: null };
-    else sendVoiceData(player);
+    else void sendVoiceData(player).catch(error => console.error("[LAVALINK] Error enviando datos de voz:", error.message));
   } else if (packet.t === "VOICE_SERVER_UPDATE") {
     const player = players.get(packet.d.guild_id);
     if (!player) return;
     player.voice.token = packet.d.token;
     player.voice.endpoint = packet.d.endpoint;
-    sendVoiceData(player);
+    void sendVoiceData(player).catch(error => console.error("[LAVALINK] Error enviando datos de voz:", error.message));
   }
 }
 
 export async function loadTracks(identifier) {
-  if (!sessionId) throw new Error("El sistema de audio no está conectado. Comprueba el nodo Lavalink.");
-  const response = await fetch(`${baseUrl()}/v4/loadtracks?identifier=${encodeURIComponent(identifier)}`, {
-    headers: { Authorization: env.lavalinkPassword, "Accept": "application/json" },
-    signal: AbortSignal.timeout(20000)
-  });
-  if (!response.ok) throw new Error(`Lavalink no pudo buscar el contenido (HTTP ${response.status}).`);
+  if (!sessionId) throw new Error("El sistema de audio no está conectado. Comprueba los nodos Lavalink.");
+  const node = currentNode();
+  let response;
+  try {
+    response = await fetch(`${baseUrl(node)}/v4/loadtracks?identifier=${encodeURIComponent(identifier)}`, {
+      headers: { Authorization: node.password, "Accept": "application/json" },
+      signal: AbortSignal.timeout(20000)
+    });
+  } catch (error) {
+    failCurrentNode(error.message);
+    throw error;
+  }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403 || response.status >= 500) {
+      failCurrentNode(`loadtracks HTTP ${response.status}`);
+    }
+    throw new Error(`Lavalink no pudo buscar el contenido (HTTP ${response.status}).`);
+  }
   return response.json();
 }
 
@@ -255,6 +356,9 @@ export async function stopPlayer(player) {
     method: "PATCH",
     body: JSON.stringify({ track: { encoded: null } })
   });
+  if (player.radioRecoveryTimer) clearTimeout(player.radioRecoveryTimer);
+  player.radioRecoveryTimer = null;
+  player.onTrackEnd = null;
   player.queue = [];
   player.current = null;
   player.mode = "music";
@@ -272,6 +376,9 @@ export async function setPlayerVolume(player, volume) {
 
 export async function disconnectPlayer(player) {
   if (!player) return;
+  if (player.radioRecoveryTimer) clearTimeout(player.radioRecoveryTimer);
+  player.radioRecoveryTimer = null;
+  player.onTrackEnd = null;
   await request(`/players/${player.guildId}`, {
     method: "DELETE"
   }).catch(() => {});
@@ -283,6 +390,8 @@ export async function disconnectPlayer(player) {
 export function closeLavalink() {
   intentionalClose = true;
   if (reconnectTimer) clearTimeout(reconnectTimer);
+  if (readyTimer) clearTimeout(readyTimer);
+  if (heartbeatTimer) clearInterval(heartbeatTimer);
   socket?.close();
   socket = null;
   sessionId = null;
