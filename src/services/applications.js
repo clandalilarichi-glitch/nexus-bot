@@ -185,7 +185,7 @@ async function showApplicationModal(interaction, config, positionId) {
   const position = config.positions.filter(item => item.enabled).slice(0,premium ? 100 : 6).find(item => item.id === positionId);
   if (!position) return interaction.reply({ embeds:[makeEmbed("Puesto no disponible","Este puesto ya no está disponible en tu plan actual.",ALERT)],ephemeral:true });
   const questions = (position.questions.length ? position.questions : DEFAULT_QUESTIONS).slice(0,premium ? 5 : 3);
-  const modal = new ModalBuilder().setCustomId("nexus_application_form:" + position.id).setTitle("Postulación · " + position.name.slice(0,35));
+  const modal = new ModalBuilder().setCustomId("nexus_application_form:" + position.id).setTitle(("Postulación · " + position.name).slice(0,45));
   modal.addComponents(...questions.map((question,index) => {
     const input = new TextInputBuilder().setCustomId("answer_" + index).setLabel(question.slice(0,45)).setStyle(TextInputStyle.Paragraph).setRequired(true).setMinLength(5).setMaxLength(1000);
     return new ActionRowBuilder().addComponents(input);
@@ -213,7 +213,17 @@ async function submitApplication(interaction, config, positionId) {
     { id:interaction.guild.roles.everyone.id, deny:[PermissionFlagsBits.ViewChannel] },
     { id:interaction.user.id, allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.AttachFiles] },
     { id:interaction.client.user.id, allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels,PermissionFlagsBits.EmbedLinks] },
-    ...config.staffRoleIds.map(id => ({ id, allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory] }))
+    ...[...new Set([
+      ...config.staffRoleIds,
+      ...[...interaction.guild.roles.cache.values()]
+        .filter(role => role.id !== interaction.guild.id && [
+          PermissionFlagsBits.Administrator,
+          PermissionFlagsBits.ManageGuild,
+          PermissionFlagsBits.ManageMessages,
+          PermissionFlagsBits.ManageRoles
+        ].some(permission => role.permissions.has(permission)))
+        .map(role => role.id)
+    ])].map(id => ({ id, allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory] }))
   ];
   let channel;
   let applicationId = null;
@@ -245,33 +255,50 @@ async function submitApplication(interaction, config, positionId) {
 
 async function takeApplication(interaction, application, config) {
   if (["accepted","rejected","closed"].includes(application.status)) return interaction.reply({ embeds:[makeEmbed("Caso cerrado","Esta postulación ya está cerrada.",ALERT)],ephemeral:true });
-  if (application.status === "claimed" && application.assigned_to !== interaction.user.id) return interaction.reply({ embeds:[makeEmbed("Caso asignado","Otro miembro del equipo ya está gestionando esta postulación.",ALERT)],ephemeral:true });
-  const updated = await pool.query("UPDATE applications SET status='claimed',assigned_to=$2,updated_at=NOW() WHERE id=$1 RETURNING *",[application.id,interaction.user.id]);
+  if (application.assigned_to && application.assigned_to !== interaction.user.id) return interaction.reply({ embeds:[makeEmbed("Caso asignado","Otro miembro del equipo ya está gestionando esta postulación.",ALERT)],ephemeral:true });
+  const updated = await pool.query("UPDATE applications SET status='claimed',assigned_to=$2,updated_at=NOW() WHERE id=$1 AND status IN ('open','claimed','interview') AND (assigned_to IS NULL OR assigned_to=$2) RETURNING *",[application.id,interaction.user.id]);
+  if (!updated.rowCount) return interaction.reply({ embeds:[makeEmbed("Caso actualizado","Otro moderador ha cambiado esta postulación antes que tú.",ALERT)],ephemeral:true });
   await addEvent(application.id,interaction.user.id,"claimed",{});
   await refreshApplicationMessage(interaction.guild,updated.rows[0]);
   return interaction.reply({ embeds:[makeEmbed("Postulación asignada","Ahora eres responsable de la postulación **#" + application.id + "**.")],ephemeral:true });
 }
 
 async function acceptApplication(interaction, application) {
-  if (["accepted","rejected","closed"].includes(application.status)) return interaction.reply({ embeds:[makeEmbed("Caso cerrado","Esta postulación ya está cerrada.",ALERT)],ephemeral:true });
+  if (["accepted","rejected","closed"].includes(application.status) || application.closed_at) return interaction.reply({ embeds:[makeEmbed("Caso cerrado","Esta postulación ya está cerrada.",ALERT)],ephemeral:true });
   const member = await interaction.guild.members.fetch(application.user_id).catch(() => null);
   if (!member) return interaction.reply({ embeds:[makeEmbed("Miembro no disponible","El solicitante ya no está en el servidor.",ALERT)],ephemeral:true });
+  let role = null;
+  let addedRole = false;
   if (application.assigned_role_id) {
-    const role = await interaction.guild.roles.fetch(application.assigned_role_id).catch(() => null);
+    role = await interaction.guild.roles.fetch(application.assigned_role_id).catch(() => null);
     if (!roleIsManageable(role,interaction.guild)) return interaction.reply({ embeds:[makeEmbed("Rol no asignable","El rol configurado no existe o está por encima del rol de NEXUS BOT.",ALERT)],ephemeral:true });
-    await member.roles.add(role,"Postulación #" + application.id + " aceptada por " + interaction.user.tag);
+    if (!member.roles.cache.has(role.id)) {
+      await member.roles.add(role,"Postulación #" + application.id + " aceptada por " + interaction.user.tag);
+      addedRole = true;
+    }
   }
-  const updated = await pool.query("UPDATE applications SET status='accepted',assigned_to=COALESCE(assigned_to,$2),updated_at=NOW() WHERE id=$1 RETURNING *",[application.id,interaction.user.id]);
+  let updated;
+  try {
+    updated = await pool.query("UPDATE applications SET status='accepted',assigned_to=COALESCE(assigned_to,$2),updated_at=NOW() WHERE id=$1 AND status IN ('open','claimed','interview') AND closed_at IS NULL RETURNING *",[application.id,interaction.user.id]);
+    if (!updated.rowCount) {
+      if (addedRole && role && member.roles.cache.has(role.id)) await member.roles.remove(role,"La postulación cambió de estado antes de aceptar.");
+      return interaction.reply({ embeds:[makeEmbed("Caso actualizado","Otro moderador ha cambiado o cerrado esta postulación antes de aceptarla.",ALERT)],ephemeral:true });
+    }
+  } catch (error) {
+    if (addedRole && role && member.roles.cache.has(role.id)) await member.roles.remove(role,"No se pudo registrar la aceptación de la postulación.").catch(() => {});
+    throw error;
+  }
   await addEvent(application.id,interaction.user.id,"accepted",{roleId:application.assigned_role_id});
   const channel = await interaction.guild.channels.fetch(application.channel_id).catch(() => null);
-  if (channel?.isTextBased()) await channel.send({ embeds:[makeEmbed("✅ Postulación aceptada","La postulación **#" + application.id + "** ha sido aceptada. ¡Enhorabuena!")] ,allowedMentions:{parse:[]} }).catch(() => {});
+  if (channel?.isTextBased()) await channel.send({ embeds:[makeEmbed("✅ Postulación aceptada","La postulación **#" + application.id + "** ha sido aceptada. ¡Enhorabuena!")],allowedMentions:{parse:[]} }).catch(() => {});
   await refreshApplicationMessage(interaction.guild,updated.rows[0]);
   return interaction.reply({ embeds:[makeEmbed("Postulación aceptada","Se ha actualizado el estado de **#" + application.id + "**" + (application.assigned_role_id ? " y asignado el rol configurado." : ".") )],ephemeral:true });
 }
 
 async function rejectApplication(interaction, application, reason) {
   if (["accepted","rejected","closed"].includes(application.status)) return interaction.reply({ embeds:[makeEmbed("Caso cerrado","Esta postulación ya está cerrada.",ALERT)],ephemeral:true });
-  const updated = await pool.query("UPDATE applications SET status='rejected',decision_reason=$2,assigned_to=COALESCE(assigned_to,$3),updated_at=NOW() WHERE id=$1 RETURNING *",[application.id,reason,interaction.user.id]);
+  const updated = await pool.query("UPDATE applications SET status='rejected',decision_reason=$2,assigned_to=COALESCE(assigned_to,$3),updated_at=NOW() WHERE id=$1 AND status IN ('open','claimed','interview') AND closed_at IS NULL RETURNING *",[application.id,reason,interaction.user.id]);
+  if (!updated.rowCount) return interaction.reply({ embeds:[makeEmbed("Caso actualizado","Otro moderador ha cambiado o cerrado esta postulación antes de rechazarla.",ALERT)],ephemeral:true });
   await addEvent(application.id,interaction.user.id,"rejected",{reason});
   const channel = await interaction.guild.channels.fetch(application.channel_id).catch(() => null);
   if (channel?.isTextBased()) await channel.send({ embeds:[makeEmbed("Postulación rechazada","La postulación **#" + application.id + "** ha sido rechazada.\n**Motivo:** " + reason,ALERT)],allowedMentions:{parse:[]} }).catch(() => {});
@@ -281,8 +308,8 @@ async function rejectApplication(interaction, application, reason) {
 
 async function closeApplication(interaction, application, reason = "") {
   if (application.closed_at || application.status === "closed") return interaction.reply({ embeds:[makeEmbed("Canal ya cerrado","Esta postulación ya está cerrada.",ALERT)],ephemeral:true });
-  const nextStatus = ["accepted","rejected"].includes(application.status) ? application.status : "closed";
-  const updated = await pool.query("UPDATE applications SET status=$2,decision_reason=COALESCE($3,decision_reason),closed_at=NOW(),updated_at=NOW() WHERE id=$1 RETURNING *",[application.id,nextStatus,reason || null]);
+  const updated = await pool.query("UPDATE applications SET status=CASE WHEN status IN ('accepted','rejected') THEN status ELSE 'closed' END,decision_reason=COALESCE($2,decision_reason),closed_at=NOW(),updated_at=NOW() WHERE id=$1 AND closed_at IS NULL AND status<>'closed' RETURNING *",[application.id,reason || null]);
+  if (!updated.rowCount) return interaction.reply({ embeds:[makeEmbed("Canal ya cerrado","Otro moderador ya ha cerrado esta postulación.",ALERT)],ephemeral:true });
   await addEvent(application.id,interaction.user.id,"closed",{reason});
   const channel = await interaction.guild.channels.fetch(application.channel_id).catch(() => null);
   if (channel?.isTextBased()) {
@@ -298,7 +325,8 @@ async function scheduleInterview(interaction, application, dateValue, note, conf
   const interviewAt = new Date(dateValue);
   if (!Number.isFinite(interviewAt.getTime()) || interviewAt.getTime() <= Date.now()) return interaction.reply({ embeds:[makeEmbed("Fecha no válida","Indica una fecha futura en formato ISO 8601.",ALERT)],ephemeral:true });
   const reminderAt = premium && config.automatedInterviews ? new Date(interviewAt.getTime() - config.reminderMinutes * 60_000) : null;
-  const updated = await pool.query("UPDATE applications SET status='interview',interview_at=$2,interview_note=$3,interview_reminder_at=$4,interview_reminder_sent=FALSE,assigned_to=COALESCE(assigned_to,$5),updated_at=NOW() WHERE id=$1 RETURNING *",[application.id,interviewAt,note || null,reminderAt,interaction.user.id]);
+  const updated = await pool.query("UPDATE applications SET status='interview',interview_at=$2,interview_note=$3,interview_reminder_at=$4,interview_reminder_sent=FALSE,assigned_to=COALESCE(assigned_to,$5),updated_at=NOW() WHERE id=$1 AND status IN ('open','claimed','interview') AND closed_at IS NULL RETURNING *",[application.id,interviewAt,note || null,reminderAt,interaction.user.id]);
+  if (!updated.rowCount) return interaction.reply({ embeds:[makeEmbed("Caso actualizado","Otro moderador ha cambiado o cerrado esta postulación antes de programar la entrevista.",ALERT)],ephemeral:true });
   await addEvent(application.id,interaction.user.id,"interview",{interviewAt:interviewAt.toISOString(),automated:Boolean(reminderAt)});
   const channel = await interaction.guild.channels.fetch(application.channel_id).catch(() => null);
   if (channel?.isTextBased()) await channel.send({ embeds:[makeEmbed("📅 Entrevista programada","**Fecha:** <t:" + Math.floor(interviewAt.getTime()/1000) + ":F>" + (note ? "\n**Nota:** " + note : "") + (reminderAt ? "\nSe enviará un recordatorio automático al equipo." : "\nLa entrevista queda registrada manualmente."))],allowedMentions:{parse:[]} }).catch(() => {});
@@ -372,7 +400,9 @@ async function handleApplicationRejectModal(interaction, config) {
   const application = await getApplication(interaction.guildId,id);
   if (!application) return interaction.reply({ embeds:[makeEmbed("Postulación no encontrada","No existe ese caso.",ALERT)],ephemeral:true });
   if (!canManage(interaction,config)) return interaction.reply({ embeds:[makeEmbed("Acceso restringido","No tienes permisos para gestionar postulaciones.",ALERT)],ephemeral:true });
-  return rejectApplication(interaction,application,interaction.fields.getTextInputValue("reason").trim());
+  const reason=interaction.fields.getTextInputValue("reason").trim();
+  if (reason.length<3) return interaction.reply({ embeds:[makeEmbed("Motivo demasiado corto","Añade un motivo de al menos 3 caracteres.",ALERT)],ephemeral:true });
+  return rejectApplication(interaction,application,reason);
 }
 
 export async function processApplicationInterviewReminders(client) {
