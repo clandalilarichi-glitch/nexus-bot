@@ -144,9 +144,12 @@ async function submitApplication(interaction) {
   await pool.query("INSERT INTO alliances_events(application_id,actor_id,event_type,details) VALUES($1,$2,'submitted',$3::jsonb)",
     [row.id, interaction.user.id, JSON.stringify({ reviewChannelId: review.id })]);
   const rep = await interaction.client.users.fetch(representative).catch(() => null);
-  await rep?.send({ embeds: [makeEmbed("📨 Invitación a colaborar con " + interaction.guild.name,
-    "El servidor **" + interaction.guild.name + "** ha enviado una propuesta de alianza con **" + serverName + "**.\n\n**Propuesta:**\n" + description +
-    "\n\nLa solicitud está pendiente de revisión por el equipo del servidor de origen.", config.embed_config || DEFAULT_EMBED)] }).catch(() => {});
+  const dmSent = await rep?.send({
+    embeds: [makeEmbed("📨 Invitación a colaborar con " + interaction.guild.name,
+      "El servidor **" + interaction.guild.name + "** ha enviado una propuesta de alianza con **" + serverName + "**.\n\n**Propuesta:**\n" + description +
+      "\n\nConfirma si aceptas esta colaboración. El equipo del servidor de origen también debe aprobarla.", config.embed_config || DEFAULT_EMBED)],
+    components: representativeComponents(row.id)
+  }).then(() => true).catch(() => false) || false;
   await interaction.editReply(replyEmbed("✅ Solicitud enviada", "Tu propuesta se ha enviado al equipo para su revisión. " + (dmSent ? "El representante también ha recibido una solicitud de confirmación por mensaje privado." : "No se pudo enviar el mensaje privado al representante; el equipo deberá verificar la autorización manualmente.")));
 }
 async function activateAlliance(interaction, application, config) {
@@ -161,13 +164,14 @@ async function activateAlliance(interaction, application, config) {
   const applicant = await interaction.client.users.fetch(application.requester_id).catch(() => null);
   await applicant?.send({ embeds: [makeEmbed("✅ Alianza activada", "La propuesta con **" + application.server_name + "** ha sido aceptada por ambas partes en **" + interaction.guild.name + "**.", config.embed_config || DEFAULT_EMBED)] }).catch(() => {});
 }
-async function approve(interaction, id) {
+async function approve(interaction, id, manualVerification = false) {
   await interaction.deferReply({ ephemeral: true });
   const config = await getConfig(interaction.guildId);
   if (!await canManage(interaction, config)) {
     await interaction.editReply(replyEmbed("🔒 Acceso restringido", "No tienes permisos para aprobar solicitudes.", "#e05252"));
     return;
   }
+  if (manualVerification) await pool.query("UPDATE alliances_applications SET representative_accepted=TRUE WHERE id=$1 AND guild_id=$2 AND status='pending'", [id, interaction.guildId]);
   const application = (await pool.query(
     "UPDATE alliances_applications SET staff_approved=TRUE,reviewed_by=$3,updated_at=NOW() WHERE id=$1 AND guild_id=$2 AND status='pending' RETURNING *",
     [id, interaction.guildId, interaction.user.id]
@@ -253,11 +257,11 @@ export async function handleAlliancesInteraction(interaction) {
     }
     if (!interaction.isButton()) return;
     const [action, id] = interaction.customId.split(":");
-    if (action === "nexus_alliance_manual_approve") {
-      await pool.query("UPDATE alliances_applications SET representative_accepted=TRUE WHERE id=$1 AND guild_id=$2 AND status='pending'", [id, interaction.guildId]);
-      await approve(interaction, id);
-    } else if (action === "nexus_alliance_approve") await approve(interaction, id);
+    if (action === "nexus_alliance_manual_approve") await approve(interaction, id, true);
+    else if (action === "nexus_alliance_approve") await approve(interaction, id);
     else if (action === "nexus_alliance_reject") await reject(interaction, id);
+    else if (action === "nexus_alliance_rep_accept") await representativeDecision(interaction, id, true);
+    else if (action === "nexus_alliance_rep_reject") await representativeDecision(interaction, id, false);
   } catch (error) {
     console.error("[ALIANZAS] Error procesando interacción:", error);
     const payload = replyEmbed("⚠️ No se pudo completar la acción", "Comprueba los permisos del bot y vuelve a intentarlo.", "#e05252");
