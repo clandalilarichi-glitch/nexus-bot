@@ -107,6 +107,9 @@ import { syncAfkConfigurations } from "./services/afk-config-sync.js";
 import { initializeAiDatabase } from "./database/ai.js";
 import { aiCommandDefinitions, handleAiInteraction } from "./services/ai.js";
 import { syncAiConfigurations } from "./services/ai-config-sync.js";
+import { initializeApiDatabase } from "./database/api.js";
+import { syncApiConfigurations } from "./services/api-config-sync.js";
+import { dispatchApiEvent } from "./services/api.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -162,6 +165,7 @@ let minigamesSyncTimer = null;
 let votesSyncTimer = null;
 let afkSyncTimer = null;
 let aiSyncTimer = null;
+let apiSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
 let voiceActivityTimer = null;
@@ -283,6 +287,7 @@ client.once("ready", async (readyClient) => {
   await syncVotesConfigurations();
   await syncAfkConfigurations(readyClient);
   await syncAiConfigurations(readyClient);
+  await syncApiConfigurations(readyClient);
   await processVoteEvents(readyClient);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
@@ -365,6 +370,7 @@ client.once("ready", async (readyClient) => {
   if (votesSyncTimer) clearInterval(votesSyncTimer);
   if (afkSyncTimer) clearInterval(afkSyncTimer);
   if (aiSyncTimer) clearInterval(aiSyncTimer);
+  if (apiSyncTimer) clearInterval(apiSyncTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
@@ -420,6 +426,9 @@ client.once("ready", async (readyClient) => {
   afkSyncTimer = setInterval(() => { void syncAfkConfigurations(client); }, 60000);
   aiSyncTimer = setInterval(() => { void syncAiConfigurations(client); }, 60000);
   aiSyncTimer.unref?.();
+  if (apiSyncTimer) clearInterval(apiSyncTimer);
+  apiSyncTimer = setInterval(() => { void syncApiConfigurations(client); }, 60000);
+  apiSyncTimer.unref?.();
   afkSyncTimer.unref?.();
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
   votesSyncTimer.unref?.();
@@ -543,12 +552,14 @@ client.on("messageReactionRemove", (reaction, user) => {
 });
 
 client.on("messageUpdate", (oldMessage, newMessage) => {
+  if (newMessage.guild) void dispatchApiEvent("message.update", newMessage.guild, { messageId: newMessage.id, channelId: newMessage.channelId, authorId: newMessage.author?.id || null });
   void logModerationMessageUpdate(oldMessage, newMessage).catch(error => {
     console.error("[MODERACIÓN] Error registrando mensaje editado:", error);
   });
 });
 
 client.on("messageDelete", (message) => {
+  if (message.guild) void dispatchApiEvent("message.delete", message.guild, { messageId: message.id, channelId: message.channelId, authorId: message.author?.id || null });
   void logModerationMessageDelete(message).catch(error => {
     console.error("[MODERACIÓN] Error registrando mensaje eliminado:", error);
   });
@@ -577,6 +588,7 @@ client.on("voiceStateUpdate", (oldState, newState) => {
 });
 
 client.on("guildMemberAdd", (member) => {
+  void dispatchApiEvent("member.join", member.guild, { member: { id: member.id, username: member.user?.username || "", bot: Boolean(member.user?.bot) } });
   void logModerationMemberEvent(member, true);
   void handleInviteMemberAdd(member);
   void handleCommunityMemberAdd(member);
@@ -614,6 +626,7 @@ client.on("roleUpdate", (oldRole, newRole) => {
 });
 
 client.on("guildMemberRemove", (member) => {
+  void dispatchApiEvent("member.leave", member.guild, { member: { id: member.id, username: member.user?.username || "", bot: Boolean(member.user?.bot) } });
   void handleBoosterMemberRemove(member,client).catch(error => console.error("[BOOSTERS] Error cerrando boost al salir:",error));
   void logModerationMemberEvent(member, false);
   void handleInviteMemberRemove(member);
@@ -646,6 +659,19 @@ client.on("guildDelete", async (guild) => {
   } catch (error) {
     console.error("[GUILD] Error al registrar salida del servidor:", error);
   }
+});
+
+client.on("channelCreate", channel => {
+  if (channel.guild) void dispatchApiEvent("channel.create", channel.guild, { channel: { id: channel.id, name: channel.name, type: channel.type } });
+});
+client.on("channelDelete", channel => {
+  if (channel.guild) void dispatchApiEvent("channel.delete", channel.guild, { channel: { id: channel.id, name: channel.name, type: channel.type } });
+});
+client.on("roleCreate", role => {
+  void dispatchApiEvent("role.create", role.guild, { role: { id: role.id, name: role.name, color: role.hexColor } });
+});
+client.on("roleDelete", role => {
+  void dispatchApiEvent("role.delete", role.guild, { role: { id: role.id, name: role.name, color: role.hexColor } });
 });
 
 client.on("error", (error) => {
@@ -732,6 +758,7 @@ async function start() {
     await initializeMinigamesDatabase();
     await initializeAfkDatabase();
     await initializeAiDatabase();
+    await initializeApiDatabase();
     await initializeEconomyDatabase();
     await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
