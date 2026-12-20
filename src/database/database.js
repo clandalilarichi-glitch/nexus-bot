@@ -18,6 +18,9 @@ pool.on("error", (error) => {
 export async function connectDatabase() {
   const result = await pool.query("SELECT NOW() AS connected_at");
   console.log("[POSTGRESQL] CONECTADO", result.rows[0].connected_at);
+
+  const { initializeControlStorageDatabase } = await import("./control-storage.js");
+  await initializeControlStorageDatabase();
 }
 
 export async function closeDatabase() {
