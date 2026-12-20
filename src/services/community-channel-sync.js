@@ -1,5 +1,7 @@
 import { env } from "../config/env.js";
 
+console.log("[COMUNIDAD] community-channel-sync build=quiet-sync-2026-12-20");
+
 function getCommunityChannelsUrl() {
   if (!env.controlStatsUrl || !env.botStatsSecret) return null;
   try {
@@ -17,7 +19,6 @@ function getCommunityChannelsUrl() {
 let syncInProgress = false;
 
 export async function syncCommunityChannels(client) {
-  console.log('[COMUNIDAD] community-channel-sync build=role-sync-runtime-fix-v2-2026-12-19');
   const url = getCommunityChannelsUrl();
   if (!url || !client) return { skipped: true };
   if (syncInProgress) return { skipped: true, reason: "sync_in_progress" };
@@ -85,7 +86,12 @@ export async function syncCommunityChannels(client) {
       throw new Error(`NEXUS CONTROL respondió HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
     }
     const result = await response.json();
-    console.log(`[COMUNIDAD] Canales y roles sincronizados en NEXUS CONTROL: ${result.guildsUpdated ?? 0} servidor(es).`);
+    const updated = Number(result.guildsUpdated ?? 0);
+    if (updated > 0) {
+      console.log(`[COMUNIDAD] Canales y roles actualizados en NEXUS CONTROL: ${updated} servidor(es).`);
+    } else {
+      console.log(`[COMUNIDAD] Canales y roles comprobados en NEXUS CONTROL: ${guilds.length} servidor(es), sin cambios; los datos ya estaban actualizados.`);
+    }
     return { success: true, guildsUpdated: result.guildsUpdated ?? 0 };
   } catch (error) {
     console.error("[COMUNIDAD] No se pudieron sincronizar los canales y roles:", error);

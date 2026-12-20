@@ -18,13 +18,6 @@ if (missingVariables.length > 0) {
 
 const defaultLavalinkNodes = [
   {
-    identifier: "triniumhost-v4",
-    host: "lavalink-v4.triniumhost.com",
-    port: 443,
-    password: "free",
-    secure: true
-  },
-  {
     identifier: "serenetia-v4",
     host: "lavalinkv4.serenetia.com",
     port: 443,

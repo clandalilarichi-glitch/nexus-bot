@@ -219,7 +219,7 @@ async function syncGlobalStats() {
   }
 }
 
-client.once("ready", async (readyClient) => {
+client.once("clientReady", async (readyClient) => {
   console.log(`[DISCORD] Conectado como ${readyClient.user.tag}`);
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
@@ -297,11 +297,11 @@ client.once("ready", async (readyClient) => {
 
   if (communitySyncTimer) clearInterval(communitySyncTimer);
   if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
-  // Revisa cambios de Comunidad con frecuencia para publicar anuncios y paneles
-  // pocos segundos después de guardarlos en NEXUS CONTROL.
+  // Revisa cambios de Comunidad sin saturar Discord ni NEXUS CONTROL.
+  // Los cambios del panel se aplican en un máximo aproximado de un minuto.
   communitySyncTimer = setInterval(() => {
     void syncCommunityConfigurations(client);
-  }, 5 * 1000);
+  }, 60 * 1000);
   communitySyncTimer.unref?.();
 
   if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
