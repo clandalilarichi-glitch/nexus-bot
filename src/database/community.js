@@ -12,10 +12,12 @@ const ALLOWED_FIELDS = new Set([
   "welcome_channel_id",
   "welcome_message",
   "welcome_image_url",
+  "welcome_embed_title", "welcome_embed_description", "welcome_embed_color", "welcome_embed_thumbnail_url",
   "goodbye_enabled",
   "goodbye_channel_id",
   "goodbye_message",
   "goodbye_image_url",
+  "goodbye_embed_title", "goodbye_embed_description", "goodbye_embed_color", "goodbye_embed_thumbnail_url",
   "autorole_enabled",
   "autorole_role_ids",
   "presentation_enabled",
@@ -42,7 +44,25 @@ const ALLOWED_FIELDS = new Set([
   "control_updated_at"
 ]);
 
+let embedColumnsReady;
+async function ensureCommunityEmbedColumns() {
+  if (!embedColumnsReady) {
+    embedColumnsReady = pool.query("ALTER TABLE community_settings " +
+      "ADD COLUMN IF NOT EXISTS welcome_embed_title VARCHAR(256) NOT NULL DEFAULT '👋 ¡Bienvenido/a!', " +
+      "ADD COLUMN IF NOT EXISTS welcome_embed_description TEXT NOT NULL DEFAULT '', " +
+      "ADD COLUMN IF NOT EXISTS welcome_embed_color VARCHAR(7) NOT NULL DEFAULT '#5865F2', " +
+      "ADD COLUMN IF NOT EXISTS welcome_embed_thumbnail_url TEXT, " +
+      "ADD COLUMN IF NOT EXISTS goodbye_embed_title VARCHAR(256) NOT NULL DEFAULT '💙 Hasta pronto', " +
+      "ADD COLUMN IF NOT EXISTS goodbye_embed_description TEXT NOT NULL DEFAULT '', " +
+      "ADD COLUMN IF NOT EXISTS goodbye_embed_color VARCHAR(7) NOT NULL DEFAULT '#5865F2', " +
+      "ADD COLUMN IF NOT EXISTS goodbye_embed_thumbnail_url TEXT"
+    ).catch(error => { embedColumnsReady = null; throw error; });
+  }
+  await embedColumnsReady;
+}
+
 export async function ensureCommunitySettings(guildId) {
+  await ensureCommunityEmbedColumns();
   const result = await pool.query(
     `
       INSERT INTO community_settings (guild_id)
@@ -120,10 +140,18 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
     welcome_channel_id: config.welcome_channel_id || null,
     welcome_message: typeof config.welcome_message === "string" ? config.welcome_message : "¡Bienvenido/a {user} a {server}!",
     welcome_image_url: typeof config.welcome_image_url === "string" ? config.welcome_image_url : null,
+    welcome_embed_title: typeof config.welcome_embed_title === "string" ? config.welcome_embed_title : "👋 ¡Bienvenido/a!",
+    welcome_embed_description: typeof config.welcome_embed_description === "string" ? config.welcome_embed_description : "",
+    welcome_embed_color: /^#[0-9a-fA-F]{6}$/.test(config.welcome_embed_color || "") ? config.welcome_embed_color : "#5865F2",
+    welcome_embed_thumbnail_url: typeof config.welcome_embed_thumbnail_url === "string" ? config.welcome_embed_thumbnail_url : null,
     goodbye_enabled: Boolean(config.goodbye_enabled),
     goodbye_channel_id: config.goodbye_channel_id || null,
     goodbye_message: typeof config.goodbye_message === "string" ? config.goodbye_message : "¡{username} ha salido de {server}.",
     goodbye_image_url: typeof config.goodbye_image_url === "string" ? config.goodbye_image_url : null,
+    goodbye_embed_title: typeof config.goodbye_embed_title === "string" ? config.goodbye_embed_title : "💙 Hasta pronto",
+    goodbye_embed_description: typeof config.goodbye_embed_description === "string" ? config.goodbye_embed_description : "",
+    goodbye_embed_color: /^#[0-9a-fA-F]{6}$/.test(config.goodbye_embed_color || "") ? config.goodbye_embed_color : "#5865F2",
+    goodbye_embed_thumbnail_url: typeof config.goodbye_embed_thumbnail_url === "string" ? config.goodbye_embed_thumbnail_url : null,
     autorole_enabled: Boolean(config.autorole_enabled),
     autorole_role_ids: Array.isArray(config.autorole_role_ids) ? config.autorole_role_ids : [],
     presentation_enabled: Boolean(config.presentation_enabled),
