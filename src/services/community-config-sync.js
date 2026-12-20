@@ -7,7 +7,7 @@ import { publishPendingCommunityRules } from "./community-rules.js";
 import { publishPendingCommunityGuide } from "./community-guide.js";
 import { publishScheduledCommunityQuestion } from "./community-daily-questions.js";
 
-console.log("[COMUNIDAD] community-config-sync build=role-panels-fix-2026-12-16");
+console.log("[COMUNIDAD] community-config-sync build=quiet-sync-2026-12-20");
 
 let syncInProgress = false;
 
@@ -56,7 +56,6 @@ export async function syncCommunityConfigurations(client) {
     let panelsDeactivated = 0;
     let panelsFailed = 0;
 
-    console.log(`[COMUNIDAD] Configuraciones recibidas de NEXUS CONTROL: ${payload.configs.length}.`);
 
     for (const entry of payload.configs) {
       if (!/^\d{17,20}$/.test(entry?.guildId || "") || !entry?.config || !entry?.updatedAt) {
@@ -100,16 +99,16 @@ export async function syncCommunityConfigurations(client) {
           try {
             const saved = await applyCommunityRolePanelConfig(entry.guildId, panel, entry.updatedAt);
             panelsProcessed += 1;
-            console.log(`[COMUNIDAD] Panel ${panelId} sincronizado en ${entry.guildId}; enabled=${panel.enabled === true}; configuración=${saved ? "actualizada" : "sin cambios"}.`);
+            if (saved) console.log(`[COMUNIDAD] Panel ${panelId} sincronizado en ${entry.guildId}; enabled=${panel.enabled === true}; configuración=actualizada.`);
 
             if (panel.enabled === true) {
               const publication = await publishCommunityRolePanel(client, entry.guildId, panelId);
               if (publication?.success) panelsPublished += 1;
-              console.log(`[COMUNIDAD] Resultado de publicación del panel ${panelId} en ${entry.guildId}: ${publication?.success ? "publicado/actualizado" : publication?.reason || "sin cambios"}.`);
+              if (publication?.success) console.log(`[COMUNIDAD] Panel ${panelId} publicado/actualizado en ${entry.guildId}.`);
             } else if (panel.enabled === false) {
               const deactivation = await deactivateCommunityRolePanel(client, entry.guildId, panelId, entry.updatedAt);
               if (deactivation?.success) panelsDeactivated += 1;
-              console.log(`[COMUNIDAD] Resultado de desactivación del panel ${panelId} en ${entry.guildId}: ${deactivation?.success ? "desactivado" : deactivation?.reason || "sin cambios"}.`);
+              if (deactivation?.success) console.log(`[COMUNIDAD] Panel ${panelId} desactivado en ${entry.guildId}.`);
             } else {
               panelsFailed += 1;
               console.warn(`[COMUNIDAD] Panel ${panelId} en ${entry.guildId} no publicado: el campo enabled no es true ni false.`);
@@ -129,11 +128,8 @@ export async function syncCommunityConfigurations(client) {
       await publishScheduledCommunityQuestion(client);
     }
 
-    if (applied > 0) {
-      console.log(`[COMUNIDAD] Configuraciones sincronizadas desde NEXUS CONTROL: ${applied} servidor(es).`);
-    }
-    if (client) {
-      console.log(`[COMUNIDAD] Resumen de paneles: ${panelsReceived} recibidos, ${panelsProcessed} procesados, ${panelsPublished} publicados/actualizados, ${panelsDeactivated} desactivados, ${panelsFailed} con errores.`);
+    if (applied > 0 || panelsPublished > 0 || panelsDeactivated > 0 || panelsFailed > 0) {
+      console.log(`[COMUNIDAD] Cambios sincronizados desde NEXUS CONTROL: ${applied} configuración(es), ${panelsPublished} panel(es) publicados/actualizados, ${panelsDeactivated} desactivados, ${panelsFailed} con errores.`);
     }
     return { success: true, applied, skipped, panelsReceived, panelsProcessed, panelsPublished, panelsDeactivated, panelsFailed };
   } catch (error) {

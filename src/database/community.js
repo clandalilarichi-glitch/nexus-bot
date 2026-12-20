@@ -161,7 +161,7 @@ export async function applyCommunityControlConfig(guildId, config, updatedAt) {
   // recién registrados reciben sus ajustes sin esperar a que entre un miembro.
   const current = await ensureCommunitySettings(guildId);
   if (current.control_updated_at && new Date(current.control_updated_at).getTime() >= timestamp.getTime()) {
-    return current;
+    return null;
   }
 
   const result = await updateCommunitySettings(guildId, settings);
