@@ -13,7 +13,7 @@ function formatMessage(template, member, guild) {
     .replaceAll("{membercount}", String(guild.memberCount));
 }
 
-async function sendCommunityMessage(guild, channelId, content, imageUrl = null, title = "NEXUS BOT · Comunidad") {
+async function sendCommunityMessage(guild, channelId, content, imageUrl = null, title = "NEXUS BOT · Comunidad", embedOptions = {}) {
   if (!channelId || !content) return;
 
   try {
@@ -26,12 +26,13 @@ async function sendCommunityMessage(guild, channelId, content, imageUrl = null, 
     }
 
     const embed = new EmbedBuilder()
-      .setColor(0x5865f2)
-      .setTitle(title)
-      .setDescription(String(content).slice(0, 4000))
+      .setColor(/^#[0-9a-fA-F]{6}$/.test(embedOptions.color || "") ? embedOptions.color : 0x5865f2)
+      .setTitle(String(embedOptions.title || title).slice(0, 256))
+      .setDescription(String(embedOptions.description || content).slice(0, 4000))
       .setFooter({ text: "NEXUS BOT · " + guild.name })
       .setTimestamp();
     if (imageUrl) embed.setImage(imageUrl);
+    if (embedOptions.thumbnailUrl) embed.setThumbnail(embedOptions.thumbnailUrl);
     await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
   } catch (error) {
     console.error(
@@ -80,7 +81,8 @@ export async function handleCommunityMemberAdd(member) {
         settings.welcome_channel_id,
         content,
         settings.welcome_image_url,
-        "👋 ¡Bienvenido/a a " + member.guild.name + "!"
+        "👋 ¡Bienvenido/a a " + member.guild.name + "!",
+        { title: formatMessage(settings.welcome_embed_title || "", member, member.guild), description: formatMessage(settings.welcome_embed_description || "", member, member.guild), color: settings.welcome_embed_color, thumbnailUrl: settings.welcome_embed_thumbnail_url }
       );
     }
   } catch (error) {
@@ -107,7 +109,8 @@ export async function handleCommunityMemberRemove(member) {
       settings.goodbye_channel_id,
       content,
       settings.goodbye_image_url,
-      "💙 Hasta pronto"
+      "💙 Hasta pronto",
+      { title: formatMessage(settings.goodbye_embed_title || "", member, member.guild), description: formatMessage(settings.goodbye_embed_description || "", member, member.guild), color: settings.goodbye_embed_color, thumbnailUrl: settings.goodbye_embed_thumbnail_url }
     );
   } catch (error) {
     console.error(
