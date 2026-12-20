@@ -3,6 +3,7 @@ import { pool } from "./database.js";
 const DEFAULT_API_CONFIG = Object.freeze({ webhooks: [] });
 const CONFIG_CACHE_TTL_MS = 30_000;
 const configCache = new Map();
+let lastLogCleanupAt = 0;
 
 export async function initializeApiDatabase() {
   await pool.query(`
@@ -71,6 +72,10 @@ export async function getApiConfig(guildId) {
 }
 
 export async function recordApiDelivery(entry) {
+  if (Date.now() - lastLogCleanupAt > 24 * 60 * 60 * 1000) {
+    lastLogCleanupAt = Date.now();
+    await pool.query("DELETE FROM api_delivery_logs WHERE created_at < NOW() - INTERVAL '30 days'").catch(error => console.error("[API] No se pudieron depurar los registros antiguos:", error));
+  }
   await pool.query(
     `INSERT INTO api_delivery_logs
       (guild_id, webhook_id, event_name, status, http_status, error_message, duration_ms)
