@@ -50,6 +50,7 @@ export async function syncCustomCommandsConfigurations(client) {
       `, [item.guildId,item.config.enabled === true,JSON.stringify(item.config.commands),item.updatedAt]);
       if (result.rowCount) applied++;
     }
+    await pool.query("DELETE FROM custom_commands_cooldowns WHERE last_used_at < NOW() - INTERVAL '30 days'");
     const rows = await pool.query("SELECT guild_id,enabled,commands FROM custom_commands_settings");
     for (const row of rows.rows) {
       if (!client || client.guilds.cache.has(row.guild_id)) {
