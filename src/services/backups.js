@@ -179,10 +179,11 @@ async function restoreSettings(guildId, settings) {
     const row = settings?.[table];
     if (!row || typeof row !== "object") continue;
     const columnsResult = await pool.query(
-      "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 ORDER BY ordinal_position",
+      "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 ORDER BY ordinal_position",
       [table]
     );
     const columns = columnsResult.rows.map(item => item.column_name);
+    const columnTypes = new Map(columnsResult.rows.map(item => [item.column_name, item.data_type]));
     if (!columns.includes("guild_id")) continue;
     const allowed = columns.filter(column => column !== "guild_id" && column !== "premium_status" && Object.prototype.hasOwnProperty.call(row, column));
     const updateSql = allowed.map(column => '"' + column.replace(/"/g, '""') + '" = source."' + column.replace(/"/g, '""') + '"').join(", ");
@@ -197,7 +198,7 @@ async function restoreSettings(guildId, settings) {
       [json, guildId]
     );
     const names = ["guild_id", ...allowed];
-    const values = [guildId, ...allowed.map(column => row[column])];
+    const values = [guildId, ...allowed.map(column => columnTypes.get(column) === "jsonb" ? JSON.stringify(row[column]) : row[column])];
     const placeholders = values.map((_value, index) => "$" + (index + 1));
     await pool.query(
       "INSERT INTO " + table + " (" + names.map(name => '"' + name.replace(/"/g, '""') + '"').join(",") + ") VALUES (" + placeholders.join(",") + ") ON CONFLICT (guild_id) DO NOTHING",
