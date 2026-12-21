@@ -155,8 +155,9 @@ function reportEmbed(guild,report){
   const grouped=[
     {name:"Conexión y servicios",items:report.checks.slice(0,3)},
     {name:"Permisos de Discord",items:report.checks.slice(3,10)},
-    {name:"Permisos e intents",items:report.checks.slice(10,21)},
-    {name:"Canales configurados",items:report.checks.slice(21)}
+    {name:"Permisos adicionales",items:report.checks.slice(10,17)},
+    {name:"Intents del bot",items:report.checks.slice(17,22)},
+    {name:"Canales configurados",items:report.checks.slice(22)}
   ];
   for(const group of grouped){
     if(!group.items.length)continue;
