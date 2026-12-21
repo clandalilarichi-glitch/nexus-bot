@@ -341,3 +341,105 @@ export async function handleBackupsInteraction(interaction) {
     else await interaction.reply(payload).catch(() => null);
   }
 }
+
+
+function backupsEndpoint() {
+  const configured = process.env.CONTROL_STATS_URL;
+  if (!configured) return null;
+  try {
+    const url = new URL(configured);
+    if (!url.pathname.endsWith("/api/internal/bot-stats")) return null;
+    url.pathname = url.pathname.replace(/\\/api\\/internal\\/bot-stats$/, "/api/internal/backups-config");
+    url.search = "";
+    url.hash = "";
+    return url.toString();
+  } catch { return null; }
+}
+
+export async function syncBackupsConfigurations(client) {
+  const url = backupsEndpoint();
+  const secret = process.env.BOT_STATS_SECRET;
+  if (!url || !secret) return { skipped: true };
+  try {
+    const response = await fetch(url, { headers: { Authorization: "Bearer " + secret }, signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error("NEXUS CONTROL respondió HTTP " + response.status);
+    const data = await response.json();
+    if (!Array.isArray(data?.configs)) throw new Error("Configuración de Copias no válida.");
+    let applied = 0;
+    for (const item of data.configs) {
+      if (!/^\\d{17,20}$/.test(item?.guildId || "") || !item.config || !item.updatedAt) continue;
+      if (client && !client.guilds.cache.has(item.guildId)) continue;
+      const config = item.config;
+      const updated = await pool.query(`
+        INSERT INTO backups_settings
+          (guild_id, enabled, scheduled_enabled, interval_hours, retention_count, control_updated_at, next_run_at, updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,
+          CASE WHEN $3 THEN NOW() + ($4::integer * INTERVAL '1 hour') ELSE NULL END,NOW())
+        ON CONFLICT (guild_id) DO UPDATE SET
+          enabled = EXCLUDED.enabled,
+          scheduled_enabled = EXCLUDED.scheduled_enabled,
+          interval_hours = EXCLUDED.interval_hours,
+          retention_count = EXCLUDED.retention_count,
+          control_updated_at = EXCLUDED.control_updated_at,
+          next_run_at = CASE
+            WHEN EXCLUDED.scheduled_enabled AND NOT backups_settings.scheduled_enabled
+              THEN NOW() + (EXCLUDED.interval_hours * INTERVAL '1 hour')
+            WHEN NOT EXCLUDED.scheduled_enabled THEN NULL
+            WHEN backups_settings.interval_hours <> EXCLUDED.interval_hours
+              THEN NOW() + (EXCLUDED.interval_hours * INTERVAL '1 hour')
+            ELSE backups_settings.next_run_at
+          END,
+          updated_at = NOW()
+        WHERE backups_settings.control_updated_at IS NULL
+           OR backups_settings.control_updated_at < EXCLUDED.control_updated_at
+        RETURNING guild_id
+      `, [item.guildId, config.enabled === true, config.scheduled_enabled === true,
+        [24,168].includes(Number(config.interval_hours)) ? Number(config.interval_hours) : 24,
+        [5,10,20].includes(Number(config.retention_count)) ? Number(config.retention_count) : 5,
+        item.updatedAt]);
+      if (updated.rowCount) applied++;
+    }
+    console.log("[COPIAS] Configuraciones sincronizadas: " + applied + " servidor(es).");
+    return { success: true, applied };
+  } catch (error) {
+    console.error("[COPIAS] Error sincronizando NEXUS CONTROL:", error);
+    return { success: false };
+  }
+}
+
+export async function processScheduledBackups(client) {
+  if (!client) return { processed: 0 };
+  const due = await pool.query(`
+    SELECT guild_id, interval_hours, retention_count
+    FROM backups_settings
+    WHERE enabled = TRUE AND scheduled_enabled = TRUE
+      AND next_run_at IS NOT NULL AND next_run_at <= NOW()
+    ORDER BY next_run_at ASC
+    LIMIT 10
+  `);
+  let processed = 0;
+  for (const item of due.rows) {
+    const claimed = await pool.query(`
+      UPDATE backups_settings
+      SET next_run_at = NOW() + (interval_hours * INTERVAL '1 hour'), updated_at = NOW()
+      WHERE guild_id = $1 AND enabled = TRUE AND scheduled_enabled = TRUE AND next_run_at <= NOW()
+      RETURNING interval_hours, retention_count
+    `, [item.guild_id]);
+    if (!claimed.rowCount) continue;
+    const guild = client.guilds.cache.get(item.guild_id);
+    if (!guild || !(await isPermanentPremium(item.guild_id))) continue;
+    try {
+      const { snapshot, sizeBytes } = await createSnapshot(guild, client.user.id);
+      await pool.query(
+        "INSERT INTO guild_backups (guild_id, created_by, label, snapshot, size_bytes) VALUES ($1,$2,$3,$4::jsonb,$5)",
+        [guild.id, client.user.id, "Copia programada", JSON.stringify(snapshot), sizeBytes]
+      );
+      await trimHistory(guild.id, Number(claimed.rows[0].retention_count) || PREMIUM_HISTORY);
+      processed++;
+      console.log("[COPIAS] Copia programada creada para " + guild.id + ".");
+    } catch (error) {
+      console.error("[COPIAS] Falló la copia programada de " + guild.id + ":", error?.message || error);
+    }
+  }
+  return { processed };
+}
