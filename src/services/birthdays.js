@@ -196,7 +196,10 @@ async function claimBirthdayDelivery(guildId, userId, year) {
     VALUES ($1,$2,$3,'pending',1)
     ON CONFLICT (guild_id,user_id,birthday_year) DO UPDATE
       SET status = 'pending', attempts = birthdays_deliveries.attempts + 1, last_error = NULL
-      WHERE birthdays_deliveries.status = 'failed' AND birthdays_deliveries.attempts < 3
+      WHERE birthdays_deliveries.attempts < 3 AND (
+        birthdays_deliveries.status = 'failed' OR
+        (birthdays_deliveries.status = 'pending' AND birthdays_deliveries.created_at < NOW() - INTERVAL '15 minutes')
+      )
     RETURNING user_id
   `, [guildId,userId,year]);
   return result.rowCount > 0;
