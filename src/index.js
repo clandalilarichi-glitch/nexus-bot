@@ -895,7 +895,6 @@ async function shutdown(signal) {
   if (automationsSyncTimer) clearInterval(automationsSyncTimer);
   if (staffStatisticsSyncTimer) clearInterval(staffStatisticsSyncTimer);
   if (translationSyncTimer) clearInterval(translationSyncTimer);
-  if (automationsSyncTimer) clearInterval(automationsSyncTimer);
   if (backupsSyncTimer) clearInterval(backupsSyncTimer);
   if (backupsTimer) clearInterval(backupsTimer);
   if (birthdaysSyncTimer) clearInterval(birthdaysSyncTimer);
@@ -910,10 +909,8 @@ async function shutdown(signal) {
   if (remindersSyncTimer) clearInterval(remindersSyncTimer);
   if (scheduledPostsTimer) clearInterval(scheduledPostsTimer);
   if (scheduledPostsSyncTimer) clearInterval(scheduledPostsSyncTimer);
-  if (staffStatisticsSyncTimer) clearInterval(staffStatisticsSyncTimer);
   if (starboardSyncTimer) clearInterval(starboardSyncTimer);
   if (temporaryVoiceSyncTimer) clearInterval(temporaryVoiceSyncTimer);
-  if (translationSyncTimer) clearInterval(translationSyncTimer);
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   closeLavalink();
   client.destroy();
