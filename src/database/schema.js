@@ -684,6 +684,37 @@ export async function initializeDatabase() {
     );
     CREATE INDEX IF NOT EXISTS idx_partner_events_history ON partner_events(partner_id,created_at DESC);
 
+    CREATE TABLE IF NOT EXISTS member_profiles (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      user_id VARCHAR(20) NOT NULL,
+      biography VARCHAR(300) NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS reputation_cooldowns (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      giver_id VARCHAR(20) NOT NULL,
+      last_given_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, giver_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS reputation_events (
+      id BIGSERIAL PRIMARY KEY,
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      giver_id VARCHAR(20) NOT NULL,
+      receiver_id VARCHAR(20) NOT NULL,
+      reason VARCHAR(200) NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (giver_id <> receiver_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reputation_events_receiver
+      ON reputation_events(guild_id, receiver_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_reputation_events_giver
+      ON reputation_events(guild_id, giver_id, created_at DESC);
+
     CREATE TABLE IF NOT EXISTS vanity_change_logs (
       id BIGSERIAL PRIMARY KEY,
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
