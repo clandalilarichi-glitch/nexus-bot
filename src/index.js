@@ -9,6 +9,13 @@ import {
   connectDatabase
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
+import { initializeBackupsDatabase } from "./database/backups.js";
+import { initializeBirthdaysDatabase } from "./database/birthdays.js";
+import { initializeCustomCommandsDatabase } from "./database/custom-commands.js";
+import { initializeDiagnosticsDatabase } from "./database/diagnostics.js";
+import { initializeExternalNotificationsDatabase } from "./database/external-notifications.js";
+import { initializeStarboardDatabase } from "./database/starboard.js";
+import { initializeTranslationDatabase } from "./database/translation.js";
 import { initializeAudioDatabase } from "./database/audio.js";
 import { initializeAlliancesDatabase } from "./database/alliances.js";
 import { initializeAffiliationsDatabase } from "./database/affiliations.js";
@@ -16,7 +23,10 @@ import { initializeTournamentsDatabase } from "./database/tournaments.js";
 import { initializeBoostersDatabase } from "./database/boosters.js";
 import { initializeGiveawaysDatabase } from "./database/giveaways.js";
 import { initializeCalendarDatabase } from "./database/calendar.js";
+import { initializeRemindersDatabase } from "./database/reminders.js";
+import { initializeScheduledPostsDatabase } from "./database/scheduled-posts.js";
 import { initializeTemporaryRolesDatabase } from "./database/temporary-roles.js";
+import { initializeTemporaryVoiceDatabase } from "./database/temporary-voice.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
 import { initializeEconomyRpgDatabase } from "./database/economy-rpg.js";
 import { economyCommandDefinitions, handleEconomyInteraction, recordWeeklyMissionProgress } from "./services/economy.js";
@@ -35,6 +45,7 @@ import { economyRpgPetGameCommandDefinitions, handleEconomyRpgPetGameInteraction
 import { economyRpgRankingCommandDefinitions, handleEconomyRpgRankingInteraction } from "./services/economy-rpg-rankings.js";
 import { economyRpgStallCommandDefinitions, handleEconomyRpgStallInteraction } from "./services/economy-rpg-stalls.js";
 import { achievementsCommandDefinitions, handleAchievementsInteraction } from "./services/achievements.js";
+import { profilesCommandDefinitions, handleProfilesInteraction } from "./services/profiles.js";
 import { processVoiceActivityRewards, rewardChatActivity, seedVoiceActivity } from "./services/economy-activity.js";
 import { processRoleSalaryPayments } from "./services/economy-salaries.js";
 import {
@@ -44,14 +55,19 @@ import {
 } from "./database/guilds.js";
 import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
+import { handleStarboardReaction } from "./services/starboard.js";
+import { syncStarboardConfigurations } from "./services/starboard-config-sync.js";
 import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleCommunityRoleReactionRemove } from "./services/community-role-interactions.js";
-import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, processExpiredTemporaryBans } from "./services/moderation.js";
+import { staffStatisticsCommandDefinitions, handleStaffStatisticsInteraction } from "./services/staff-statistics.js";
+import { syncStaffStatisticsConfigurations } from "./services/staff-statistics-config-sync.js";
+import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, logDiscordAuditEntry, processExpiredTemporaryBans } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
 import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
 import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } from "./services/levels.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
+import { syncProfilesConfigurations } from "./services/profiles-config-sync.js";
 import { processLevelsAdminActions } from "./services/levels-admin-sync.js";
 import { processLevelsDataRequests } from "./services/levels-data-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
@@ -77,8 +93,14 @@ import { boostersCommandDefinitions, handleBoosterMemberUpdate, handleBoosterMem
 import { giveawaysCommandDefinitions, handleGiveawaysInteraction, processDueGiveaways } from "./services/giveaways.js";
 import { syncGiveawaysConfigurations } from "./services/giveaways-config-sync.js";
 import { calendarCommandDefinitions, handleCalendarInteraction, processCalendarEvents } from "./services/calendar.js";
+import { remindersCommandDefinitions, handleRemindersInteraction, processDueReminders } from "./services/reminders.js";
+import { syncRemindersConfigurations } from "./services/reminders-config-sync.js";
+import { scheduledPostsCommandDefinitions, handleScheduledPostsInteraction, processDueScheduledPosts } from "./services/scheduled-posts.js";
+import { syncScheduledPostsConfigurations } from "./services/scheduled-posts-config-sync.js";
 import { syncCalendarConfigurations } from "./services/calendar-config-sync.js";
 import { temporaryRolesCommandDefinitions, handleTemporaryRolesInteraction, processExpiredTemporaryRoles } from "./services/temporary-roles.js";
+import { temporaryVoiceCommandDefinitions, handleTemporaryVoiceInteraction, handleTemporaryVoiceStateUpdate } from "./services/temporary-voice.js";
+import { syncTemporaryVoiceConfigurations } from "./services/temporary-voice-config-sync.js";
 import { syncTemporaryRolesConfigurations } from "./services/temporary-roles-config-sync.js";
 import { antiScamCommandDefinitions, handleAntiScamInteraction, handleAntiScamMessage } from "./services/anti-scam.js";
 import { syncAntiScamConfigurations } from "./services/anti-scam-config-sync.js";
@@ -106,10 +128,19 @@ import { afkCommandDefinitions, handleAfkInteraction, handleAfkMessage } from ".
 import { syncAfkConfigurations } from "./services/afk-config-sync.js";
 import { initializeAiDatabase } from "./database/ai.js";
 import { aiCommandDefinitions, handleAiInteraction } from "./services/ai.js";
+import { translationCommandDefinitions, handleTranslationInteraction } from "./services/translation.js";
+import { syncTranslationConfigurations } from "./services/translation-config-sync.js";
 import { syncAiConfigurations } from "./services/ai-config-sync.js";
 import { initializeApiDatabase } from "./database/api.js";
 import { syncApiConfigurations } from "./services/api-config-sync.js";
+import { syncAutomationConfigurations } from "./services/automations-config-sync.js";
+import { dispatchAutomationEvent } from "./services/automations.js";
 import { dispatchApiEvent } from "./services/api.js";
+import { backupsCommandDefinitions, handleBackupsInteraction, syncBackupsConfigurations, processScheduledBackups } from "./services/backups.js";
+import { birthdaysCommandDefinitions, handleBirthdaysInteraction, syncBirthdaysConfigurations, processBirthdays, processExpiredBirthdayRoles } from "./services/birthdays.js";
+import { customCommandsCommandDefinitions, handleCustomCommandsInteraction, syncCustomCommandsConfigurations } from "./services/custom-commands.js";
+import { diagnosticsCommandDefinitions, handleDiagnosticsInteraction, syncDiagnosticsConfigurations } from "./services/diagnostics.js";
+import { syncExternalNotificationsConfigurations, processExternalNotifications } from "./services/external-notifications.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -118,18 +149,20 @@ import {
 } from "./services/community-events.js";
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildVoiceStates],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildModeration, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildVoiceStates],
   partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User]
 });
 
 const STATS_SYNC_INTERVAL = 15 * 60 * 1000;
 const PREMIUM_SYNC_INTERVAL = 5 * 60 * 1000;
 let statsSyncTimer = null;
+let starboardSyncTimer = null;
 let audioConfigSyncTimer = null;
 let premiumSyncTimer = null;
 let communitySyncTimer = null;
 let communityChannelsSyncTimer = null;
 let levelsSyncTimer = null;
+let profilesSyncTimer = null;
 let levelsAdminTimer = null;
 let levelsDataTimer = null;
 let ticketsSyncTimer = null;
@@ -149,9 +182,14 @@ let boostersSyncTimer = null;
 let giveawaysTimer = null;
 let giveawaysConfigSyncTimer = null;
 let calendarTimer = null;
+let remindersTimer = null;
+let remindersSyncTimer = null;
+let scheduledPostsTimer = null;
+let scheduledPostsSyncTimer = null;
 let calendarSyncTimer = null;
 let temporaryRolesTimer = null;
 let temporaryRolesSyncTimer = null;
+let temporaryVoiceSyncTimer = null;
 let antiScamSyncTimer = null;
 let reportsSyncTimer = null;
 let applicationsTimer = null;
@@ -165,7 +203,19 @@ let minigamesSyncTimer = null;
 let votesSyncTimer = null;
 let afkSyncTimer = null;
 let aiSyncTimer = null;
+let translationSyncTimer = null;
 let apiSyncTimer = null;
+let automationsSyncTimer = null;
+let backupsSyncTimer = null;
+let backupsTimer = null;
+let birthdaysSyncTimer = null;
+let birthdaysTimer = null;
+let birthdayRolesTimer = null;
+let customCommandsSyncTimer = null;
+let diagnosticsSyncTimer = null;
+let externalNotificationsSyncTimer = null;
+let externalNotificationsTimer = null;
+let staffStatisticsSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
 let voiceActivityTimer = null;
@@ -224,7 +274,7 @@ client.once("clientReady", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions, ...backupsCommandDefinitions, ...birthdaysCommandDefinitions, ...customCommandsCommandDefinitions, ...diagnosticsCommandDefinitions, ...profilesCommandDefinitions, ...remindersCommandDefinitions, ...scheduledPostsCommandDefinitions, ...staffStatisticsCommandDefinitions, ...temporaryVoiceCommandDefinitions, ...translationCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -249,10 +299,13 @@ client.once("clientReady", async (readyClient) => {
   );
 
   await syncGlobalStats();
+  await syncStaffStatisticsConfigurations();
+  await syncStarboardConfigurations();
   await syncPremiumEntitlements();
   await syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error));
   await syncCommunityConfigurations(readyClient);
   await syncLevelsConfigurations(readyClient);
+  await syncProfilesConfigurations(readyClient);
   await processLevelsAdminActions(readyClient);
   await processLevelsDataRequests(readyClient);
   await syncTicketsConfigurations(readyClient);
@@ -262,7 +315,12 @@ client.once("clientReady", async (readyClient) => {
   await syncTournamentsConfigurations(readyClient);
   await syncGiveawaysConfigurations(readyClient);
   await syncCalendarConfigurations(readyClient);
+  await syncRemindersConfigurations(readyClient);
+  await processDueReminders(readyClient).catch(error => console.error("[RECORDATORIOS] Error en revisión inicial:", error));
+  await syncScheduledPostsConfigurations(readyClient);
+  await processDueScheduledPosts(readyClient).catch(error => console.error("[PUBLICACIONES] Error en revisión inicial:", error));
   await syncTemporaryRolesConfigurations(readyClient);
+  await syncTemporaryVoiceConfigurations(readyClient);
   await processExpiredTemporaryRoles(readyClient);
   await syncAntiScamConfigurations(readyClient);
   await syncReportsConfigurations(readyClient);
@@ -287,7 +345,18 @@ client.once("clientReady", async (readyClient) => {
   await syncVotesConfigurations();
   await syncAfkConfigurations(readyClient);
   await syncAiConfigurations(readyClient);
+  await syncTranslationConfigurations(readyClient);
   await syncApiConfigurations(readyClient);
+  await syncAutomationConfigurations(readyClient);
+  await syncBackupsConfigurations(readyClient);
+  await processScheduledBackups(readyClient).catch(error => console.error("[COPIAS] Error en ejecución inicial:", error));
+  await syncBirthdaysConfigurations(readyClient);
+  await processBirthdays(readyClient).catch(error => console.error("[CUMPLEAÑOS] Error en ejecución inicial:", error));
+  await processExpiredBirthdayRoles(readyClient).catch(error => console.error("[CUMPLEAÑOS] Error limpiando roles:", error));
+  await syncCustomCommandsConfigurations(readyClient);
+  await syncDiagnosticsConfigurations(readyClient);
+  await syncExternalNotificationsConfigurations(readyClient);
+  await processExternalNotifications(readyClient).catch(error => console.error("[NOTIFICACIONES EXTERNAS] Error inicial:",error));
   await processVoteEvents(readyClient);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
@@ -295,6 +364,9 @@ client.once("clientReady", async (readyClient) => {
   await processRatedTicketCleanup(readyClient);
   await syncCommunityChannels(readyClient);
 
+  if (starboardSyncTimer) clearInterval(starboardSyncTimer);
+  starboardSyncTimer = setInterval(() => { void syncStarboardConfigurations(); }, 60000);
+  starboardSyncTimer.unref?.();
   if (communitySyncTimer) clearInterval(communitySyncTimer);
   if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
   // Revisa cambios de Comunidad sin saturar Discord ni NEXUS CONTROL.
@@ -355,6 +427,7 @@ client.once("clientReady", async (readyClient) => {
   verificationSyncTimer.unref?.();
   if (moderationSyncTimer) clearInterval(moderationSyncTimer);
   if (temporaryBanTimer) clearInterval(temporaryBanTimer);
+  if (temporaryVoiceSyncTimer) clearInterval(temporaryVoiceSyncTimer);
   moderationSyncTimer = setInterval(() => { void syncModerationConfigurations(client); }, 60 * 1000);
   moderationSyncTimer.unref?.();
   if (temporaryBanTimer) clearInterval(temporaryBanTimer);
@@ -370,7 +443,17 @@ client.once("clientReady", async (readyClient) => {
   if (votesSyncTimer) clearInterval(votesSyncTimer);
   if (afkSyncTimer) clearInterval(afkSyncTimer);
   if (aiSyncTimer) clearInterval(aiSyncTimer);
+  if (translationSyncTimer) clearInterval(translationSyncTimer);
   if (apiSyncTimer) clearInterval(apiSyncTimer);
+  if (backupsSyncTimer) clearInterval(backupsSyncTimer);
+  if (backupsTimer) clearInterval(backupsTimer);
+  if (birthdaysSyncTimer) clearInterval(birthdaysSyncTimer);
+  if (birthdaysTimer) clearInterval(birthdaysTimer);
+  if (birthdayRolesTimer) clearInterval(birthdayRolesTimer);
+  if (customCommandsSyncTimer) clearInterval(customCommandsSyncTimer);
+  if (diagnosticsSyncTimer) clearInterval(diagnosticsSyncTimer);
+  if (externalNotificationsSyncTimer) clearInterval(externalNotificationsSyncTimer);
+  if (externalNotificationsTimer) clearInterval(externalNotificationsTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
@@ -383,10 +466,19 @@ client.once("clientReady", async (readyClient) => {
   if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
   if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
   calendarTimer = setInterval(() => { void processCalendarEvents(client).catch(error => console.error("[CALENDARIO] Error en el programador:", error)); }, 30000);
+  if (scheduledPostsTimer) clearInterval(scheduledPostsTimer);
+  scheduledPostsTimer = setInterval(() => { void processDueScheduledPosts(client).catch(error => console.error("[PUBLICACIONES] Error en el programador:", error)); }, 30000);
+  scheduledPostsTimer.unref?.();
+  if (scheduledPostsSyncTimer) clearInterval(scheduledPostsSyncTimer);
+  scheduledPostsSyncTimer = setInterval(() => { void syncScheduledPostsConfigurations(client); }, 60000);
+  scheduledPostsSyncTimer.unref?.();
   if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
   if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
   temporaryRolesTimer = setInterval(() => { void processExpiredTemporaryRoles(client).catch(error => console.error("[ROLES TEMPORALES] Error en expiraciones:", error)); }, 60 * 1000);
   temporaryRolesSyncTimer = setInterval(() => { void syncTemporaryRolesConfigurations(client); }, 60 * 1000);
+  if (temporaryVoiceSyncTimer) clearInterval(temporaryVoiceSyncTimer);
+  temporaryVoiceSyncTimer = setInterval(() => { void syncTemporaryVoiceConfigurations(client); }, 60 * 1000);
+  temporaryVoiceSyncTimer.unref?.();
   temporaryRolesTimer.unref?.();
   temporaryRolesSyncTimer.unref?.();
   if (antiScamSyncTimer) clearInterval(antiScamSyncTimer);
@@ -421,14 +513,53 @@ client.once("clientReady", async (readyClient) => {
   applicationsTimer.unref?.();
   calendarSyncTimer = setInterval(() => { void syncCalendarConfigurations(client); }, 60000);
   calendarTimer.unref?.();
+  if (remindersTimer) clearInterval(remindersTimer);
+  remindersTimer = setInterval(() => { void processDueReminders(client).catch(error => console.error("[RECORDATORIOS] Error en el programador:", error)); }, 30000);
+  remindersTimer.unref?.();
+  if (remindersSyncTimer) clearInterval(remindersSyncTimer);
+  remindersSyncTimer = setInterval(() => { void syncRemindersConfigurations(client); }, 60000);
+  remindersSyncTimer.unref?.();
   calendarSyncTimer.unref?.();
   void processCalendarEvents(client).catch(error => console.error("[CALENDARIO] Error en el programador inicial:", error));
   afkSyncTimer = setInterval(() => { void syncAfkConfigurations(client); }, 60000);
   aiSyncTimer = setInterval(() => { void syncAiConfigurations(client); }, 60000);
+  if (translationSyncTimer) clearInterval(translationSyncTimer);
+  translationSyncTimer = setInterval(() => { void syncTranslationConfigurations(client); }, 60000);
+  translationSyncTimer.unref?.();
   aiSyncTimer.unref?.();
   if (apiSyncTimer) clearInterval(apiSyncTimer);
   apiSyncTimer = setInterval(() => { void syncApiConfigurations(client); }, 60000);
+  if (backupsSyncTimer) clearInterval(backupsSyncTimer);
+  backupsSyncTimer = setInterval(() => { void syncBackupsConfigurations(client); }, 60000);
+  backupsSyncTimer.unref?.();
+  if (backupsTimer) clearInterval(backupsTimer);
+  backupsTimer = setInterval(() => { void processScheduledBackups(client).catch(error => console.error("[COPIAS] Error en programador:", error)); }, 60000);
+  backupsTimer.unref?.();
+  if (birthdaysSyncTimer) clearInterval(birthdaysSyncTimer);
+  birthdaysSyncTimer = setInterval(() => { void syncBirthdaysConfigurations(client); }, 60000);
+  birthdaysSyncTimer.unref?.();
+  if (birthdaysTimer) clearInterval(birthdaysTimer);
+  birthdaysTimer = setInterval(() => { void processBirthdays(client).catch(error => console.error("[CUMPLEAÑOS] Error en el programador:", error)); }, 60000);
+  birthdaysTimer.unref?.();
+  if (birthdayRolesTimer) clearInterval(birthdayRolesTimer);
+  birthdayRolesTimer = setInterval(() => { void processExpiredBirthdayRoles(client).catch(error => console.error("[CUMPLEAÑOS] Error retirando roles temporales:", error)); }, 60000);
+  birthdayRolesTimer.unref?.();
+  if (customCommandsSyncTimer) clearInterval(customCommandsSyncTimer);
+  customCommandsSyncTimer = setInterval(() => { void syncCustomCommandsConfigurations(client); }, 60000);
+  customCommandsSyncTimer.unref?.();
+  if (diagnosticsSyncTimer) clearInterval(diagnosticsSyncTimer);
+  diagnosticsSyncTimer = setInterval(() => { void syncDiagnosticsConfigurations(client); }, 60000);
+  diagnosticsSyncTimer.unref?.();
+  if (externalNotificationsSyncTimer) clearInterval(externalNotificationsSyncTimer);
+  externalNotificationsSyncTimer = setInterval(() => { void syncExternalNotificationsConfigurations(client); }, 60000);
+  externalNotificationsSyncTimer.unref?.();
+  if (externalNotificationsTimer) clearInterval(externalNotificationsTimer);
+  externalNotificationsTimer = setInterval(() => { void processExternalNotifications(client).catch(error => console.error("[NOTIFICACIONES EXTERNAS] Error en el programador:",error)); }, 5 * 60 * 1000);
+  externalNotificationsTimer.unref?.();
   apiSyncTimer.unref?.();
+  if (automationsSyncTimer) clearInterval(automationsSyncTimer);
+  automationsSyncTimer = setInterval(() => { void syncAutomationConfigurations(client); }, 60000);
+  automationsSyncTimer.unref?.();
   afkSyncTimer.unref?.();
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
   votesSyncTimer.unref?.();
@@ -456,6 +587,8 @@ client.once("clientReady", async (readyClient) => {
   void processEconomyLottery();
   lotteryTimer = setInterval(() => { void processEconomyLottery(); }, 60 * 1000);
   lotteryTimer.unref?.();
+  if (remindersSyncTimer) clearInterval(remindersSyncTimer);
+  if (scheduledPostsSyncTimer) clearInterval(scheduledPostsSyncTimer);
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
   if (levelsAdminTimer) clearInterval(levelsAdminTimer);
@@ -464,6 +597,9 @@ client.once("clientReady", async (readyClient) => {
     void syncLevelsConfigurations(client);
   }, 60 * 1000);
   levelsSyncTimer.unref?.();
+  if (profilesSyncTimer) clearInterval(profilesSyncTimer);
+  profilesSyncTimer = setInterval(() => { void syncProfilesConfigurations(client); }, 60 * 1000);
+  profilesSyncTimer.unref?.();
 
   if (levelsAdminTimer) clearInterval(levelsAdminTimer);
   levelsAdminTimer = setInterval(() => { void processLevelsAdminActions(client); }, 30 * 1000);
@@ -479,8 +615,12 @@ client.once("clientReady", async (readyClient) => {
   premiumSyncTimer.unref?.();
 
   if (audioConfigSyncTimer) clearInterval(audioConfigSyncTimer);
+  if (starboardSyncTimer) clearInterval(starboardSyncTimer);
   audioConfigSyncTimer = setInterval(() => { void syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error)); }, 60000);
   audioConfigSyncTimer.unref?.();
+  if (staffStatisticsSyncTimer) clearInterval(staffStatisticsSyncTimer);
+  staffStatisticsSyncTimer = setInterval(() => { void syncStaffStatisticsConfigurations(); }, 60000);
+  staffStatisticsSyncTimer.unref?.();
   if (statsSyncTimer) clearInterval(statsSyncTimer);
   statsSyncTimer = setInterval(() => {
     void syncGlobalStats();
@@ -491,7 +631,10 @@ client.once("clientReady", async (readyClient) => {
 client.on("raw", packet => handleDiscordRawPacket(packet));
 
 client.on("interactionCreate", (interaction) => {
+  void handleTemporaryVoiceInteraction(interaction).catch(error => console.error("[SALAS TEMPORALES] Error procesando comando:",error));
+  void handleTranslationInteraction(interaction).catch(error => console.error("[TRADUCCIÓN] Error procesando interacción:",error));
   void handleCommunityRoleInteraction(interaction);
+  void handleStaffStatisticsInteraction(interaction).catch(error => console.error("[STAFF STATS] Error procesando comando:", error));
   void handleVerificationInteraction(interaction);
   void handleLevelsInteraction(interaction);
   void handleTicketsInteraction(interaction);
@@ -504,6 +647,8 @@ client.on("interactionCreate", (interaction) => {
   void handleBoostersInteraction(interaction).catch(error => console.error("[BOOSTERS] Error procesando comando:", error));
   void handleGiveawaysInteraction(interaction);
   void handleCalendarInteraction(interaction);
+  void handleRemindersInteraction(interaction).catch(error => console.error("[RECORDATORIOS] Error procesando comando:", error));
+  void handleScheduledPostsInteraction(interaction).catch(error => console.error("[PUBLICACIONES] Error procesando comando:", error));
   void handleTemporaryRolesInteraction(interaction);
   void handleAntiScamInteraction(interaction).catch(error => console.error("[ANTI-ESTAFAS] Error procesando comando:", error));
   void handleReportsInteraction(interaction).catch(error => console.error("[REPORTES] Error procesando comando:", error));
@@ -529,23 +674,30 @@ client.on("interactionCreate", (interaction) => {
   void handleEconomyRpgRankingInteraction(interaction);
   void handleEconomyRpgStallInteraction(interaction);
   void handleAchievementsInteraction(interaction);
+  void handleProfilesInteraction(interaction);
   void handleEconomyRpgCommunityInteraction(interaction).catch((error) => {
     console.error("[ECONOMÍA RPG · CLUBS/GÓLEMS] Error procesando comando:", error);
   });
   void handleMusicInteraction(interaction).catch(error => console.error("[MÚSICA] Error procesando comando:", error));
   void handleRadioFmInteraction(interaction).catch(error => console.error("[RADIO FM] Error procesando comando:", error));
+  void handleBackupsInteraction(interaction).catch(error => console.error("[COPIAS] Error procesando comando:", error));
+  void handleBirthdaysInteraction(interaction).catch(error => console.error("[CUMPLEAÑOS] Error procesando comando:", error));
+  void handleCustomCommandsInteraction(interaction).catch(error => console.error("[COMANDOS PERSONALIZADOS] Error procesando interacción:",error));
+  void handleDiagnosticsInteraction(interaction).catch(error => console.error("[DIAGNÓSTICO] Error procesando comando:",error));
   void handleModerationInteraction(interaction).catch((error) => {
     console.error("[MODERACIÓN] Error procesando comando:", error);
   });
 });
 
 client.on("messageReactionAdd", (reaction, user) => {
+  void handleStarboardReaction(reaction, user, false);
   void handleCommunityRoleReactionAdd(reaction, user).catch(error => {
     console.error("[COMUNIDAD] Error asignando un rol por reacción:", error);
   });
 });
 
 client.on("messageReactionRemove", (reaction, user) => {
+  void handleStarboardReaction(reaction, user, true);
   void handleCommunityRoleReactionRemove(reaction, user).catch(error => {
     console.error("[COMUNIDAD] Error retirando un rol por reacción:", error);
   });
@@ -566,6 +718,9 @@ client.on("messageDelete", (message) => {
 });
 
 client.on("messageCreate", (message) => {
+  if (message.guild && !message.author.bot && !message.webhookId && !message.system) {
+    void dispatchAutomationEvent(client, "message.contains", { guild: message.guild, member: message.member, user: message.author, message, channelId: message.channelId });
+  }
   void handleAfkMessage(message);
   void awardMessageXp(message);
   void recordTicketActivity(message);
@@ -581,6 +736,13 @@ client.on("messageCreate", (message) => {
 });
 
 client.on("voiceStateUpdate", (oldState, newState) => {
+  if (oldState.channelId !== newState.channelId) {
+    const member = newState.member || oldState.member;
+    const guild = newState.guild || oldState.guild;
+    if (oldState.channelId) void dispatchAutomationEvent(client, "voice.leave", { guild, member, user: member?.user, channelId: oldState.channelId, oldState, newState });
+    if (newState.channelId) void dispatchAutomationEvent(client, "voice.join", { guild, member, user: member?.user, channelId: newState.channelId, oldState, newState });
+  }
+  void handleTemporaryVoiceStateUpdate(oldState,newState);
   void handleRadioBotVoiceStateUpdate(oldState, newState, client).catch(error => console.error("[RADIO FM] Error revisando reconexión 24/7:", error));
   if (newState.channelId && (oldState.channelId !== newState.channelId || !oldState.channelId)) {
     void seedVoiceActivity(newState);
@@ -588,6 +750,7 @@ client.on("voiceStateUpdate", (oldState, newState) => {
 });
 
 client.on("guildMemberAdd", (member) => {
+  void dispatchAutomationEvent(client, "member.join", { guild: member.guild, member, user: member.user });
   void dispatchApiEvent("member.join", member.guild, { member: { id: member.id, username: member.user?.username || "", bot: Boolean(member.user?.bot) } });
   void logModerationMemberEvent(member, true);
   void handleInviteMemberAdd(member);
@@ -626,6 +789,7 @@ client.on("roleUpdate", (oldRole, newRole) => {
 });
 
 client.on("guildMemberRemove", (member) => {
+  void dispatchAutomationEvent(client, "member.leave", { guild: member.guild, member, user: member.user });
   void dispatchApiEvent("member.leave", member.guild, { member: { id: member.id, username: member.user?.username || "", bot: Boolean(member.user?.bot) } });
   void handleBoosterMemberRemove(member,client).catch(error => console.error("[BOOSTERS] Error cerrando boost al salir:",error));
   void logModerationMemberEvent(member, false);
@@ -667,6 +831,12 @@ client.on("channelCreate", channel => {
 client.on("channelDelete", channel => {
   if (channel.guild) void dispatchApiEvent("channel.delete", channel.guild, { channel: { id: channel.id, name: channel.name, type: channel.type } });
 });
+client.on("guildAuditLogEntryCreate", (entry, guild) => {
+  void logDiscordAuditEntry(entry, guild).catch(error => {
+    console.error("[AUDITORÍA] Error registrando una acción de Discord:", error);
+  });
+});
+
 client.on("roleCreate", role => {
   void dispatchApiEvent("role.create", role.guild, { role: { id: role.id, name: role.name, color: role.hexColor } });
 });
@@ -722,6 +892,25 @@ async function shutdown(signal) {
   if (minigamesSyncTimer) clearInterval(minigamesSyncTimer);
   if (minigamesTimer) clearInterval(minigamesTimer);
 
+  if (automationsSyncTimer) clearInterval(automationsSyncTimer);
+  if (staffStatisticsSyncTimer) clearInterval(staffStatisticsSyncTimer);
+  if (translationSyncTimer) clearInterval(translationSyncTimer);
+  if (backupsSyncTimer) clearInterval(backupsSyncTimer);
+  if (backupsTimer) clearInterval(backupsTimer);
+  if (birthdaysSyncTimer) clearInterval(birthdaysSyncTimer);
+  if (birthdaysTimer) clearInterval(birthdaysTimer);
+  if (birthdayRolesTimer) clearInterval(birthdayRolesTimer);
+  if (customCommandsSyncTimer) clearInterval(customCommandsSyncTimer);
+  if (diagnosticsSyncTimer) clearInterval(diagnosticsSyncTimer);
+  if (externalNotificationsSyncTimer) clearInterval(externalNotificationsSyncTimer);
+  if (externalNotificationsTimer) clearInterval(externalNotificationsTimer);
+  if (profilesSyncTimer) clearInterval(profilesSyncTimer);
+  if (remindersTimer) clearInterval(remindersTimer);
+  if (remindersSyncTimer) clearInterval(remindersSyncTimer);
+  if (scheduledPostsTimer) clearInterval(scheduledPostsTimer);
+  if (scheduledPostsSyncTimer) clearInterval(scheduledPostsSyncTimer);
+  if (starboardSyncTimer) clearInterval(starboardSyncTimer);
+  if (temporaryVoiceSyncTimer) clearInterval(temporaryVoiceSyncTimer);
   console.log(`[NEXUS BOT] Cerrando por ${signal}...`);
   closeLavalink();
   client.destroy();
@@ -742,6 +931,12 @@ async function start() {
   try {
     await connectDatabase();
     await initializeDatabase();
+    await initializeBackupsDatabase();
+    await initializeCustomCommandsDatabase();
+    await initializeDiagnosticsDatabase();
+    await initializeExternalNotificationsDatabase();
+    await initializeStarboardDatabase();
+    await initializeTranslationDatabase();
     await initializeAudioDatabase();
     await initializeAlliancesDatabase();
     await initializeAffiliationsDatabase();
@@ -749,7 +944,10 @@ async function start() {
     await initializeBoostersDatabase();
     await initializeGiveawaysDatabase();
     await initializeCalendarDatabase();
+    await initializeRemindersDatabase();
+    await initializeScheduledPostsDatabase();
     await initializeTemporaryRolesDatabase();
+    await initializeTemporaryVoiceDatabase();
     await initializeReportsDatabase();
     await initializeApplicationsDatabase();
     await initializeSuggestionsDatabase();
@@ -760,6 +958,7 @@ async function start() {
     await initializeAiDatabase();
     await initializeApiDatabase();
     await initializeEconomyDatabase();
+    await initializeBirthdaysDatabase();
     await initializeEconomyRpgDatabase();
     await client.login(env.discordToken);
   } catch (error) {
