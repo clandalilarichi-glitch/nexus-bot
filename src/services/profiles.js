@@ -17,6 +17,12 @@ export const profilesCommandDefinitions = [
     .addStringOption(option => option.setName("biografia").setDescription("Texto breve que aparecerá en tu perfil.").setRequired(true).setMaxLength(300))
     .toJSON(),
   new SlashCommandBuilder()
+    .setName("perfil-personalizar")
+    .setDescription("Personaliza el título y color de tu perfil. Función Premium.")
+    .addStringOption(option => option.setName("titulo").setDescription("Título personalizado (máximo 40 caracteres).").setRequired(false).setMaxLength(40))
+    .addStringOption(option => option.setName("color").setDescription("Color hexadecimal, por ejemplo #5865F2.").setRequired(false).setMaxLength(7))
+    .toJSON(),
+  new SlashCommandBuilder()
     .setName("reputacion")
     .setDescription("Consulta la reputación de un miembro o el top del servidor.")
     .addUserOption(option => option.setName("usuario").setDescription("Miembro cuya reputación quieres consultar.").setRequired(false))
@@ -45,17 +51,17 @@ async function handleProfile(interaction) {
   const target = interaction.options.getUser("usuario") || interaction.user;
   const member = await interaction.guild.members.fetch(target.id).catch(() => null);
   const [profileResult, reputation, levelsResult] = await Promise.all([
-    pool.query("SELECT biography FROM member_profiles WHERE guild_id = $1 AND user_id = $2", [interaction.guildId, target.id]),
+    pool.query("SELECT biography, custom_title, accent_color FROM member_profiles WHERE guild_id = $1 AND user_id = $2", [interaction.guildId, target.id]),
     fetchReputation(interaction.guildId, target.id),
     pool.query("SELECT total_xp, current_level, current_streak, longest_streak FROM levels_members WHERE guild_id = $1 AND user_id = $2", [interaction.guildId, target.id])
   ]);
   const profile = profileResult.rows[0];
   const levels = levelsResult.rows[0];
   const embed = new EmbedBuilder()
-    .setColor(DEFAULT_COLOR)
+    .setColor(/^#[0-9a-fA-F]{6}$/.test(profile?.accent_color || "") ? Number.parseInt(profile.accent_color.slice(1), 16) : DEFAULT_COLOR)
     .setAuthor({ name: "Perfil de " + safeText(member?.displayName || target.username, 80), iconURL: target.displayAvatarURL() })
     .setThumbnail(target.displayAvatarURL({ size: 256 }))
-    .setDescription(profile?.biography ? safeText(profile.biography) : "Este miembro todavía no ha escrito una biografía.")
+    .setDescription([profile?.custom_title ? "**" + safeText(profile.custom_title, 40) + "**" : "", profile?.biography ? safeText(profile.biography) : "Este miembro todavía no ha escrito una biografía."].filter(Boolean).join("\n"))
     .addFields(
       { name: "Reputación", value: String(reputation), inline: true },
       { name: "Nivel", value: levels ? String(Number(levels.current_level)) : "Sin nivel", inline: true },
@@ -82,6 +88,34 @@ async function handleEditProfile(interaction) {
     [interaction.guildId, interaction.user.id, biography]
   );
   await replyEmbed(interaction, { content: "Tu biografía se ha actualizado. Usa /perfil para verla.", ephemeral: true });
+}
+
+async function handleCustomizeProfile(interaction) {
+  const premium = await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id = $1", [interaction.guildId]);
+  if (premium.rows[0]?.premium_status !== "premium_permanent") {
+    await replyEmbed(interaction, { content: "La personalización avanzada del perfil requiere NEXUS BOT PREMIUM.", ephemeral: true });
+    return;
+  }
+  const title = interaction.options.getString("titulo");
+  const color = interaction.options.getString("color");
+  if (title === null && color === null) {
+    await replyEmbed(interaction, { content: "Indica al menos un título o un color para personalizar tu perfil.", ephemeral: true });
+    return;
+  }
+  if (color !== null && !/^#[0-9a-fA-F]{6}$/.test(color)) {
+    await replyEmbed(interaction, { content: "El color debe tener formato hexadecimal, por ejemplo #5865F2.", ephemeral: true });
+    return;
+  }
+  await pool.query(
+    `INSERT INTO member_profiles (guild_id, user_id, custom_title, accent_color)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (guild_id, user_id) DO UPDATE SET
+       custom_title = COALESCE($3, member_profiles.custom_title),
+       accent_color = COALESCE($4, member_profiles.accent_color),
+       updated_at = NOW()`,
+    [interaction.guildId, interaction.user.id, title === null ? null : safeText(title, 40), color]
+  );
+  await replyEmbed(interaction, { content: "Tu estilo de perfil Premium se ha actualizado.", ephemeral: true });
 }
 
 async function handleReputation(interaction) {
@@ -177,6 +211,7 @@ export async function handleProfilesInteraction(interaction) {
   const handlers = {
     perfil: handleProfile,
     "perfil-editar": handleEditProfile,
+    "perfil-personalizar": handleCustomizeProfile,
     reputacion: handleReputation,
     "dar-reputacion": handleGiveReputation
   };
