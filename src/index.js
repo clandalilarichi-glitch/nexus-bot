@@ -724,6 +724,8 @@ async function shutdown(signal) {
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
   if (calendarTimer) clearInterval(calendarTimer);
   if (calendarSyncTimer) clearInterval(calendarSyncTimer);
+  if (remindersTimer) clearInterval(remindersTimer);
+  if (remindersSyncTimer) clearInterval(remindersSyncTimer);
 
   if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
   if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
