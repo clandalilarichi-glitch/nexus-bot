@@ -664,7 +664,7 @@ export async function logDiscordAuditEntry(entry, guild) {
     const key = String(change.key || "Cambio").replaceAll("_", " ");
     fields.push({
       name: key.slice(0, 256),
-      value: ("Antes: " + auditValue(change.old) + "\\nDespués: " + auditValue(change.new)).slice(0, 1024),
+      value: ("Antes: " + auditValue(change.old) + "\nDespués: " + auditValue(change.new)).slice(0, 1024),
       inline: false
     });
   }
