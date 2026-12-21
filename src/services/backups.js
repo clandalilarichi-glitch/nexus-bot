@@ -262,15 +262,25 @@ async function restoreStructure(guild, snapshot) {
     }
     if (channel) channelMap.set(item.id, channel.id);
   }
-  return { roles: roleMap.size - 1, channels: channelMap.size };
+  return { roles: roleMap.size - 1, channels: channelMap.size, roleMap, channelMap };
+}
+
+function remapReferences(value, roleMap, channelMap) {
+  if (typeof value === "string") return channelMap.get(value) || roleMap.get(value) || value;
+  if (Array.isArray(value)) return value.map(item => remapReferences(item, roleMap, channelMap));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, remapReferences(item, roleMap, channelMap)]));
+  }
+  return value;
 }
 
 async function restoreBackup(guild, row) {
   const snapshot = row.snapshot;
   if (!snapshot || snapshot.version !== 1) throw new Error("La versión de esta copia no es compatible.");
   const structure = await restoreStructure(guild, snapshot);
-  await restoreSettings(guild.id, snapshot.settings || {});
-  return structure;
+  const settings = remapReferences(snapshot.settings || {}, structure.roleMap, structure.channelMap);
+  await restoreSettings(guild.id, settings);
+  return { roles: structure.roles, channels: structure.channels };
 }
 
 export async function handleBackupsInteraction(interaction) {
