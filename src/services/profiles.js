@@ -183,6 +183,19 @@ export async function handleProfilesInteraction(interaction) {
   const handler = handlers[interaction.commandName];
   if (!handler) return;
   try {
+    const settingsResult = await pool.query(
+      "SELECT enabled, reputation_enabled FROM profiles_settings WHERE guild_id = $1",
+      [interaction.guildId]
+    );
+    const settings = settingsResult.rows[0];
+    if (!settings?.enabled) {
+      await replyEmbed(interaction, { content: "El módulo Perfiles y reputación está desactivado en este servidor.", ephemeral: true });
+      return;
+    }
+    if ((interaction.commandName === "reputacion" || interaction.commandName === "dar-reputacion") && !settings.reputation_enabled) {
+      await replyEmbed(interaction, { content: "La función de reputación está desactivada en este servidor.", ephemeral: true });
+      return;
+    }
     await handler(interaction);
   } catch (error) {
     console.error("[PERFILES Y REPUTACIÓN] Error procesando comando:", error);
