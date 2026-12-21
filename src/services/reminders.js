@@ -182,7 +182,7 @@ export async function processDueReminders(client){
     await db.query("COMMIT");
     return {sent,failed};
   }catch(error){
-    await db.query("ROLLBACK").catch(()=>{});
+    if(db) await db.query("ROLLBACK").catch(()=>{});
     throw error;
   }finally{db?.release();processing=false;}
 }
