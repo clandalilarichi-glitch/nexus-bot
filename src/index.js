@@ -16,6 +16,7 @@ import { initializeTournamentsDatabase } from "./database/tournaments.js";
 import { initializeBoostersDatabase } from "./database/boosters.js";
 import { initializeGiveawaysDatabase } from "./database/giveaways.js";
 import { initializeCalendarDatabase } from "./database/calendar.js";
+import { initializeRemindersDatabase } from "./database/reminders.js";
 import { initializeTemporaryRolesDatabase } from "./database/temporary-roles.js";
 import { initializeEconomyDatabase } from "./database/economy.js";
 import { initializeEconomyRpgDatabase } from "./database/economy-rpg.js";
@@ -77,6 +78,8 @@ import { boostersCommandDefinitions, handleBoosterMemberUpdate, handleBoosterMem
 import { giveawaysCommandDefinitions, handleGiveawaysInteraction, processDueGiveaways } from "./services/giveaways.js";
 import { syncGiveawaysConfigurations } from "./services/giveaways-config-sync.js";
 import { calendarCommandDefinitions, handleCalendarInteraction, processCalendarEvents } from "./services/calendar.js";
+import { remindersCommandDefinitions, handleRemindersInteraction, processDueReminders } from "./services/reminders.js";
+import { syncRemindersConfigurations } from "./services/reminders-config-sync.js";
 import { syncCalendarConfigurations } from "./services/calendar-config-sync.js";
 import { temporaryRolesCommandDefinitions, handleTemporaryRolesInteraction, processExpiredTemporaryRoles } from "./services/temporary-roles.js";
 import { syncTemporaryRolesConfigurations } from "./services/temporary-roles-config-sync.js";
@@ -149,6 +152,8 @@ let boostersSyncTimer = null;
 let giveawaysTimer = null;
 let giveawaysConfigSyncTimer = null;
 let calendarTimer = null;
+let remindersTimer = null;
+let remindersSyncTimer = null;
 let calendarSyncTimer = null;
 let temporaryRolesTimer = null;
 let temporaryRolesSyncTimer = null;
@@ -224,7 +229,7 @@ client.once("clientReady", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...remindersCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -262,6 +267,8 @@ client.once("clientReady", async (readyClient) => {
   await syncTournamentsConfigurations(readyClient);
   await syncGiveawaysConfigurations(readyClient);
   await syncCalendarConfigurations(readyClient);
+  await syncRemindersConfigurations(readyClient);
+  await processDueReminders(readyClient).catch(error => console.error("[RECORDATORIOS] Error en revisión inicial:", error));
   await syncTemporaryRolesConfigurations(readyClient);
   await processExpiredTemporaryRoles(readyClient);
   await syncAntiScamConfigurations(readyClient);
@@ -421,6 +428,12 @@ client.once("clientReady", async (readyClient) => {
   applicationsTimer.unref?.();
   calendarSyncTimer = setInterval(() => { void syncCalendarConfigurations(client); }, 60000);
   calendarTimer.unref?.();
+  if (remindersTimer) clearInterval(remindersTimer);
+  remindersTimer = setInterval(() => { void processDueReminders(client).catch(error => console.error("[RECORDATORIOS] Error en el programador:", error)); }, 30000);
+  remindersTimer.unref?.();
+  if (remindersSyncTimer) clearInterval(remindersSyncTimer);
+  remindersSyncTimer = setInterval(() => { void syncRemindersConfigurations(client); }, 60000);
+  remindersSyncTimer.unref?.();
   calendarSyncTimer.unref?.();
   void processCalendarEvents(client).catch(error => console.error("[CALENDARIO] Error en el programador inicial:", error));
   afkSyncTimer = setInterval(() => { void syncAfkConfigurations(client); }, 60000);
@@ -504,6 +517,7 @@ client.on("interactionCreate", (interaction) => {
   void handleBoostersInteraction(interaction).catch(error => console.error("[BOOSTERS] Error procesando comando:", error));
   void handleGiveawaysInteraction(interaction);
   void handleCalendarInteraction(interaction);
+  void handleRemindersInteraction(interaction).catch(error => console.error("[RECORDATORIOS] Error procesando comando:", error));
   void handleTemporaryRolesInteraction(interaction);
   void handleAntiScamInteraction(interaction).catch(error => console.error("[ANTI-ESTAFAS] Error procesando comando:", error));
   void handleReportsInteraction(interaction).catch(error => console.error("[REPORTES] Error procesando comando:", error));
@@ -708,6 +722,8 @@ async function shutdown(signal) {
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
   if (calendarTimer) clearInterval(calendarTimer);
   if (calendarSyncTimer) clearInterval(calendarSyncTimer);
+  if (remindersTimer) clearInterval(remindersTimer);
+  if (remindersSyncTimer) clearInterval(remindersSyncTimer);
 
   if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
   if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
@@ -749,6 +765,7 @@ async function start() {
     await initializeBoostersDatabase();
     await initializeGiveawaysDatabase();
     await initializeCalendarDatabase();
+    await initializeRemindersDatabase();
     await initializeTemporaryRolesDatabase();
     await initializeReportsDatabase();
     await initializeApplicationsDatabase();
