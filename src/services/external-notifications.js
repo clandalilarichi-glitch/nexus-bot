@@ -31,7 +31,7 @@ export async function syncExternalNotificationsConfigurations(client){
     for(const item of data.configs){
       if(!/^[0-9]{17,20}$/.test(item?.guildId||"")||!item.config||!Array.isArray(item.config.sources)||!item.updatedAt)continue;
       if(client&&!client.guilds.cache.has(item.guildId))continue;
-      const result=await pool.query(\`
+      const result=await pool.query(`
         INSERT INTO external_notifications_settings (guild_id,enabled,sources,control_updated_at,updated_at)
         VALUES ($1,$2,$3::jsonb,$4,NOW())
         ON CONFLICT (guild_id) DO UPDATE SET
@@ -40,7 +40,7 @@ export async function syncExternalNotificationsConfigurations(client){
         WHERE external_notifications_settings.control_updated_at IS NULL
            OR external_notifications_settings.control_updated_at < EXCLUDED.control_updated_at
         RETURNING guild_id
-      \`,[item.guildId,item.config.enabled===true,JSON.stringify(item.config.sources),item.updatedAt]);
+      `,[item.guildId,item.config.enabled===true,JSON.stringify(item.config.sources),item.updatedAt]);
       if(result.rowCount)applied++;
     }
     if(applied)console.log("[NOTIFICACIONES EXTERNAS] Configuraciones sincronizadas: "+applied+" servidor(es).");
@@ -177,7 +177,7 @@ async function processSource(client,guild,source){
   await pool.query("UPDATE external_notifications_source_state SET last_checked_at=NOW() WHERE guild_id=$1 AND source_id=$2",[guild.id,source.id]);
   if(!items.length)return;
   for(const item of items.reverse()){
-    const claim=await pool.query(\`
+    const claim=await pool.query(`
       INSERT INTO external_notifications_deliveries (guild_id,source_id,item_id,status,attempts)
       VALUES ($1,$2,$3,'pending',1)
       ON CONFLICT (guild_id,source_id,item_id) DO UPDATE SET status='pending',attempts=external_notifications_deliveries.attempts+1,last_error=NULL
@@ -186,7 +186,7 @@ async function processSource(client,guild,source){
         (external_notifications_deliveries.status='pending' AND external_notifications_deliveries.created_at<NOW()-INTERVAL '15 minutes')
       )
       RETURNING item_id
-    \`,[guild.id,source.id,item.id]);
+    `,[guild.id,source.id,item.id]);
     if(!claim.rowCount)continue;
     try{
       await sendNotification(guild,source,item);
