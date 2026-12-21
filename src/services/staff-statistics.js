@@ -35,9 +35,11 @@ export const staffStatisticsCommandDefinitions = [
     .toJSON()
 ];
 
-function canViewStatistics(interaction) {
+function canViewStatistics(interaction, config) {
   const permissions = interaction.memberPermissions;
+  const roles = interaction.member?.roles?.cache ? [...interaction.member.roles.cache.keys()] : Array.isArray(interaction.member?.roles) ? interaction.member.roles : [];
   return Boolean(
+    config.staffRoleIds.some(id => roles.includes(id)) ||
     interaction.guild?.ownerId === interaction.user.id ||
     permissions?.has(PermissionFlagsBits.Administrator) ||
     permissions?.has(PermissionFlagsBits.ManageGuild) ||
@@ -104,7 +106,8 @@ export async function handleStaffStatisticsInteraction(interaction) {
     await interaction.reply({ embeds: [statsEmbed("Servidor requerido", "Este comando solo está disponible dentro de un servidor.", 0xe05252)], ephemeral: true });
     return;
   }
-  const config = configurations.get(interaction.guildId) || { enabled: true, staffRoleIds: [] };\n  if (!config.enabled) {\n    await interaction.reply({ embeds: [statsEmbed("Módulo desactivado", "Activa Estadísticas del staff desde NEXUS CONTROL.", 0xe0a12b)], ephemeral: true });\n    return;\n  }\n  if (!canViewStatistics(interaction, config)) {
+  const config = configurations.get(interaction.guildId) || { enabled: true, staffRoleIds: [] };
+  if (!config.enabled) {\n    await interaction.reply({ embeds: [statsEmbed("Módulo desactivado", "Activa Estadísticas del staff desde NEXUS CONTROL.", 0xe0a12b)], ephemeral: true });\n    return;\n  }\n  if (!canViewStatistics(interaction, config)) {
     await interaction.reply({ embeds: [statsEmbed("Acceso restringido", "Necesitas ser propietario, administrador o disponer de permisos de gestión/moderación para consultar estas estadísticas.", 0xe05252)], ephemeral: true });
     return;
   }
