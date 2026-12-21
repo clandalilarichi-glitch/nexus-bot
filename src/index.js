@@ -476,6 +476,7 @@ client.once("clientReady", async (readyClient) => {
   if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
   temporaryRolesTimer = setInterval(() => { void processExpiredTemporaryRoles(client).catch(error => console.error("[ROLES TEMPORALES] Error en expiraciones:", error)); }, 60 * 1000);
   temporaryRolesSyncTimer = setInterval(() => { void syncTemporaryRolesConfigurations(client); }, 60 * 1000);
+  if (temporaryVoiceSyncTimer) clearInterval(temporaryVoiceSyncTimer);
   temporaryVoiceSyncTimer = setInterval(() => { void syncTemporaryVoiceConfigurations(client); }, 60 * 1000);
   temporaryVoiceSyncTimer.unref?.();
   temporaryRolesTimer.unref?.();
@@ -522,27 +523,37 @@ client.once("clientReady", async (readyClient) => {
   void processCalendarEvents(client).catch(error => console.error("[CALENDARIO] Error en el programador inicial:", error));
   afkSyncTimer = setInterval(() => { void syncAfkConfigurations(client); }, 60000);
   aiSyncTimer = setInterval(() => { void syncAiConfigurations(client); }, 60000);
+  if (translationSyncTimer) clearInterval(translationSyncTimer);
   translationSyncTimer = setInterval(() => { void syncTranslationConfigurations(client); }, 60000);
   translationSyncTimer.unref?.();
   aiSyncTimer.unref?.();
   if (apiSyncTimer) clearInterval(apiSyncTimer);
   apiSyncTimer = setInterval(() => { void syncApiConfigurations(client); }, 60000);
+  if (backupsSyncTimer) clearInterval(backupsSyncTimer);
   backupsSyncTimer = setInterval(() => { void syncBackupsConfigurations(client); }, 60000);
   backupsSyncTimer.unref?.();
+  if (backupsTimer) clearInterval(backupsTimer);
   backupsTimer = setInterval(() => { void processScheduledBackups(client).catch(error => console.error("[COPIAS] Error en programador:", error)); }, 60000);
   backupsTimer.unref?.();
+  if (birthdaysSyncTimer) clearInterval(birthdaysSyncTimer);
   birthdaysSyncTimer = setInterval(() => { void syncBirthdaysConfigurations(client); }, 60000);
   birthdaysSyncTimer.unref?.();
+  if (birthdaysTimer) clearInterval(birthdaysTimer);
   birthdaysTimer = setInterval(() => { void processBirthdays(client).catch(error => console.error("[CUMPLEAÑOS] Error en el programador:", error)); }, 60000);
   birthdaysTimer.unref?.();
+  if (birthdayRolesTimer) clearInterval(birthdayRolesTimer);
   birthdayRolesTimer = setInterval(() => { void processExpiredBirthdayRoles(client).catch(error => console.error("[CUMPLEAÑOS] Error retirando roles temporales:", error)); }, 60000);
   birthdayRolesTimer.unref?.();
+  if (customCommandsSyncTimer) clearInterval(customCommandsSyncTimer);
   customCommandsSyncTimer = setInterval(() => { void syncCustomCommandsConfigurations(client); }, 60000);
   customCommandsSyncTimer.unref?.();
+  if (diagnosticsSyncTimer) clearInterval(diagnosticsSyncTimer);
   diagnosticsSyncTimer = setInterval(() => { void syncDiagnosticsConfigurations(client); }, 60000);
   diagnosticsSyncTimer.unref?.();
+  if (externalNotificationsSyncTimer) clearInterval(externalNotificationsSyncTimer);
   externalNotificationsSyncTimer = setInterval(() => { void syncExternalNotificationsConfigurations(client); }, 60000);
   externalNotificationsSyncTimer.unref?.();
+  if (externalNotificationsTimer) clearInterval(externalNotificationsTimer);
   externalNotificationsTimer = setInterval(() => { void processExternalNotifications(client).catch(error => console.error("[NOTIFICACIONES EXTERNAS] Error en el programador:",error)); }, 5 * 60 * 1000);
   externalNotificationsTimer.unref?.();
   apiSyncTimer.unref?.();
@@ -576,6 +587,8 @@ client.once("clientReady", async (readyClient) => {
   void processEconomyLottery();
   lotteryTimer = setInterval(() => { void processEconomyLottery(); }, 60 * 1000);
   lotteryTimer.unref?.();
+  if (remindersSyncTimer) clearInterval(remindersSyncTimer);
+  if (scheduledPostsSyncTimer) clearInterval(scheduledPostsSyncTimer);
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
   if (levelsAdminTimer) clearInterval(levelsAdminTimer);
@@ -602,6 +615,7 @@ client.once("clientReady", async (readyClient) => {
   premiumSyncTimer.unref?.();
 
   if (audioConfigSyncTimer) clearInterval(audioConfigSyncTimer);
+  if (starboardSyncTimer) clearInterval(starboardSyncTimer);
   audioConfigSyncTimer = setInterval(() => { void syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error)); }, 60000);
   audioConfigSyncTimer.unref?.();
   if (staffStatisticsSyncTimer) clearInterval(staffStatisticsSyncTimer);
@@ -706,6 +720,7 @@ client.on("messageDelete", (message) => {
 client.on("messageCreate", (message) => {
   if (message.guild && !message.author.bot && !message.webhookId && !message.system) {
     void dispatchAutomationEvent(client, "message.contains", { guild: message.guild, member: message.member, user: message.author, message, channelId: message.channelId });
+  }
   void handleAfkMessage(message);
   void awardMessageXp(message);
   void recordTicketActivity(message);
@@ -726,6 +741,7 @@ client.on("voiceStateUpdate", (oldState, newState) => {
     const guild = newState.guild || oldState.guild;
     if (oldState.channelId) void dispatchAutomationEvent(client, "voice.leave", { guild, member, user: member?.user, channelId: oldState.channelId, oldState, newState });
     if (newState.channelId) void dispatchAutomationEvent(client, "voice.join", { guild, member, user: member?.user, channelId: newState.channelId, oldState, newState });
+  }
   void handleTemporaryVoiceStateUpdate(oldState,newState);
   void handleRadioBotVoiceStateUpdate(oldState, newState, client).catch(error => console.error("[RADIO FM] Error revisando reconexión 24/7:", error));
   if (newState.channelId && (oldState.channelId !== newState.channelId || !oldState.channelId)) {
@@ -818,6 +834,9 @@ client.on("channelDelete", channel => {
 client.on("guildAuditLogEntryCreate", (entry, guild) => {
   void logDiscordAuditEntry(entry, guild).catch(error => {
     console.error("[AUDITORÍA] Error registrando una acción de Discord:", error);
+  });
+});
+
 client.on("roleCreate", role => {
   void dispatchApiEvent("role.create", role.guild, { role: { id: role.id, name: role.name, color: role.hexColor } });
 });
