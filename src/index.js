@@ -9,6 +9,7 @@ import {
   connectDatabase
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
+import { initializeCustomCommandsDatabase } from "./database/custom-commands.js";
 import { initializeAudioDatabase } from "./database/audio.js";
 import { initializeAlliancesDatabase } from "./database/alliances.js";
 import { initializeAffiliationsDatabase } from "./database/affiliations.js";
@@ -110,6 +111,7 @@ import { syncAiConfigurations } from "./services/ai-config-sync.js";
 import { initializeApiDatabase } from "./database/api.js";
 import { syncApiConfigurations } from "./services/api-config-sync.js";
 import { dispatchApiEvent } from "./services/api.js";
+import { customCommandsCommandDefinitions, handleCustomCommandsInteraction, syncCustomCommandsConfigurations } from "./services/custom-commands.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -166,6 +168,7 @@ let votesSyncTimer = null;
 let afkSyncTimer = null;
 let aiSyncTimer = null;
 let apiSyncTimer = null;
+let customCommandsSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
 let voiceActivityTimer = null;
@@ -224,7 +227,7 @@ client.once("clientReady", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions, ...customCommandsCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -288,6 +291,7 @@ client.once("clientReady", async (readyClient) => {
   await syncAfkConfigurations(readyClient);
   await syncAiConfigurations(readyClient);
   await syncApiConfigurations(readyClient);
+  await syncCustomCommandsConfigurations(readyClient);
   await processVoteEvents(readyClient);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
@@ -371,6 +375,7 @@ client.once("clientReady", async (readyClient) => {
   if (afkSyncTimer) clearInterval(afkSyncTimer);
   if (aiSyncTimer) clearInterval(aiSyncTimer);
   if (apiSyncTimer) clearInterval(apiSyncTimer);
+  if (customCommandsSyncTimer) clearInterval(customCommandsSyncTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
@@ -428,6 +433,9 @@ client.once("clientReady", async (readyClient) => {
   aiSyncTimer.unref?.();
   if (apiSyncTimer) clearInterval(apiSyncTimer);
   apiSyncTimer = setInterval(() => { void syncApiConfigurations(client); }, 60000);
+  if (customCommandsSyncTimer) clearInterval(customCommandsSyncTimer);
+  customCommandsSyncTimer = setInterval(() => { void syncCustomCommandsConfigurations(client); }, 60000);
+  customCommandsSyncTimer.unref?.();
   apiSyncTimer.unref?.();
   afkSyncTimer.unref?.();
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
@@ -534,6 +542,7 @@ client.on("interactionCreate", (interaction) => {
   });
   void handleMusicInteraction(interaction).catch(error => console.error("[MÚSICA] Error procesando comando:", error));
   void handleRadioFmInteraction(interaction).catch(error => console.error("[RADIO FM] Error procesando comando:", error));
+  void handleCustomCommandsInteraction(interaction).catch(error => console.error("[COMANDOS PERSONALIZADOS] Error procesando interacción:",error));
   void handleModerationInteraction(interaction).catch((error) => {
     console.error("[MODERACIÓN] Error procesando comando:", error);
   });
@@ -742,6 +751,7 @@ async function start() {
   try {
     await connectDatabase();
     await initializeDatabase();
+    await initializeCustomCommandsDatabase();
     await initializeAudioDatabase();
     await initializeAlliancesDatabase();
     await initializeAffiliationsDatabase();
