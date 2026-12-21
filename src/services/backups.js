@@ -96,7 +96,12 @@ async function collectSettings(guildId) {
   const settings = {};
   for (const table of CONFIG_TABLES) {
     const result = await pool.query("SELECT to_jsonb(row_data) AS data FROM " + table + " AS row_data WHERE guild_id = $1", [guildId]);
-    if (result.rows[0]?.data) settings[table] = result.rows[0].data;
+    if (result.rows[0]?.data) {
+      const row = result.rows[0].data;
+      // Subscription entitlements are never backed up or restored.
+      if (table === "guild_settings") delete row.premium_status;
+      settings[table] = row;
+    }
   }
   return settings;
 }
@@ -179,7 +184,7 @@ async function restoreSettings(guildId, settings) {
     );
     const columns = columnsResult.rows.map(item => item.column_name);
     if (!columns.includes("guild_id")) continue;
-    const allowed = columns.filter(column => column !== "guild_id" && Object.prototype.hasOwnProperty.call(row, column));
+    const allowed = columns.filter(column => column !== "guild_id" && column !== "premium_status" && Object.prototype.hasOwnProperty.call(row, column));
     const updateSql = allowed.map(column => '"' + column.replace(/"/g, '""') + '" = source."' + column.replace(/"/g, '""') + '"').join(", ");
     const json = JSON.stringify(row);
     if (!updateSql) {
