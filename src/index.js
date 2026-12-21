@@ -167,7 +167,8 @@ let minigamesSyncTimer = null;
 let votesSyncTimer = null;
 let afkSyncTimer = null;
 let aiSyncTimer = null;
-let apiSyncTimer = null;\nlet staffStatisticsSyncTimer = null;
+let apiSyncTimer = null;
+let staffStatisticsSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
 let voiceActivityTimer = null;
@@ -250,7 +251,8 @@ client.once("clientReady", async (readyClient) => {
     `[GUILD] Sincronización completada: ${readyClient.guilds.cache.size} servidores.`
   );
 
-  await syncGlobalStats();\n  await syncStaffStatisticsConfigurations();
+  await syncGlobalStats();
+  await syncStaffStatisticsConfigurations();
   await syncPremiumEntitlements();
   await syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error));
   await syncCommunityConfigurations(readyClient);
@@ -483,7 +485,10 @@ client.once("clientReady", async (readyClient) => {
   if (audioConfigSyncTimer) clearInterval(audioConfigSyncTimer);
   audioConfigSyncTimer = setInterval(() => { void syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error)); }, 60000);
   audioConfigSyncTimer.unref?.();
-  if (staffStatisticsSyncTimer) clearInterval(staffStatisticsSyncTimer);\n  staffStatisticsSyncTimer = setInterval(() => { void syncStaffStatisticsConfigurations(); }, 60000);\n  staffStatisticsSyncTimer.unref?.();\n  if (statsSyncTimer) clearInterval(statsSyncTimer);
+  if (staffStatisticsSyncTimer) clearInterval(staffStatisticsSyncTimer);
+  staffStatisticsSyncTimer = setInterval(() => { void syncStaffStatisticsConfigurations(); }, 60000);
+  staffStatisticsSyncTimer.unref?.();
+  if (statsSyncTimer) clearInterval(statsSyncTimer);
   if (staffStatisticsSyncTimer) clearInterval(staffStatisticsSyncTimer);
   statsSyncTimer = setInterval(() => {
     void syncGlobalStats();
