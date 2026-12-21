@@ -684,6 +684,14 @@ export async function initializeDatabase() {
     );
     CREATE INDEX IF NOT EXISTS idx_partner_events_history ON partner_events(partner_id,created_at DESC);
 
+    CREATE TABLE IF NOT EXISTS profiles_settings (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      reputation_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      control_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
     CREATE TABLE IF NOT EXISTS member_profiles (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
       user_id VARCHAR(20) NOT NULL,
