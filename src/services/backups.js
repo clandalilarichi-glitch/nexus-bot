@@ -5,6 +5,7 @@ import {
   SlashCommandBuilder
 } from "discord.js";
 import { pool } from "../database/database.js";
+import { env } from "../config/env.js";
 import { isPermanentPremium } from "./antispam.js";
 
 const MAX_SNAPSHOT_BYTES = 2_000_000;
@@ -344,7 +345,7 @@ export async function handleBackupsInteraction(interaction) {
 
 
 function backupsEndpoint() {
-  const configured = process.env.CONTROL_STATS_URL;
+  const configured = env.controlStatsUrl;
   if (!configured) return null;
   try {
     const url = new URL(configured);
@@ -358,7 +359,7 @@ function backupsEndpoint() {
 
 export async function syncBackupsConfigurations(client) {
   const url = backupsEndpoint();
-  const secret = process.env.BOT_STATS_SECRET;
+  const secret = env.botStatsSecret;
   if (!url || !secret) return { skipped: true };
   try {
     const response = await fetch(url, { headers: { Authorization: "Bearer " + secret }, signal: AbortSignal.timeout(15000) });
