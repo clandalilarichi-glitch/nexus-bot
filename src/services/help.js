@@ -1,4 +1,4 @@
-import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
+import { EmbedBuilder, PermissionsBitField, SlashCommandBuilder } from "discord.js";
 
 const MAX_EMBED_DESCRIPTION = 3900;
 const normalize = value => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
@@ -16,6 +16,26 @@ export const helpCommandDefinitions = [
     )
     .toJSON()
 ];
+
+function permissionText(command) {
+  if (!command.default_member_permissions) return "";
+  try {
+    const labels = {
+      Administrator: "Administrador",
+      ModerateMembers: "Moderar miembros",
+      KickMembers: "Expulsar miembros",
+      BanMembers: "Banear miembros",
+      ManageGuild: "Gestionar servidor",
+      ManageMessages: "Gestionar mensajes",
+      ManageRoles: "Gestionar roles",
+      ManageChannels: "Gestionar canales"
+    };
+    const permissions = new PermissionsBitField(BigInt(command.default_member_permissions)).toArray();
+    return permissions.map(permission => labels[permission] ?? permission).join(", ");
+  } catch {
+    return "";
+  }
+}
 
 function optionSyntax(option) {
   const name = option.name;
@@ -35,6 +55,7 @@ function commandLines(command) {
         lines.push({
           name: `/${command.name} ${group.name} ${subcommand.name}`,
           description: subcommand.description || command.description || "Sin descripción.",
+          permissions: permissionText(command),
           premium: /premium/i.test(`${subcommand.name} ${subcommand.description}`)
         });
         if (args) lines[lines.length - 1].name += ` ${args}`;
@@ -45,6 +66,7 @@ function commandLines(command) {
       lines.push({
         name: `/${command.name} ${subcommand.name}${args ? ` ${args}` : ""}`,
         description: subcommand.description || command.description || "Sin descripción.",
+        permissions: permissionText(command),
         premium: /premium/i.test(`${subcommand.name} ${subcommand.description}`)
       });
     }
@@ -55,6 +77,7 @@ function commandLines(command) {
   lines.push({
     name: `/${command.name}${args ? ` ${args}` : ""}`,
     description: command.description || "Sin descripción.",
+    permissions: permissionText(command),
     premium: /premium/i.test(`${command.name} ${command.description}`)
   });
   return lines;
@@ -115,7 +138,7 @@ export async function handleHelpInteraction(interaction, modules = []) {
 
   const lines = (module.commands ?? []).flatMap(commandLines).map(command => {
     const marker = command.premium ? " · **PREMIUM**" : "";
-    return `**${command.name}**${marker}\n${command.description}`;
+    const permissions = command.permissions ? `\nPermisos: ${command.permissions}` : "";\n    return `**${command.name}**${marker}\n${command.description}${permissions}`;
   });
   if (!lines.length) {
     const embed = buildModuleEmbed(module, [], 0, 1);
@@ -140,5 +163,8 @@ export async function handleHelpInteraction(interaction, modules = []) {
   const embeds = pages.slice(0, 10).map((page, index) =>
     buildModuleEmbed(module, page, index, Math.min(pages.length, 10))
   );
-  await interaction.reply({ embeds, ephemeral: true });
+  await interaction.reply({ embeds: [embeds[0]], ephemeral: true });
+  for (const embed of embeds.slice(1)) {
+    await interaction.followUp({ embeds: [embed], ephemeral: true });
+  }
 }
