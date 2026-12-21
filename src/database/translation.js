@@ -8,11 +8,9 @@ export async function initializeTranslationDatabase(){
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
  );
  CREATE TABLE IF NOT EXISTS translation_preferences(
-  guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
-  user_id VARCHAR(20) NOT NULL,
+  user_id VARCHAR(20) PRIMARY KEY,
   language VARCHAR(8) NOT NULL CHECK(language IN ('es','en','fr','de','it','pt')),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  PRIMARY KEY(guild_id,user_id)
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
  );
  CREATE TABLE IF NOT EXISTS translation_usage(
   guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
