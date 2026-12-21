@@ -7,7 +7,7 @@ function getBotConnectionString(connectionString) {
   try {
     const url = new URL(connectionString);
     if (url.hostname.endsWith(".neon.tech")) {
-      url.hostname = url.hostname.replace(/-pooler(?=\\.)/, "");
+      url.hostname = url.hostname.replace(/-pooler(?=\.)/, "");
     }
     return url.toString();
   } catch {
@@ -40,7 +40,7 @@ export const controlPool = new Pool({
 
 for (const [name, targetPool] of [["BOT", pool], ["CONTROL", controlPool]]) {
   targetPool.on("error", (error) => {
-    console.error(`[POSTGRESQL] Error en pool ${name}:`, error);
+    console.error("[POSTGRESQL] Error en pool " + name + ":", error);
   });
 }
 
