@@ -15,7 +15,7 @@ export async function initializeTemporaryRolesDatabase() {
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
  ALTER TABLE temporary_role_assignments ADD COLUMN IF NOT EXISTS starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
  ALTER TABLE temporary_role_assignments DROP CONSTRAINT IF EXISTS temporary_role_assignments_status_check;
- ALTER TABLE temporary_role_assignments ADD CONSTRAINT temporary_role_assignments_status_check CHECK(status IN ('active','scheduled','expired','revoked','failed'));
+ ALTER TABLE temporary_role_assignments ADD CONSTRAINT temporary_role_assignments_status_check CHECK(status IN ('active','scheduled','activating','expired','revoked','failed'));
  CREATE INDEX IF NOT EXISTS idx_temp_roles_due ON temporary_role_assignments(status,expires_at);
  CREATE INDEX IF NOT EXISTS idx_temp_roles_guild ON temporary_role_assignments(guild_id,status,expires_at);
  `);
