@@ -7,8 +7,8 @@ const configurations = new Map();
 export function replaceStaffStatisticsConfigurations(items) {
   configurations.clear();
   for (const item of Array.isArray(items) ? items : []) {
-    if (!/^\\d{17,20}$/.test(item?.guildId || "") || !item?.config || !Number.isFinite(new Date(item.updatedAt).getTime())) continue;
-    configurations.set(item.guildId, { enabled: item.config.enabled === true, staffRoleIds: Array.isArray(item.config.staff_role_ids) ? item.config.staff_role_ids.filter(id => /^\\d{17,20}$/.test(id)).slice(0, 30) : [] });
+    if (!/^\d{17,20}$/.test(item?.guildId || "") || !item?.config || !Number.isFinite(new Date(item.updatedAt).getTime())) continue;
+    configurations.set(item.guildId, { enabled: item.config.enabled === true, staffRoleIds: Array.isArray(item.config.staff_role_ids) ? item.config.staff_role_ids.filter(id => /^\d{17,20}$/.test(id)).slice(0, 30) : [] });
   }
 }
 
