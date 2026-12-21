@@ -45,6 +45,7 @@ import {
 import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
 import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleCommunityRoleReactionRemove } from "./services/community-role-interactions.js";
+import { staffStatisticsCommandDefinitions, handleStaffStatisticsInteraction } from "./services/staff-statistics.js";
 import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, processExpiredTemporaryBans } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
@@ -224,7 +225,7 @@ client.once("clientReady", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions, ...staffStatisticsCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -492,6 +493,7 @@ client.on("raw", packet => handleDiscordRawPacket(packet));
 
 client.on("interactionCreate", (interaction) => {
   void handleCommunityRoleInteraction(interaction);
+  void handleStaffStatisticsInteraction(interaction).catch(error => console.error("[STAFF STATS] Error procesando comando:", error));
   void handleVerificationInteraction(interaction);
   void handleLevelsInteraction(interaction);
   void handleTicketsInteraction(interaction);
