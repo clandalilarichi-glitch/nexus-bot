@@ -21,7 +21,13 @@ export const remindersCommandDefinitions=[
 ];
 
 function parseDate(value){
-  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$/.test(value||"")) return null;
+  const match=/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})(?::(\\d{2}))?(?:\\.\\d{1,3})?(Z|[+-](\\d{2}):?(\\d{2}))$/.exec(value||"");
+  if(!match) return null;
+  const [,yearText,monthText,dayText,hourText,minuteText,secondText,zone,offsetHourText,offsetMinuteText]=match;
+  const year=Number(yearText),month=Number(monthText),day=Number(dayText),hour=Number(hourText),minute=Number(minuteText),second=Number(secondText||0);
+  const daysInMonth=new Date(Date.UTC(year,month,0)).getUTCDate();
+  if(month<1||month>12||day<1||day>daysInMonth||hour>23||minute>59||second>59) return null;
+  if(zone!=="Z"&&(Number(offsetHourText)>14||Number(offsetMinuteText)>59||(Number(offsetHourText)===14&&Number(offsetMinuteText)!==0))) return null;
   const date=new Date(value);
   return Number.isNaN(date.getTime())||date.getTime()<=Date.now()?null:date;
 }
