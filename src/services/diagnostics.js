@@ -66,7 +66,10 @@ export async function syncDiagnosticsConfigurations(client) {
 }
 
 async function checkChannel(guild,channelId,label,checks){
-  if(!channelId)return;
+  if(!channelId){
+    checks.push({label,ok:false,detail:"No hay ningún canal configurado para esta función.",critical:false});
+    return;
+  }
   const channel=await guild.channels.fetch(channelId).catch(()=>null);
   checks.push({
     label,
@@ -112,15 +115,16 @@ async function collectDiagnostics(client,guild){
     ["GuildMembers",GatewayIntentBits.GuildMembers,"Miembros"],
     ["GuildMessages",GatewayIntentBits.GuildMessages,"Mensajes de servidor"],
     ["MessageContent",GatewayIntentBits.MessageContent,"Contenido de mensajes"],
-    ["GuildVoiceStates",GatewayIntentBits.GuildVoiceStates,"Estados de voz"]
+    ["GuildVoiceStates",GatewayIntentBits.GuildVoiceStates,"Estados de voz"],
+    ["GuildModeration",GatewayIntentBits.GuildModeration,"Moderación y auditoría"]
   ];
   for(const [key,flag,label] of intents){
     const ok=client.options.intents.has(flag);
-    checks.push({label:"Intent: "+label,ok,detail:ok?"Intent activo en el cliente.":"Intent no habilitado en el código del bot.",critical:false});
+    checks.push({label:"Intent: "+label,ok,detail:ok?"El intent está solicitado en el código; su aprobación en el portal de Discord se comprueba por separado.":"Intent no habilitado en el código del bot.",critical:false});
   }
 
   const configTables=[
-    {table:"community_settings",columns:[["welcome_enabled","welcome_channel_id","Canal de bienvenida"],["goodbye_enabled","goodbye_channel_id","Canal de despedidas"],["announcements_enabled","announcements_channel_id","Canal de anuncios"],["rules_enabled","rules_channel_id","Canal de normas"],["guide_enabled","guide_channel_id","Canal de guía"]]},
+    {table:"community_settings",columns:[["welcome_enabled","welcome_channel_id","Canal de bienvenida"],["goodbye_enabled","goodbye_channel_id","Canal de despedidas"],["presentation_enabled","presentation_channel_id","Canal de presentaciones"]]},
     {table:"levels_settings",columns:[["enabled","level_up_channel_id","Canal de subida de nivel"]]},
     {table:"tickets_settings",columns:[["enabled","panel_channel_id","Canal del panel de tickets"],["enabled","log_channel_id","Canal de registros"]]},
     {table:"verification_settings",columns:[["enabled","panel_channel_id","Canal de verificación"]]}
@@ -148,7 +152,12 @@ function reportEmbed(guild,report){
   const embed=new EmbedBuilder().setColor(color).setTitle("NEXUS BOT · Diagnóstico")
     .setDescription("Servidor: **"+guild.name+"**\nResultado: **"+(report.status==="ok"?"Correcto":report.status==="warning"?"Advertencias":"Errores críticos")+"**\nComprobaciones: "+report.summary.passed+"/"+report.summary.total+" correctas · "+report.summary.warnings+" advertencias · "+report.summary.errors+" errores críticos.")
     .setTimestamp();
-  const grouped=[{name:"Conexión y servicios",items:report.checks.slice(0,3)},{name:"Permisos e intents",items:report.checks.slice(3,17)},{name:"Canales configurados",items:report.checks.slice(17)}];
+  const grouped=[
+    {name:"Conexión y servicios",items:report.checks.slice(0,3)},
+    {name:"Permisos de Discord",items:report.checks.slice(3,10)},
+    {name:"Permisos e intents",items:report.checks.slice(10,21)},
+    {name:"Canales configurados",items:report.checks.slice(21)}
+  ];
   for(const group of grouped){
     if(!group.items.length)continue;
     const value=group.items.map(item=>(item.ok?"✅":"⚠️")+" **"+item.label+"**\n"+item.detail).join("\n").slice(0,1024);
