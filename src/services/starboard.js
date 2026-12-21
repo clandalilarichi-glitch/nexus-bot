@@ -39,7 +39,7 @@ async function countHumanReactions(reaction) {
   return users.filter(user => !user.bot).size;
 }
 
-function buildStarboardEmbed(message, count) {
+function buildStarboardEmbed(message, count, includeImages = true) {
   const content = (message.content || "").trim();
   const description = content ? content.slice(0, 3500) : "*Mensaje sin texto*";
   const embed = new EmbedBuilder()
@@ -50,7 +50,7 @@ function buildStarboardEmbed(message, count) {
     .setFooter({ text: `⭐ ${count} reacción(es) · #${message.channel.name}` })
     .setTimestamp(message.createdAt);
   if (message.guild?.iconURL()) embed.setThumbnail(message.guild.iconURL());
-  if (message.attachments.size && message.attachments.first()?.contentType?.startsWith("image/")) {
+  if (includeImages && message.attachments.size && message.attachments.first()?.contentType?.startsWith("image/")) {
     embed.setImage(message.attachments.first().url);
   }
   return embed;
@@ -87,7 +87,7 @@ export async function handleStarboardReaction(reaction, user, removed = false) {
       return true;
     }
 
-    const embed = buildStarboardEmbed(message, count);
+    const embed = buildStarboardEmbed(message, count, config.include_images);
     if (existing.rows[0]?.starboard_message_id) {
       const posted = await targetChannel.messages.fetch(existing.rows[0].starboard_message_id).catch(() => null);
       if (posted) {
