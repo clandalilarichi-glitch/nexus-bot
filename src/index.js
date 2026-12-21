@@ -484,6 +484,7 @@ client.once("clientReady", async (readyClient) => {
   audioConfigSyncTimer = setInterval(() => { void syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error)); }, 60000);
   audioConfigSyncTimer.unref?.();
   if (staffStatisticsSyncTimer) clearInterval(staffStatisticsSyncTimer);\n  staffStatisticsSyncTimer = setInterval(() => { void syncStaffStatisticsConfigurations(); }, 60000);\n  staffStatisticsSyncTimer.unref?.();\n  if (statsSyncTimer) clearInterval(statsSyncTimer);
+  if (staffStatisticsSyncTimer) clearInterval(staffStatisticsSyncTimer);
   statsSyncTimer = setInterval(() => {
     void syncGlobalStats();
   }, STATS_SYNC_INTERVAL);
