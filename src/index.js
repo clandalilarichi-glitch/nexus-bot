@@ -360,6 +360,7 @@ client.once("clientReady", async (readyClient) => {
   verificationSyncTimer.unref?.();
   if (moderationSyncTimer) clearInterval(moderationSyncTimer);
   if (temporaryBanTimer) clearInterval(temporaryBanTimer);
+  if (temporaryVoiceSyncTimer) clearInterval(temporaryVoiceSyncTimer);
   moderationSyncTimer = setInterval(() => { void syncModerationConfigurations(client); }, 60 * 1000);
   moderationSyncTimer.unref?.();
   if (temporaryBanTimer) clearInterval(temporaryBanTimer);
@@ -392,6 +393,9 @@ client.once("clientReady", async (readyClient) => {
   if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
   temporaryRolesTimer = setInterval(() => { void processExpiredTemporaryRoles(client).catch(error => console.error("[ROLES TEMPORALES] Error en expiraciones:", error)); }, 60 * 1000);
   temporaryRolesSyncTimer = setInterval(() => { void syncTemporaryRolesConfigurations(client); }, 60 * 1000);
+  if (temporaryVoiceSyncTimer) clearInterval(temporaryVoiceSyncTimer);
+  temporaryVoiceSyncTimer = setInterval(() => { void syncTemporaryVoiceConfigurations(client); }, 60 * 1000);
+  temporaryVoiceSyncTimer.unref?.();
   temporaryRolesTimer.unref?.();
   temporaryRolesSyncTimer.unref?.();
   if (antiScamSyncTimer) clearInterval(antiScamSyncTimer);
