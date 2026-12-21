@@ -9,6 +9,7 @@ import {
   connectDatabase
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
+import { initializeStarboardDatabase } from "./database/starboard.js";
 import { initializeAudioDatabase } from "./database/audio.js";
 import { initializeAlliancesDatabase } from "./database/alliances.js";
 import { initializeAffiliationsDatabase } from "./database/affiliations.js";
@@ -44,6 +45,8 @@ import {
 } from "./database/guilds.js";
 import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
+import { handleStarboardReaction } from "./services/starboard.js";
+import { syncStarboardConfigurations } from "./services/starboard-config-sync.js";
 import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleCommunityRoleReactionRemove } from "./services/community-role-interactions.js";
 import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, processExpiredTemporaryBans } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
@@ -125,6 +128,7 @@ const client = new Client({
 const STATS_SYNC_INTERVAL = 15 * 60 * 1000;
 const PREMIUM_SYNC_INTERVAL = 5 * 60 * 1000;
 let statsSyncTimer = null;
+let starboardSyncTimer = null;
 let audioConfigSyncTimer = null;
 let premiumSyncTimer = null;
 let communitySyncTimer = null;
@@ -249,6 +253,7 @@ client.once("clientReady", async (readyClient) => {
   );
 
   await syncGlobalStats();
+  await syncStarboardConfigurations();
   await syncPremiumEntitlements();
   await syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error));
   await syncCommunityConfigurations(readyClient);
@@ -295,6 +300,9 @@ client.once("clientReady", async (readyClient) => {
   await processRatedTicketCleanup(readyClient);
   await syncCommunityChannels(readyClient);
 
+  if (starboardSyncTimer) clearInterval(starboardSyncTimer);
+  starboardSyncTimer = setInterval(() => { void syncStarboardConfigurations(); }, 60000);
+  starboardSyncTimer.unref?.();
   if (communitySyncTimer) clearInterval(communitySyncTimer);
   if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
   // Revisa cambios de Comunidad sin saturar Discord ni NEXUS CONTROL.
@@ -479,6 +487,7 @@ client.once("clientReady", async (readyClient) => {
   premiumSyncTimer.unref?.();
 
   if (audioConfigSyncTimer) clearInterval(audioConfigSyncTimer);
+  if (starboardSyncTimer) clearInterval(starboardSyncTimer);
   audioConfigSyncTimer = setInterval(() => { void syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error)); }, 60000);
   audioConfigSyncTimer.unref?.();
   if (statsSyncTimer) clearInterval(statsSyncTimer);
@@ -540,12 +549,14 @@ client.on("interactionCreate", (interaction) => {
 });
 
 client.on("messageReactionAdd", (reaction, user) => {
+  void handleStarboardReaction(reaction, user, false);
   void handleCommunityRoleReactionAdd(reaction, user).catch(error => {
     console.error("[COMUNIDAD] Error asignando un rol por reacción:", error);
   });
 });
 
 client.on("messageReactionRemove", (reaction, user) => {
+  void handleStarboardReaction(reaction, user, true);
   void handleCommunityRoleReactionRemove(reaction, user).catch(error => {
     console.error("[COMUNIDAD] Error retirando un rol por reacción:", error);
   });
@@ -742,6 +753,7 @@ async function start() {
   try {
     await connectDatabase();
     await initializeDatabase();
+    await initializeStarboardDatabase();
     await initializeAudioDatabase();
     await initializeAlliancesDatabase();
     await initializeAffiliationsDatabase();
