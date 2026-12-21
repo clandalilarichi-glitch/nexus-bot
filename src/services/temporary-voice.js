@@ -115,6 +115,7 @@ export async function handleTemporaryVoiceStateUpdate(oldState,newState){
     }
    }
   }
+ }
   const oldChannel=oldState.channel;
   if(oldChannel&&oldChannel.type===ChannelType.GuildVoice&&oldChannel.members.size===0){
    const room=await getRoom(guild.id,oldChannel.id);
