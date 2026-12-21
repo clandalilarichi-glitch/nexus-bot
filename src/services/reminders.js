@@ -21,7 +21,7 @@ export const remindersCommandDefinitions=[
 ];
 
 function parseDate(value){
-  const match=/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})(?::(\\d{2}))?(?:\\.\\d{1,3})?(Z|[+-](\\d{2}):?(\\d{2}))$/.exec(value||"");
+  const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d{1,3})?(Z|[+-](\d{2}):?(\d{2}))$/.exec(value||"");
   if(!match) return null;
   const [,yearText,monthText,dayText,hourText,minuteText,secondText,zone,offsetHourText,offsetMinuteText]=match;
   const year=Number(yearText),month=Number(monthText),day=Number(dayText),hour=Number(hourText),minute=Number(minuteText),second=Number(secondText||0);
