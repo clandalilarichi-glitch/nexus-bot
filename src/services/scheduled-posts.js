@@ -83,7 +83,16 @@ async function publishNow(interaction,settings){
  if(image&&!validateImage(image))return replyEmbed(interaction,{content:"La imagen debe ser una URL HTTPS válida. Las imágenes personalizadas son gratuitas.",ephemeral:true});
  const row={title:interaction.options.getString("titulo",true).trim(),content:interaction.options.getString("contenido",true).trim(),image_url:image?validateImage(image):null};
  if(!row.title||!row.content)return replyEmbed(interaction,{content:"El título y el contenido no pueden estar vacíos.",ephemeral:true});
- await channel.send({embeds:[makeEmbed(row)],allowedMentions:{parse:[]}});
+ const timezone=await getTimezone(interaction.guildId);
+ const saved=await pool.query("INSERT INTO scheduled_posts(guild_id,channel_id,created_by,title,content,image_url,timezone,scheduled_at,status) VALUES($1,$2,$3,$4,$5,$6,$7,NOW(),'publishing') RETURNING id",
+  [interaction.guildId,channel.id,interaction.user.id,row.title,row.content,row.image_url,timezone]);
+ try{
+  const sent=await channel.send({embeds:[makeEmbed(row)],allowedMentions:{parse:[]}});
+  await pool.query("UPDATE scheduled_posts SET status='published',posted_message_id=$2,published_at=NOW(),updated_at=NOW(),last_error=NULL WHERE id=$1",[saved.rows[0].id,sent.id]);
+ }catch(error){
+  await pool.query("UPDATE scheduled_posts SET status='failed',last_error=$2,updated_at=NOW() WHERE id=$1",[saved.rows[0].id,String(error?.message||error).slice(0,500)]).catch(()=>{});
+  throw error;
+ }
  return replyEmbed(interaction,{content:"La publicación se ha enviado correctamente a <#"+channel.id+">.",ephemeral:true});
 }
 async function schedulePost(interaction,settings){
@@ -117,7 +126,7 @@ async function listPosts(interaction,settings,history=false){
  if(!result.rows.length)return replyEmbed(interaction,{content:history?"Todavía no hay publicaciones en el historial.":"No hay publicaciones pendientes.",ephemeral:true});
  const lines=result.rows.map(row=>{
   const stamp=Math.floor(new Date(row.scheduled_at).getTime()/1000);
-  const state={scheduled:"Programada",published:"Publicada",cancelled:"Cancelada",failed:"Fallida"}[row.status]||row.status;
+  const state={scheduled:"Programada",publishing:"Enviando",published:"Publicada",cancelled:"Cancelada",failed:"Fallida"}[row.status]||row.status;
   return "**#"+row.id+" · "+row.title.slice(0,100)+"**\n<#"+row.channel_id+"> · <t:"+stamp+":f> · "+state;
  });
  const embed=new EmbedBuilder().setColor(COLOR).setTitle(history?"📚 Historial de publicaciones":"🗓️ Publicaciones pendientes")
