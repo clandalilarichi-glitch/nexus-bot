@@ -4,6 +4,7 @@ import { pool } from "../database/database.js";
 const PERMANENT_PREMIUM_GUILD_IDS = [
   "1557156491130175500",
   "1580645905869054167",
+  "1575161563474694184",
   env.nexusOfficialGuildId
 ].filter((id) => /^\d{17,20}$/.test(id));
 
