@@ -1,6 +1,38 @@
 import { pool } from "./database.js";
 
 export async function initializeDatabase() {
+  // Fail before running any DDL when DATABASE_URL points to a database
+  // whose shared table names belong to NEXUS CONTROL rather than NEXUS BOT.
+  const requiredColumns = {
+    guilds: ["id", "name", "owner_id"],
+    guild_settings: ["guild_id", "language", "timezone", "premium_status"],
+    module_settings: ["id", "guild_id", "module_key", "enabled", "settings"]
+  };
+  const existingColumns = await pool.query(
+    `
+      SELECT table_name, column_name
+      FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND table_name = ANY($1::TEXT[])
+    `,
+    [Object.keys(requiredColumns)]
+  );
+  const columnsByTable = new Map();
+  for (const row of existingColumns.rows) {
+    if (!columnsByTable.has(row.table_name)) columnsByTable.set(row.table_name, new Set());
+    columnsByTable.get(row.table_name).add(row.column_name);
+  }
+  for (const [tableName, columns] of Object.entries(requiredColumns)) {
+    const actual = columnsByTable.get(tableName);
+    if (!actual) continue;
+    const missing = columns.filter((column) => !actual.has(column));
+    if (missing.length > 0) {
+      throw new Error(
+        `[POSTGRESQL] Esquema incompatible en la tabla "${tableName}". Faltan columnas de NEXUS BOT: ${missing.join(", ")}. Comprueba DATABASE_URL: parece apuntar a una base compartida de NEXUS CONTROL y no a la base de datos de NEXUS BOT.`
+      );
+    }
+  }
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS guilds (
       id VARCHAR(20) PRIMARY KEY,

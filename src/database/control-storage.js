@@ -1,4 +1,4 @@
-import { pool } from "./database.js";
+import { controlPool } from "./database.js";
 
 /**
  * Additive shared-storage schema for NEXUS CONTROL.
@@ -6,7 +6,7 @@ import { pool } from "./database.js";
  * Existing BOT tables and production data are not altered or removed.
  */
 export async function initializeControlStorageDatabase() {
-  await pool.query(`
+  await controlPool.query(`
     CREATE TABLE IF NOT EXISTS control_kv (
       namespace TEXT NOT NULL,
       key TEXT NOT NULL,
