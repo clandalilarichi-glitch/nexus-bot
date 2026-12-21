@@ -53,6 +53,7 @@ import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/ant
 import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } from "./services/levels.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
+import { syncProfilesConfigurations } from "./services/profiles-config-sync.js";
 import { processLevelsAdminActions } from "./services/levels-admin-sync.js";
 import { processLevelsDataRequests } from "./services/levels-data-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
@@ -131,6 +132,7 @@ let premiumSyncTimer = null;
 let communitySyncTimer = null;
 let communityChannelsSyncTimer = null;
 let levelsSyncTimer = null;
+let profilesSyncTimer = null;
 let levelsAdminTimer = null;
 let levelsDataTimer = null;
 let ticketsSyncTimer = null;
@@ -254,6 +256,7 @@ client.once("clientReady", async (readyClient) => {
   await syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error));
   await syncCommunityConfigurations(readyClient);
   await syncLevelsConfigurations(readyClient);
+  await syncProfilesConfigurations(readyClient);
   await processLevelsAdminActions(readyClient);
   await processLevelsDataRequests(readyClient);
   await syncTicketsConfigurations(readyClient);
@@ -459,12 +462,16 @@ client.once("clientReady", async (readyClient) => {
   lotteryTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
+  if (profilesSyncTimer) clearInterval(profilesSyncTimer);
   if (levelsAdminTimer) clearInterval(levelsAdminTimer);
   if (levelsDataTimer) clearInterval(levelsDataTimer);
   levelsSyncTimer = setInterval(() => {
     void syncLevelsConfigurations(client);
   }, 60 * 1000);
   levelsSyncTimer.unref?.();
+  if (profilesSyncTimer) clearInterval(profilesSyncTimer);
+  profilesSyncTimer = setInterval(() => { void syncProfilesConfigurations(client); }, 60 * 1000);
+  profilesSyncTimer.unref?.();
 
   if (levelsAdminTimer) clearInterval(levelsAdminTimer);
   levelsAdminTimer = setInterval(() => { void processLevelsAdminActions(client); }, 30 * 1000);
