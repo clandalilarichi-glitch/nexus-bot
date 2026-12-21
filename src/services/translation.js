@@ -25,7 +25,7 @@ async function getConfig(guildId){
  return r.rows[0]||{enabled:false};
 }
 async function getLanguage(guildId,userId){
- const r=await pool.query("SELECT language FROM translation_preferences WHERE guild_id=$1 AND user_id=$2",[guildId,userId]);
+ const r=await pool.query("SELECT language FROM translation_preferences WHERE user_id=$1",[userId]);
  if(r.rows[0]?.language)return r.rows[0].language;
  const g=await pool.query("SELECT language FROM guild_settings WHERE guild_id=$1",[guildId]);
  return ["es","en","fr","de","it","pt"].includes(g.rows[0]?.language)?g.rows[0].language:"es";
@@ -89,8 +89,8 @@ export async function handleTranslationInteraction(interaction){
  }
  if(interaction.isChatInputCommand()&&interaction.commandName==="idioma"){
   const language=interaction.options.getString("idioma",true);
-  await pool.query(`INSERT INTO translation_preferences(guild_id,user_id,language) VALUES($1,$2,$3)
-   ON CONFLICT(guild_id,user_id) DO UPDATE SET language=EXCLUDED.language,updated_at=NOW()`,[interaction.guildId,interaction.user.id,language]);
+  await pool.query(`INSERT INTO translation_preferences(user_id,language) VALUES($1,$2)
+   ON CONFLICT(user_id) DO UPDATE SET language=EXCLUDED.language,updated_at=NOW()`,[interaction.user.id,language]);
   await interaction.reply({embeds:[makeEmbed("Idioma personal actualizado",`Tu idioma para las traducciones es ahora **${LANGUAGE_NAMES[language]}**.`)],ephemeral:true});return true;
  }
  const source=isContext?interaction.targetMessage.content:interaction.options.getString("texto",true).trim();
