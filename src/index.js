@@ -9,7 +9,7 @@ import {
   connectDatabase
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
-import { migrateLegacyPublicBotData } from "./database/legacy-migrations.js";
+import { migrateLegacyPublicBotData, migrateLegacyModerationConfig } from "./database/legacy-migrations.js";
 import { initializeBackupsDatabase } from "./database/backups.js";
 import { initializeBirthdaysDatabase } from "./database/birthdays.js";
 import { initializeCustomCommandsDatabase } from "./database/custom-commands.js";
@@ -935,6 +935,7 @@ async function start() {
     await connectDatabase();
     await initializeDatabase();
     await migrateLegacyPublicBotData();
+    await migrateLegacyModerationConfig();
     await initializeBackupsDatabase();
     await initializeCustomCommandsDatabase();
     await initializeDiagnosticsDatabase();
