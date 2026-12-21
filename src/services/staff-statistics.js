@@ -2,6 +2,16 @@ import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.
 import { pool } from "../database/database.js";
 import { isPermanentPremium } from "./antispam.js";
 
+const configurations = new Map();
+
+export function replaceStaffStatisticsConfigurations(items) {
+  configurations.clear();
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!/^\\d{17,20}$/.test(item?.guildId || "") || !item?.config || !Number.isFinite(new Date(item.updatedAt).getTime())) continue;
+    configurations.set(item.guildId, { enabled: item.config.enabled === true, staffRoleIds: Array.isArray(item.config.staff_role_ids) ? item.config.staff_role_ids.filter(id => /^\\d{17,20}$/.test(id)).slice(0, 30) : [] });
+  }
+}
+
 const PERIODS = [
   { name: "7 días", value: "7" },
   { name: "30 días", value: "30" },
@@ -94,7 +104,7 @@ export async function handleStaffStatisticsInteraction(interaction) {
     await interaction.reply({ embeds: [statsEmbed("Servidor requerido", "Este comando solo está disponible dentro de un servidor.", 0xe05252)], ephemeral: true });
     return;
   }
-  if (!canViewStatistics(interaction)) {
+  const config = configurations.get(interaction.guildId) || { enabled: true, staffRoleIds: [] };\n  if (!config.enabled) {\n    await interaction.reply({ embeds: [statsEmbed("Módulo desactivado", "Activa Estadísticas del staff desde NEXUS CONTROL.", 0xe0a12b)], ephemeral: true });\n    return;\n  }\n  if (!canViewStatistics(interaction, config)) {
     await interaction.reply({ embeds: [statsEmbed("Acceso restringido", "Necesitas ser propietario, administrador o disponer de permisos de gestión/moderación para consultar estas estadísticas.", 0xe05252)], ephemeral: true });
     return;
   }
