@@ -21,7 +21,7 @@ export const remindersCommandDefinitions=[
 ];
 
 function parseDate(value){
-  if(!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:?\\d{2})$/.test(value||"")) return null;
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$/.test(value||"")) return null;
   const date=new Date(value);
   return Number.isNaN(date.getTime())||date.getTime()<=Date.now()?null:date;
 }
@@ -101,7 +101,7 @@ async function listReminders(interaction){
     .setDescription(result.rows.map(row=>{
       const due=Math.floor(new Date(row.due_at).getTime()/1000);
       const repeat=row.recurrence==="none"?"":" · "+({daily:"diario",weekly:"semanal",monthly:"mensual"}[row.recurrence]||"");
-      return "**#"+row.id+"** · "+String(row.message).replace(/\\s+/g," ").slice(0,120)+"\n<t:"+due+":f> · "+(row.delivery_type==="channel"?"Canal":"Privado")+repeat;
+      return "**#"+row.id+"** · "+String(row.message).replace(/\s+/g," ").slice(0,120)+"\n<t:"+due+":f> · "+(row.delivery_type==="channel"?"Canal":"Privado")+repeat;
     }).join("\n\n").slice(0,4000))
     .setFooter({text:"Usa /recordatorio cancelar para eliminar uno."});
   return replyEmbed(interaction,{embeds:[embed],ephemeral:true});
