@@ -61,7 +61,8 @@ import { syncStarboardConfigurations } from "./services/starboard-config-sync.js
 import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleCommunityRoleReactionRemove } from "./services/community-role-interactions.js";
 import { staffStatisticsCommandDefinitions, handleStaffStatisticsInteraction } from "./services/staff-statistics.js";
 import { syncStaffStatisticsConfigurations } from "./services/staff-statistics-config-sync.js";
-import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, logDiscordAuditEntry, processExpiredTemporaryBans } from "./services/moderation.js";
+import { handleHelpInteraction, helpCommandDefinitions } from "./services/help.js";
+import { moderationCommandDefinitions, handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, logDiscordAuditEntry, processExpiredTemporaryBans } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
 import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
@@ -148,6 +149,55 @@ import {
   handleCommunityMemberRemove,
   handleCommunityPresentation
 } from "./services/community-events.js";
+
+const helpModuleGroups = [
+  { name: "Moderación y seguridad", commands: moderationCommandDefinitions },
+  { name: "Comunidad", commands: [] },
+  { name: "Verificación", commands: [] },
+  { name: "Starboard", commands: [] },
+  { name: "Socios", commands: [] },
+  { name: "Anti-spam", commands: [] },
+  { name: "Anti-raid", commands: [] },
+  { name: "Automatizaciones", commands: [] },
+  { name: "API", commands: [] },
+  { name: "Notificaciones externas", commands: [] },
+  { name: "Votos", commands: [] },
+  { name: "Panel web", commands: [] },
+  { name: "Niveles y experiencia", commands: levelsCommandDefinitions },
+  { name: "Tickets", commands: ticketsCommandDefinitions },
+  { name: "Invitaciones", commands: invitesCommandDefinitions },
+  { name: "Economía", commands: [...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions] },
+  { name: "Logros", commands: achievementsCommandDefinitions },
+  { name: "Bump", commands: bumpCommandDefinitions },
+  { name: "Alianzas", commands: alliancesCommandDefinitions },
+  { name: "Afiliaciones", commands: affiliationsCommandDefinitions },
+  { name: "Torneos", commands: tournamentsCommandDefinitions },
+  { name: "Boosters", commands: boostersCommandDefinitions },
+  { name: "Sorteos", commands: giveawaysCommandDefinitions },
+  { name: "Calendario", commands: calendarCommandDefinitions },
+  { name: "Roles temporales", commands: temporaryRolesCommandDefinitions },
+  { name: "Anti-estafas", commands: antiScamCommandDefinitions },
+  { name: "Reportes", commands: reportsCommandDefinitions },
+  { name: "Postulaciones", commands: applicationsCommandDefinitions },
+  { name: "Sugerencias", commands: suggestionsCommandDefinitions },
+  { name: "Encuestas", commands: pollsCommandDefinitions },
+  { name: "Confesiones", commands: confessionsCommandDefinitions },
+  { name: "Minijuegos", commands: minigamesCommandDefinitions },
+  { name: "AFK", commands: afkCommandDefinitions },
+  { name: "Inteligencia artificial", commands: aiCommandDefinitions },
+  { name: "Música", commands: musicCommandDefinitions },
+  { name: "Radio FM", commands: radioFmCommandDefinitions },
+  { name: "Copias de seguridad", commands: backupsCommandDefinitions },
+  { name: "Cumpleaños", commands: birthdaysCommandDefinitions },
+  { name: "Comandos personalizados", commands: customCommandsCommandDefinitions },
+  { name: "Diagnóstico", commands: diagnosticsCommandDefinitions },
+  { name: "Perfiles", commands: profilesCommandDefinitions },
+  { name: "Recordatorios", commands: remindersCommandDefinitions },
+  { name: "Publicaciones programadas", commands: scheduledPostsCommandDefinitions },
+  { name: "Estadísticas del equipo", commands: staffStatisticsCommandDefinitions },
+  { name: "Salas temporales", commands: temporaryVoiceCommandDefinitions },
+  { name: "Traducción", commands: translationCommandDefinitions }
+];
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildModeration, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildVoiceStates],
@@ -275,7 +325,7 @@ client.once("clientReady", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions, ...backupsCommandDefinitions, ...birthdaysCommandDefinitions, ...customCommandsCommandDefinitions, ...diagnosticsCommandDefinitions, ...profilesCommandDefinitions, ...remindersCommandDefinitions, ...scheduledPostsCommandDefinitions, ...staffStatisticsCommandDefinitions, ...temporaryVoiceCommandDefinitions, ...translationCommandDefinitions]);
+    await registerModerationCommands([...helpCommandDefinitions, ...helpModuleGroups.flatMap(module => module.commands)]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -634,6 +684,7 @@ client.once("clientReady", async (readyClient) => {
 client.on("raw", packet => handleDiscordRawPacket(packet));
 
 client.on("interactionCreate", (interaction) => {
+  void handleHelpInteraction(interaction, helpModuleGroups).catch(error => console.error("[AYUDA] Error procesando comando:", error));
   void handleTemporaryVoiceInteraction(interaction).catch(error => console.error("[SALAS TEMPORALES] Error procesando comando:",error));
   void handleTranslationInteraction(interaction).catch(error => console.error("[TRADUCCIÓN] Error procesando interacción:",error));
   void handleCommunityRoleInteraction(interaction);
