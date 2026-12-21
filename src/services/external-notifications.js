@@ -163,7 +163,6 @@ async function processSource(client,guild,source){
   if(!source?.enabled||!source.id||!source.feed_url||!source.channel_id)return;
   const xml=await fetchFeed(source.feed_url);
   const items=parseFeed(xml);
-  if(!items.length)return;
   const state=await pool.query(
     "INSERT INTO external_notifications_source_state (guild_id,source_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING source_id",
     [guild.id,source.id]
@@ -176,12 +175,16 @@ async function processSource(client,guild,source){
     return;
   }
   await pool.query("UPDATE external_notifications_source_state SET last_checked_at=NOW() WHERE guild_id=$1 AND source_id=$2",[guild.id,source.id]);
+  if(!items.length)return;
   for(const item of items.reverse()){
     const claim=await pool.query(\`
       INSERT INTO external_notifications_deliveries (guild_id,source_id,item_id,status,attempts)
       VALUES ($1,$2,$3,'pending',1)
       ON CONFLICT (guild_id,source_id,item_id) DO UPDATE SET status='pending',attempts=external_notifications_deliveries.attempts+1,last_error=NULL
-      WHERE external_notifications_deliveries.status='failed' AND external_notifications_deliveries.attempts<3
+      WHERE external_notifications_deliveries.attempts<3 AND (
+        external_notifications_deliveries.status='failed' OR
+        (external_notifications_deliveries.status='pending' AND external_notifications_deliveries.created_at<NOW()-INTERVAL '15 minutes')
+      )
       RETURNING item_id
     \`,[guild.id,source.id,item.id]);
     if(!claim.rowCount)continue;
@@ -211,6 +214,7 @@ export async function processExternalNotifications(client){
       }
     }
     await pool.query("DELETE FROM external_notifications_deliveries WHERE created_at < NOW()-INTERVAL '90 days'");
+    await pool.query("DELETE FROM external_notifications_source_state WHERE last_checked_at < NOW()-INTERVAL '90 days'");
     return {processed};
   }finally{processing=false;}
 }
