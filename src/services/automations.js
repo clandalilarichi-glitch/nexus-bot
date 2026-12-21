@@ -61,6 +61,7 @@ export async function syncAutomationConfigurations(client) {
       }
     }
     // Carga también las reglas persistidas si la fecha de CONTROL no ha cambiado.
+    await pool.query("DELETE FROM automations_cooldowns WHERE last_executed_at < NOW() - INTERVAL '30 days'");
     const rows = await pool.query("SELECT guild_id, enabled, rules FROM automations_settings");
     for (const row of rows.rows) {
       if (!client || client.guilds.cache.has(row.guild_id)) {
