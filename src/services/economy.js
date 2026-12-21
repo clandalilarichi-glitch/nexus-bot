@@ -57,7 +57,7 @@ export async function recordWeeklyMissionProgress({ guildId, userId, type, amoun
        SELECT $1, $2, $3, mission_key, LEAST($4, target),
               CASE WHEN LEAST($4, target) >= target THEN NOW() ELSE NULL END
        FROM economy_weekly_missions
-       WHERE guild_id = $1 AND week_key = $3 AND mission_type = $5
+       WHERE guild_id = $6 AND week_key = $3 AND mission_type = $5
        ON CONFLICT (guild_id, user_id, week_key, mission_key)
        DO UPDATE SET
          progress = LEAST(
@@ -73,7 +73,7 @@ export async function recordWeeklyMissionProgress({ guildId, userId, type, amoun
            THEN COALESCE(economy_mission_progress.completed_at, NOW())
            ELSE economy_mission_progress.completed_at END,
          updated_at = NOW()`,
-      [guildId, userId, weekKey, amount, type]
+      [guildId, userId, weekKey, amount, type, guildId]
     );
     await recordRpgMissionProgress({ guildId, userId, type, amount });
   } catch (error) {
