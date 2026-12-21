@@ -462,7 +462,6 @@ client.once("clientReady", async (readyClient) => {
   lotteryTimer.unref?.();
 
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
-  if (profilesSyncTimer) clearInterval(profilesSyncTimer);
   if (levelsAdminTimer) clearInterval(levelsAdminTimer);
   if (levelsDataTimer) clearInterval(levelsDataTimer);
   levelsSyncTimer = setInterval(() => {
@@ -697,6 +696,7 @@ async function shutdown(signal) {
   if (communitySyncTimer) clearInterval(communitySyncTimer);
   if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
+  if (profilesSyncTimer) clearInterval(profilesSyncTimer);
   if (ticketsSyncTimer) clearInterval(ticketsSyncTimer);
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
