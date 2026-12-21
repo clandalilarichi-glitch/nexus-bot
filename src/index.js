@@ -253,7 +253,6 @@ client.once("clientReady", async (readyClient) => {
   );
 
   await syncGlobalStats();
-  await initializeStarboardDatabase();
   await syncStarboardConfigurations();
   await syncPremiumEntitlements();
   await syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error));
