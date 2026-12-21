@@ -4,6 +4,7 @@ import {
   SlashCommandBuilder
 } from "discord.js";
 import { pool } from "../database/database.js";
+import { env } from "../config/env.js";
 import { applyEconomyTransaction } from "../database/economy.js";
 
 const DEFAULT_TIMEZONE = "Europe/Madrid";
@@ -210,7 +211,7 @@ export async function processBirthdays(client) {
     if (!guild) continue;
     const date = dateParts(settings.timezone || DEFAULT_TIMEZONE);
     const birthdays = await pool.query(
-      "SELECT user_id FROM birthdays_members WHERE guild_id = $1 AND month = $2 AND day = $3",
+      "SELECT user_id,is_public FROM birthdays_members WHERE guild_id = $1 AND month = $2 AND day = $3",
       [guild.id,date.month,date.day]
     );
     if (!birthdays.rowCount) continue;
@@ -246,7 +247,7 @@ export async function processBirthdays(client) {
             `,[guild.id,member.id,role.id,hours]);
           }
         }
-        if (channel?.isTextBased() && !channel.isDMBased()) {
+        if (birthday.is_public === true && channel?.isTextBased() && !channel.isDMBased()) {
           const embed = new EmbedBuilder()
             .setColor(0x9b59b6)
             .setTitle(renderMessage(settings.message_title,member,guild))
@@ -275,15 +276,23 @@ export async function processExpiredBirthdayRoles(client) {
   let removed = 0;
   for (const item of result.rows) {
     const guild = client.guilds.cache.get(item.guild_id);
+    let canDelete = true;
     if (guild) {
       const member = await guild.members.fetch(item.user_id).catch(() => null);
       const role = await guild.roles.fetch(item.role_id).catch(() => null);
       if (member && role && member.roles.cache.has(role.id)) {
-        await member.roles.remove(role,"NEXUS BOT · Fin del rol de cumpleaños").catch(error => console.warn("[CUMPLEAÑOS] No se pudo retirar el rol:",error?.message||error));
+        try {
+          await member.roles.remove(role,"NEXUS BOT · Fin del rol de cumpleaños");
+        } catch (error) {
+          canDelete = false;
+          console.warn("[CUMPLEAÑOS] No se pudo retirar el rol:",error?.message||error);
+        }
       }
     }
-    await pool.query("DELETE FROM birthdays_role_assignments WHERE guild_id=$1 AND user_id=$2 AND expires_at <= NOW()",[item.guild_id,item.user_id]);
-    removed++;
+    if (canDelete) {
+      await pool.query("DELETE FROM birthdays_role_assignments WHERE guild_id=$1 AND user_id=$2 AND expires_at <= NOW()",[item.guild_id,item.user_id]);
+      removed++;
+    }
   }
   return { removed };
 }
