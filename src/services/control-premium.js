@@ -141,8 +141,8 @@ export async function syncPremiumEntitlements() {
     }
 
     await db.query("COMMIT");
-    console.log(`[PREMIUM] Permisos sincronizados desde NEXUS CONTROL: ${entitlements.length} servidores.`);
-    return { success: true, count: entitlements.length };
+    console.log(`[PREMIUM] Sincronización completada: ${entitlements.length} entitlements activos de NEXUS CONTROL y ${permanentIds.length} servidores con Premium permanente (${permanentIds.join(", ")}).`);
+    return { success: true, count: entitlements.length, permanentCount: permanentIds.length };
   } catch (error) {
     if (db) await db.query("ROLLBACK").catch(() => {});
     console.error("[PREMIUM] No se pudieron sincronizar los permisos:", error);

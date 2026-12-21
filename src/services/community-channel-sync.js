@@ -89,8 +89,6 @@ export async function syncCommunityChannels(client) {
     const updated = Number(result.guildsUpdated ?? 0);
     if (updated > 0) {
       console.log(`[COMUNIDAD] Canales y roles actualizados en NEXUS CONTROL: ${updated} servidor(es).`);
-    } else {
-      console.log(`[COMUNIDAD] Canales y roles comprobados en NEXUS CONTROL: ${guilds.length} servidor(es), sin cambios; los datos ya estaban actualizados.`);
     }
     return { success: true, guildsUpdated: result.guildsUpdated ?? 0 };
   } catch (error) {
