@@ -35,7 +35,7 @@ async function canManage(interaction,settings){
  return allowed.some(id=>member?.roles?.cache?.has(id));
 }
 function localDateToUtc(value,timeZone){
- const match=/^(\\d{4})-(\\d{2})-(\\d{2}) (\\d{2}):(\\d{2})$/.exec(value||"");
+ const match=/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(value||"");
  if(!match)return null;
  const [,y,m,d,h,min]=match.map((v,i)=>i===0?v:Number(v));
  const year=Number(y),month=Number(m),day=Number(d),hour=Number(h),minute=Number(min);
