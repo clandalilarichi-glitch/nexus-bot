@@ -111,7 +111,7 @@ import { syncAiConfigurations } from "./services/ai-config-sync.js";
 import { initializeApiDatabase } from "./database/api.js";
 import { syncApiConfigurations } from "./services/api-config-sync.js";
 import { dispatchApiEvent } from "./services/api.js";
-import { backupsCommandDefinitions, handleBackupsInteraction } from "./services/backups.js";
+import { backupsCommandDefinitions, handleBackupsInteraction, syncBackupsConfigurations, processScheduledBackups } from "./services/backups.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -168,6 +168,8 @@ let votesSyncTimer = null;
 let afkSyncTimer = null;
 let aiSyncTimer = null;
 let apiSyncTimer = null;
+let backupsSyncTimer = null;
+let backupsTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
 let voiceActivityTimer = null;
@@ -290,6 +292,8 @@ client.once("clientReady", async (readyClient) => {
   await syncAfkConfigurations(readyClient);
   await syncAiConfigurations(readyClient);
   await syncApiConfigurations(readyClient);
+  await syncBackupsConfigurations(readyClient);
+  await processScheduledBackups(readyClient).catch(error => console.error("[COPIAS] Error en ejecución inicial:", error));
   await processVoteEvents(readyClient);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
@@ -373,6 +377,8 @@ client.once("clientReady", async (readyClient) => {
   if (afkSyncTimer) clearInterval(afkSyncTimer);
   if (aiSyncTimer) clearInterval(aiSyncTimer);
   if (apiSyncTimer) clearInterval(apiSyncTimer);
+  if (backupsSyncTimer) clearInterval(backupsSyncTimer);
+  if (backupsTimer) clearInterval(backupsTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
@@ -430,6 +436,12 @@ client.once("clientReady", async (readyClient) => {
   aiSyncTimer.unref?.();
   if (apiSyncTimer) clearInterval(apiSyncTimer);
   apiSyncTimer = setInterval(() => { void syncApiConfigurations(client); }, 60000);
+  if (backupsSyncTimer) clearInterval(backupsSyncTimer);
+  backupsSyncTimer = setInterval(() => { void syncBackupsConfigurations(client); }, 60000);
+  backupsSyncTimer.unref?.();
+  if (backupsTimer) clearInterval(backupsTimer);
+  backupsTimer = setInterval(() => { void processScheduledBackups(client).catch(error => console.error("[COPIAS] Error en programador:", error)); }, 60000);
+  backupsTimer.unref?.();
   apiSyncTimer.unref?.();
   afkSyncTimer.unref?.();
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
