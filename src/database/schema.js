@@ -691,6 +691,25 @@ export async function initializeDatabase() {
       new_code VARCHAR(32),
       changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS automations_settings (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      rules JSONB NOT NULL DEFAULT '[]'::JSONB,
+      control_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS automations_cooldowns (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      rule_id VARCHAR(40) NOT NULL,
+      user_id VARCHAR(20) NOT NULL,
+      last_executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, rule_id, user_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_automations_cooldowns_time
+      ON automations_cooldowns(last_executed_at);
   `);
 
   console.log("[POSTGRESQL] Esquema inicial preparado.");
