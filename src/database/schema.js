@@ -696,10 +696,15 @@ export async function initializeDatabase() {
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
       user_id VARCHAR(20) NOT NULL,
       biography VARCHAR(300) NOT NULL DEFAULT '',
+      custom_title VARCHAR(40) NOT NULL DEFAULT '',
+      accent_color VARCHAR(7) NOT NULL DEFAULT '#5865f2',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (guild_id, user_id)
     );
+
+    ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS custom_title VARCHAR(40) NOT NULL DEFAULT '';
+    ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS accent_color VARCHAR(7) NOT NULL DEFAULT '#5865f2';
 
     CREATE TABLE IF NOT EXISTS reputation_cooldowns (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
