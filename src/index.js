@@ -109,6 +109,8 @@ import { aiCommandDefinitions, handleAiInteraction } from "./services/ai.js";
 import { syncAiConfigurations } from "./services/ai-config-sync.js";
 import { initializeApiDatabase } from "./database/api.js";
 import { syncApiConfigurations } from "./services/api-config-sync.js";
+import { syncAutomationConfigurations } from "./services/automations-config-sync.js";
+import { dispatchAutomationEvent } from "./services/automations.js";
 import { dispatchApiEvent } from "./services/api.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
@@ -166,6 +168,7 @@ let votesSyncTimer = null;
 let afkSyncTimer = null;
 let aiSyncTimer = null;
 let apiSyncTimer = null;
+let automationsSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
 let voiceActivityTimer = null;
@@ -288,6 +291,7 @@ client.once("clientReady", async (readyClient) => {
   await syncAfkConfigurations(readyClient);
   await syncAiConfigurations(readyClient);
   await syncApiConfigurations(readyClient);
+  await syncAutomationConfigurations(readyClient);
   await processVoteEvents(readyClient);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
@@ -429,6 +433,9 @@ client.once("clientReady", async (readyClient) => {
   if (apiSyncTimer) clearInterval(apiSyncTimer);
   apiSyncTimer = setInterval(() => { void syncApiConfigurations(client); }, 60000);
   apiSyncTimer.unref?.();
+  if (automationsSyncTimer) clearInterval(automationsSyncTimer);
+  automationsSyncTimer = setInterval(() => { void syncAutomationConfigurations(client); }, 60000);
+  automationsSyncTimer.unref?.();
   afkSyncTimer.unref?.();
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
   votesSyncTimer.unref?.();
@@ -566,6 +573,9 @@ client.on("messageDelete", (message) => {
 });
 
 client.on("messageCreate", (message) => {
+  if (message.guild && !message.author.bot && !message.webhookId && !message.system) {
+    void dispatchAutomationEvent(client, "message.contains", { guild: message.guild, member: message.member, user: message.author, message, channelId: message.channelId });
+  }
   void handleAfkMessage(message);
   void awardMessageXp(message);
   void recordTicketActivity(message);
@@ -581,6 +591,10 @@ client.on("messageCreate", (message) => {
 });
 
 client.on("voiceStateUpdate", (oldState, newState) => {
+  if (oldState.channelId !== newState.channelId) {
+    const trigger = newState.channelId ? "voice.join" : oldState.channelId ? "voice.leave" : null;
+    if (trigger) void dispatchAutomationEvent(client, trigger, { guild: newState.guild || oldState.guild, member: newState.member || oldState.member, user: (newState.member || oldState.member)?.user, channelId: newState.channelId || oldState.channelId, oldState, newState });
+  }
   void handleRadioBotVoiceStateUpdate(oldState, newState, client).catch(error => console.error("[RADIO FM] Error revisando reconexión 24/7:", error));
   if (newState.channelId && (oldState.channelId !== newState.channelId || !oldState.channelId)) {
     void seedVoiceActivity(newState);
@@ -588,6 +602,7 @@ client.on("voiceStateUpdate", (oldState, newState) => {
 });
 
 client.on("guildMemberAdd", (member) => {
+  void dispatchAutomationEvent(client, "member.join", { guild: member.guild, member, user: member.user });
   void dispatchApiEvent("member.join", member.guild, { member: { id: member.id, username: member.user?.username || "", bot: Boolean(member.user?.bot) } });
   void logModerationMemberEvent(member, true);
   void handleInviteMemberAdd(member);
@@ -626,6 +641,7 @@ client.on("roleUpdate", (oldRole, newRole) => {
 });
 
 client.on("guildMemberRemove", (member) => {
+  void dispatchAutomationEvent(client, "member.leave", { guild: member.guild, member, user: member.user });
   void dispatchApiEvent("member.leave", member.guild, { member: { id: member.id, username: member.user?.username || "", bot: Boolean(member.user?.bot) } });
   void handleBoosterMemberRemove(member,client).catch(error => console.error("[BOOSTERS] Error cerrando boost al salir:",error));
   void logModerationMemberEvent(member, false);
