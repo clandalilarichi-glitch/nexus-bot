@@ -2,9 +2,9 @@ import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
 
 const PERMANENT_PREMIUM_GUILD_IDS = [
-  "1573108009683517562",
-  "1580645905869054167"
-];
+  "1557156491130175500",
+  env.nexusOfficialGuildId
+].filter((id) => /^\d{17,20}$/.test(id));
 
 const VALID_STATUSES = new Set([
   "trial",
@@ -23,7 +23,7 @@ function normalizeEntitlements(items) {
     if (
       !item ||
       typeof item.guildId !== "string" ||
-      !/^\\d{17,20}$/.test(item.guildId) ||
+      !/^\d{17,20}$/.test(item.guildId) ||
       !VALID_STATUSES.has(item.status)
     ) continue;
 
