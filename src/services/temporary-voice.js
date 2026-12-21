@@ -11,6 +11,7 @@ export const temporaryVoiceCommandDefinitions=[
   .addSubcommand(s=>s.setName("bloquear").setDescription("Impide que otros miembros entren en tu sala."))
   .addSubcommand(s=>s.setName("desbloquear").setDescription("Permite que otros miembros entren en tu sala."))
   .addSubcommand(s=>s.setName("expulsar").setDescription("Desconecta a un miembro de tu sala.").addUserOption(o=>o.setName("miembro").setDescription("Miembro que se desconectará.").setRequired(true)))
+  .addSubcommand(s=>s.setName("transferir").setDescription("Transfiere la propiedad de la sala (PREMIUM).").addUserOption(o=>o.setName("miembro").setDescription("Nuevo propietario conectado a la sala.").setRequired(true)))
   .toJSON()
 ];
 
@@ -68,6 +69,16 @@ export async function handleTemporaryVoiceInteraction(interaction){
    if(target.voice.channelId!==voiceChannel.id)return reply(interaction,"Miembro fuera de la sala","Ese miembro no está conectado a tu sala.",0xed4245);
    await target.voice.disconnect("Expulsado de una sala de voz temporal");
    return reply(interaction,"Miembro desconectado",`Se ha desconectado a **${target.user.tag}**.`);
+  }
+  if(sub==="transferir"){
+   const premium=await pool.query("SELECT premium_status FROM guild_settings WHERE guild_id=$1",[interaction.guildId]);
+   if(premium.rows[0]?.premium_status!=="premium_permanent")return reply(interaction,"Función PREMIUM","La transferencia de propiedad requiere NEXUS BOT PREMIUM permanente.",0xed4245);
+   const target=interaction.options.getMember("miembro");
+   if(!target||target.user.bot||target.voice.channelId!==voiceChannel.id)return reply(interaction,"Nuevo propietario no válido","El nuevo propietario debe ser un miembro humano conectado a esta sala.",0xed4245);
+   await voiceChannel.permissionOverwrites.edit(room.owner_id,{ManageChannels:false,MoveMembers:false,MuteMembers:false,DeafenMembers:false});
+   await voiceChannel.permissionOverwrites.edit(target.id,{ViewChannel:true,Connect:true,Speak:true,ManageChannels:true,MoveMembers:true,MuteMembers:true,DeafenMembers:true});
+   await pool.query("UPDATE temporary_voice_rooms SET owner_id=$3 WHERE guild_id=$1 AND channel_id=$2",[interaction.guildId,voiceChannel.id,target.id]);
+   return reply(interaction,"Propiedad transferida",`<@!${target.id}> es ahora propietario de la sala.`);
   }
  }catch(error){
   console.error("[SALAS TEMPORALES] Error al gestionar una sala:",error);
