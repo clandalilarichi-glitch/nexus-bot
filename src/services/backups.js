@@ -305,7 +305,9 @@ export async function handleBackupsInteraction(interaction) {
         "INSERT INTO guild_backups (guild_id, created_by, label, snapshot, size_bytes) VALUES ($1,$2,$3,$4::jsonb,$5) RETURNING id,label,created_at,snapshot",
         [guild.id, interaction.user.id, interaction.options.getString("nombre")?.trim() || "Copia manual", JSON.stringify(snapshot), sizeBytes]
       );
-      await trimHistory(guild.id, premium ? PREMIUM_HISTORY : FREE_HISTORY);
+      const preferences = await pool.query("SELECT retention_count FROM backups_settings WHERE guild_id = $1", [guild.id]);
+      const historyLimit = premium ? Number(preferences.rows[0]?.retention_count) || 5 : FREE_HISTORY;
+      await trimHistory(guild.id, historyLimit);
       await interaction.editReply({ embeds: [summaryEmbed(result.rows[0])] });
       return;
     }
