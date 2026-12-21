@@ -489,7 +489,6 @@ client.once("clientReady", async (readyClient) => {
   staffStatisticsSyncTimer = setInterval(() => { void syncStaffStatisticsConfigurations(); }, 60000);
   staffStatisticsSyncTimer.unref?.();
   if (statsSyncTimer) clearInterval(statsSyncTimer);
-  if (staffStatisticsSyncTimer) clearInterval(staffStatisticsSyncTimer);
   statsSyncTimer = setInterval(() => {
     void syncGlobalStats();
   }, STATS_SYNC_INTERVAL);
