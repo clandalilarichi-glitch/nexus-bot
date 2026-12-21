@@ -4,9 +4,9 @@ export async function applyRemindersControlConfig(guildId, config, updatedAt) {
   const timestamp = new Date(updatedAt);
   if (Number.isNaN(timestamp.getTime())) throw new TypeError("Fecha de configuración de Recordatorios no válida.");
   if (!config || typeof config.enabled !== "boolean" ||
-      (config.announcement_channel_id !== null && config.announcement_channel_id !== undefined && !/^\\d{17,20}$/.test(config.announcement_channel_id)) ||
+      (config.announcement_channel_id !== null && config.announcement_channel_id !== undefined && !/^\d{17,20}$/.test(config.announcement_channel_id)) ||
       !Array.isArray(config.staff_role_ids) || config.staff_role_ids.length > 30 ||
-      config.staff_role_ids.some(id => !/^\\d{17,20}$/.test(id)) ||
+      config.staff_role_ids.some(id => !/^\d{17,20}$/.test(id)) ||
       !Number.isInteger(config.free_user_limit) || config.free_user_limit < 1 || config.free_user_limit > 10 ||
       !Number.isInteger(config.premium_user_limit) || config.premium_user_limit < 10 || config.premium_user_limit > 100) {
     throw new TypeError("Configuración de Recordatorios no válida.");
