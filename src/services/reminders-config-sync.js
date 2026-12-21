@@ -7,7 +7,7 @@ function endpoint() {
   try {
     const url = new URL(env.controlStatsUrl);
     if (!url.pathname.endsWith("/api/internal/bot-stats")) return null;
-    url.pathname = url.pathname.replace(/\\/api\\/internal\\/bot-stats$/, "/api/internal/reminders-config");
+    url.pathname = url.pathname.replace(/\/api\/internal\/bot-stats$/, "/api/internal/reminders-config");
     url.search = ""; url.hash = "";
     return url.toString();
   } catch { return null; }
@@ -24,7 +24,7 @@ export async function syncRemindersConfigurations(client = null) {
     if (!Array.isArray(payload?.configs)) throw new Error("Respuesta de Recordatorios no válida.");
     let applied=0,skipped=0;
     for (const entry of payload.configs) {
-      if (!/^\\d{17,20}$/.test(entry?.guildId || "") || !entry.config || !entry.updatedAt ||
+      if (!/^\d{17,20}$/.test(entry?.guildId || "") || !entry.config || !entry.updatedAt ||
           (client && !client.guilds.cache.has(entry.guildId))) { skipped++; continue; }
       try { if (await applyRemindersControlConfig(entry.guildId,entry.config,entry.updatedAt)) applied++; else skipped++; }
       catch(error) { skipped++; console.error("[RECORDATORIOS] Configuración inválida para "+entry.guildId+":",error); }
