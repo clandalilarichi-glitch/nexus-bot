@@ -387,8 +387,6 @@ client.once("clientReady", async (readyClient) => {
   void processDueGiveaways(client);
   if (calendarTimer) clearInterval(calendarTimer);
   if (calendarSyncTimer) clearInterval(calendarSyncTimer);
-  if (remindersTimer) clearInterval(remindersTimer);
-  if (remindersSyncTimer) clearInterval(remindersSyncTimer);
   if (temporaryRolesTimer) clearInterval(temporaryRolesTimer);
   if (temporaryRolesSyncTimer) clearInterval(temporaryRolesSyncTimer);
   calendarTimer = setInterval(() => { void processCalendarEvents(client).catch(error => console.error("[CALENDARIO] Error en el programador:", error)); }, 30000);
