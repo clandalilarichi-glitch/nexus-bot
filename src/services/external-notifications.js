@@ -75,7 +75,8 @@ function isPublicAddress(address){
 
 async function resolveFeedUrl(raw){
   const url=new URL(raw);
-  if(url.protocol!=="https:"||url.username||url.password||(url.port&&url.port!=="443"))throw new Error("El feed debe utilizar HTTPS público.");
+  const sensitiveParameter=[...url.searchParams.keys()].some(key=>/(?:token|api[_-]?key|secret|auth|signature|access[_-]?token)/i.test(key));
+  if(url.protocol!=="https:"||url.username||url.password||(url.port&&url.port!=="443")||sensitiveParameter)throw new Error("El feed debe utilizar HTTPS público y no puede contener credenciales.");
   const host=url.hostname.toLowerCase();
   if(!host||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||isIP(host))throw new Error("El feed no puede apuntar a una dirección local o IP directa.");
   const addresses=await lookup(host,{all:true,verbatim:true});
