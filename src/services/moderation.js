@@ -62,7 +62,11 @@ export const moderationCommandDefinitions = [
 
 export async function registerModerationCommands(additionalCommands = []) {
   const rest = new REST({ version: "10" }).setToken(env.discordToken);
-  const commands = [...moderationCommandDefinitions, ...additionalCommands];
+  const commandsByName = new Map();
+  for (const command of [...moderationCommandDefinitions, ...additionalCommands]) {
+    if (command?.name) commandsByName.set(command.name, command);
+  }
+  const commands = [...commandsByName.values()];
   await rest.put(Routes.applicationCommands(env.clientId), { body: commands });
   console.log(`[NEXUS BOT] ${commands.length} comandos globales registrados.`);
 }
