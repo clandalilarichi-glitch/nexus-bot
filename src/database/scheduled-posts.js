@@ -21,13 +21,15 @@ export async function initializeScheduledPostsDatabase(){
    image_url TEXT,
    timezone VARCHAR(80) NOT NULL,
    scheduled_at TIMESTAMPTZ NOT NULL,
-   status VARCHAR(12) NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','published','cancelled','failed')),
+   status VARCHAR(12) NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','publishing','published','cancelled','failed')),
    posted_message_id VARCHAR(20),
    published_at TIMESTAMPTZ,
    last_error VARCHAR(500),
    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  ALTER TABLE scheduled_posts DROP CONSTRAINT IF EXISTS scheduled_posts_status_check;
+  ALTER TABLE scheduled_posts ADD CONSTRAINT scheduled_posts_status_check CHECK(status IN ('scheduled','publishing','published','cancelled','failed'));
   CREATE INDEX IF NOT EXISTS idx_scheduled_posts_due ON scheduled_posts(status,scheduled_at);
   CREATE INDEX IF NOT EXISTS idx_scheduled_posts_guild_history ON scheduled_posts(guild_id,status,scheduled_at DESC);
   CREATE INDEX IF NOT EXISTS idx_scheduled_posts_creator ON scheduled_posts(guild_id,created_by,status,scheduled_at DESC);
