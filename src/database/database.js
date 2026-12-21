@@ -2,6 +2,19 @@ import pg from "pg";
 import { env } from "../config/env.js";
 
 const { Pool } = pg;
+
+function getBotConnectionString(connectionString) {
+  try {
+    const url = new URL(connectionString);
+    if (url.hostname.endsWith(".neon.tech")) {
+      url.hostname = url.hostname.replace(/-pooler(?=\.)/, "");
+    }
+    return url.toString();
+  } catch {
+    return connectionString;
+  }
+}
+
 const sharedPoolOptions = {
   connectionString: env.databaseUrl,
   idleTimeoutMillis: 30000,
@@ -9,15 +22,17 @@ const sharedPoolOptions = {
   ssl: { rejectUnauthorized: false }
 };
 
-// BOT tables live in their own schema so similarly named CONTROL tables
-// in public can coexist without collisions.
+// The BOT pool uses Neon’s direct endpoint because its startup search_path
+// must remain reliable. Neon’s pooled endpoint uses transaction-mode PgBouncer,
+// which does not support arbitrary session state consistently.
 export const pool = new Pool({
   ...sharedPoolOptions,
+  connectionString: getBotConnectionString(env.databaseUrl),
   max: 10,
   options: "-c search_path=nexus_bot,public"
 });
 
-// CONTROL's shared storage remains in public and is initialized independently.
+// CONTROL keeps the pooled endpoint and its shared tables in public.
 export const controlPool = new Pool({
   ...sharedPoolOptions,
   max: 3
@@ -25,7 +40,7 @@ export const controlPool = new Pool({
 
 for (const [name, targetPool] of [["BOT", pool], ["CONTROL", controlPool]]) {
   targetPool.on("error", (error) => {
-    console.error(`[POSTGRESQL] Error en pool ${name}:`, error);
+    console.error("[POSTGRESQL] Error en pool " + name + ":", error);
   });
 }
 
