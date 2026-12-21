@@ -9,6 +9,7 @@ import {
   connectDatabase
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
+import { initializeTranslationDatabase } from "./database/translation.js";
 import { initializeAudioDatabase } from "./database/audio.js";
 import { initializeAlliancesDatabase } from "./database/alliances.js";
 import { initializeAffiliationsDatabase } from "./database/affiliations.js";
@@ -106,6 +107,8 @@ import { afkCommandDefinitions, handleAfkInteraction, handleAfkMessage } from ".
 import { syncAfkConfigurations } from "./services/afk-config-sync.js";
 import { initializeAiDatabase } from "./database/ai.js";
 import { aiCommandDefinitions, handleAiInteraction } from "./services/ai.js";
+import { translationCommandDefinitions, handleTranslationInteraction } from "./services/translation.js";
+import { syncTranslationConfigurations } from "./services/translation-config-sync.js";
 import { syncAiConfigurations } from "./services/ai-config-sync.js";
 import { initializeApiDatabase } from "./database/api.js";
 import { syncApiConfigurations } from "./services/api-config-sync.js";
@@ -165,6 +168,7 @@ let minigamesSyncTimer = null;
 let votesSyncTimer = null;
 let afkSyncTimer = null;
 let aiSyncTimer = null;
+let translationSyncTimer = null;
 let apiSyncTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
@@ -224,7 +228,7 @@ client.once("clientReady", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...translationCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -287,6 +291,7 @@ client.once("clientReady", async (readyClient) => {
   await syncVotesConfigurations();
   await syncAfkConfigurations(readyClient);
   await syncAiConfigurations(readyClient);
+  await syncTranslationConfigurations(readyClient);
   await syncApiConfigurations(readyClient);
   await processVoteEvents(readyClient);
   await initializeInviteTracking(readyClient);
@@ -370,6 +375,7 @@ client.once("clientReady", async (readyClient) => {
   if (votesSyncTimer) clearInterval(votesSyncTimer);
   if (afkSyncTimer) clearInterval(afkSyncTimer);
   if (aiSyncTimer) clearInterval(aiSyncTimer);
+  if (translationSyncTimer) clearInterval(translationSyncTimer);
   if (apiSyncTimer) clearInterval(apiSyncTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
@@ -425,6 +431,9 @@ client.once("clientReady", async (readyClient) => {
   void processCalendarEvents(client).catch(error => console.error("[CALENDARIO] Error en el programador inicial:", error));
   afkSyncTimer = setInterval(() => { void syncAfkConfigurations(client); }, 60000);
   aiSyncTimer = setInterval(() => { void syncAiConfigurations(client); }, 60000);
+  if (translationSyncTimer) clearInterval(translationSyncTimer);
+  translationSyncTimer = setInterval(() => { void syncTranslationConfigurations(client); }, 60000);
+  translationSyncTimer.unref?.();
   aiSyncTimer.unref?.();
   if (apiSyncTimer) clearInterval(apiSyncTimer);
   apiSyncTimer = setInterval(() => { void syncApiConfigurations(client); }, 60000);
@@ -491,6 +500,7 @@ client.once("clientReady", async (readyClient) => {
 client.on("raw", packet => handleDiscordRawPacket(packet));
 
 client.on("interactionCreate", (interaction) => {
+  void handleTranslationInteraction(interaction).catch(error => console.error("[TRADUCCIÓN] Error procesando interacción:",error));
   void handleCommunityRoleInteraction(interaction);
   void handleVerificationInteraction(interaction);
   void handleLevelsInteraction(interaction);
@@ -742,6 +752,7 @@ async function start() {
   try {
     await connectDatabase();
     await initializeDatabase();
+    await initializeTranslationDatabase();
     await initializeAudioDatabase();
     await initializeAlliancesDatabase();
     await initializeAffiliationsDatabase();
