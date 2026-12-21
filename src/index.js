@@ -9,6 +9,7 @@ import {
   connectDatabase
 } from "./database/database.js";
 import { initializeDatabase } from "./database/schema.js";
+import { initializeExternalNotificationsDatabase } from "./database/external-notifications.js";
 import { initializeAudioDatabase } from "./database/audio.js";
 import { initializeAlliancesDatabase } from "./database/alliances.js";
 import { initializeAffiliationsDatabase } from "./database/affiliations.js";
@@ -110,6 +111,7 @@ import { syncAiConfigurations } from "./services/ai-config-sync.js";
 import { initializeApiDatabase } from "./database/api.js";
 import { syncApiConfigurations } from "./services/api-config-sync.js";
 import { dispatchApiEvent } from "./services/api.js";
+import { syncExternalNotificationsConfigurations, processExternalNotifications } from "./services/external-notifications.js";
 import { syncVotesConfigurations } from "./services/votes-config-sync.js";
 import {
   handleCommunityMemberAdd,
@@ -166,6 +168,8 @@ let votesSyncTimer = null;
 let afkSyncTimer = null;
 let aiSyncTimer = null;
 let apiSyncTimer = null;
+let externalNotificationsSyncTimer = null;
+let externalNotificationsTimer = null;
 let moderationSyncTimer = null;
 let temporaryBanTimer = null;
 let voiceActivityTimer = null;
@@ -288,6 +292,8 @@ client.once("clientReady", async (readyClient) => {
   await syncAfkConfigurations(readyClient);
   await syncAiConfigurations(readyClient);
   await syncApiConfigurations(readyClient);
+  await syncExternalNotificationsConfigurations(readyClient);
+  await processExternalNotifications(readyClient).catch(error => console.error("[NOTIFICACIONES EXTERNAS] Error inicial:",error));
   await processVoteEvents(readyClient);
   await initializeInviteTracking(readyClient);
   await refreshVanityProgress(readyClient);
@@ -371,6 +377,8 @@ client.once("clientReady", async (readyClient) => {
   if (afkSyncTimer) clearInterval(afkSyncTimer);
   if (aiSyncTimer) clearInterval(aiSyncTimer);
   if (apiSyncTimer) clearInterval(apiSyncTimer);
+  if (externalNotificationsSyncTimer) clearInterval(externalNotificationsSyncTimer);
+  if (externalNotificationsTimer) clearInterval(externalNotificationsTimer);
   if (giveawaysTimer) clearInterval(giveawaysTimer);
   giveawaysTimer = setInterval(() => { void processDueGiveaways(client); }, 30000);
   if (giveawaysConfigSyncTimer) clearInterval(giveawaysConfigSyncTimer);
@@ -428,6 +436,12 @@ client.once("clientReady", async (readyClient) => {
   aiSyncTimer.unref?.();
   if (apiSyncTimer) clearInterval(apiSyncTimer);
   apiSyncTimer = setInterval(() => { void syncApiConfigurations(client); }, 60000);
+  if (externalNotificationsSyncTimer) clearInterval(externalNotificationsSyncTimer);
+  externalNotificationsSyncTimer = setInterval(() => { void syncExternalNotificationsConfigurations(client); }, 60000);
+  externalNotificationsSyncTimer.unref?.();
+  if (externalNotificationsTimer) clearInterval(externalNotificationsTimer);
+  externalNotificationsTimer = setInterval(() => { void processExternalNotifications(client).catch(error => console.error("[NOTIFICACIONES EXTERNAS] Error en el programador:",error)); }, 5 * 60 * 1000);
+  externalNotificationsTimer.unref?.();
   apiSyncTimer.unref?.();
   afkSyncTimer.unref?.();
   votesSyncTimer = setInterval(() => { void processVoteEvents(client); }, 30000);
@@ -742,6 +756,7 @@ async function start() {
   try {
     await connectDatabase();
     await initializeDatabase();
+    await initializeExternalNotificationsDatabase();
     await initializeAudioDatabase();
     await initializeAlliancesDatabase();
     await initializeAffiliationsDatabase();
