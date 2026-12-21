@@ -350,7 +350,7 @@ function backupsEndpoint() {
   try {
     const url = new URL(configured);
     if (!url.pathname.endsWith("/api/internal/bot-stats")) return null;
-    url.pathname = url.pathname.replace(/\\/api\\/internal\\/bot-stats$/, "/api/internal/backups-config");
+    url.pathname = url.pathname.slice(0, -"/api/internal/bot-stats".length) + "/api/internal/backups-config";
     url.search = "";
     url.hash = "";
     return url.toString();
@@ -368,7 +368,7 @@ export async function syncBackupsConfigurations(client) {
     if (!Array.isArray(data?.configs)) throw new Error("Configuración de Copias no válida.");
     let applied = 0;
     for (const item of data.configs) {
-      if (!/^\\d{17,20}$/.test(item?.guildId || "") || !item.config || !item.updatedAt) continue;
+      if (!/^[0-9]{17,20}$/.test(item?.guildId || "") || !item.config || !item.updatedAt) continue;
       if (client && !client.guilds.cache.has(item.guildId)) continue;
       const config = item.config;
       const updated = await pool.query(`
