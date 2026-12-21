@@ -45,7 +45,7 @@ import {
 import { publishGlobalStats } from "./services/control-stats.js";
 import { syncPremiumEntitlements } from "./services/control-premium.js";
 import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleCommunityRoleReactionRemove } from "./services/community-role-interactions.js";
-import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, processExpiredTemporaryBans } from "./services/moderation.js";
+import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, logDiscordAuditEntry, processExpiredTemporaryBans } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
 import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
@@ -118,7 +118,7 @@ import {
 } from "./services/community-events.js";
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildVoiceStates],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildModeration, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildVoiceStates],
   partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User]
 });
 
@@ -667,6 +667,12 @@ client.on("channelCreate", channel => {
 client.on("channelDelete", channel => {
   if (channel.guild) void dispatchApiEvent("channel.delete", channel.guild, { channel: { id: channel.id, name: channel.name, type: channel.type } });
 });
+client.on("guildAuditLogEntryCreate", (entry, guild) => {
+  void logDiscordAuditEntry(entry, guild).catch(error => {
+    console.error("[AUDITORÍA] Error registrando una acción de Discord:", error);
+  });
+});
+
 client.on("roleCreate", role => {
   void dispatchApiEvent("role.create", role.guild, { role: { id: role.id, name: role.name, color: role.hexColor } });
 });
