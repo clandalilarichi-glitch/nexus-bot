@@ -94,5 +94,9 @@ export const env = Object.freeze({
   lavalinkNodes: resolveLavalinkNodes(),
   lavalinkClientName: process.env.LAVALINK_CLIENT_NAME?.trim() || "NEXUS-BOT/1.0",
   controlMusicConfigUrl: process.env.CONTROL_MUSIC_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/music-config",
-  controlRadioFmConfigUrl: process.env.CONTROL_RADIO_FM_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/radio-fm-config"
+  controlRadioFmConfigUrl: process.env.CONTROL_RADIO_FM_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/radio-fm-config",
+  staffStatisticsConfigUrl: process.env.CONTROL_STAFF_STATISTICS_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/staff-statistics-config",
+  starboardConfigUrl: process.env.CONTROL_STARBOARD_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/starboard-config",
+  temporaryVoiceConfigUrl: process.env.CONTROL_TEMPORARY_VOICE_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/temporary-voice-config",
+  translationConfigUrl: process.env.CONTROL_TRANSLATION_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/translation-config"
 });

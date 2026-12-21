@@ -4,7 +4,8 @@ import {
   REST,
   Routes,
   SlashCommandBuilder,
-  EmbedBuilder
+  EmbedBuilder,
+  AuditLogEvent
 } from "discord.js";
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
@@ -557,4 +558,122 @@ export async function handleModerationInteraction(interaction) {
   }
   if (!["warn", "kick", "timeout", "ban", "tempban", "unban"].includes(interaction.commandName)) return;
   await handleModerationCommand(interaction);
+}
+
+
+const AUDIT_ACTION_LABELS = {
+  GuildUpdate: "Configuración del servidor modificada",
+  ChannelCreate: "Canal creado",
+  ChannelUpdate: "Canal modificado",
+  ChannelDelete: "Canal eliminado",
+  ChannelOverwriteCreate: "Permiso de canal creado",
+  ChannelOverwriteUpdate: "Permiso de canal modificado",
+  ChannelOverwriteDelete: "Permiso de canal eliminado",
+  MemberKick: "Miembro expulsado",
+  MemberPrune: "Poda de miembros",
+  MemberBanAdd: "Miembro baneado",
+  MemberBanRemove: "Baneo retirado",
+  MemberUpdate: "Miembro modificado",
+  MemberRoleUpdate: "Roles de miembro modificados",
+  MemberMove: "Miembro movido de canal de voz",
+  MemberDisconnect: "Miembro desconectado de voz",
+  BotAdd: "Bot añadido",
+  RoleCreate: "Rol creado",
+  RoleUpdate: "Rol modificado",
+  RoleDelete: "Rol eliminado",
+  InviteCreate: "Invitación creada",
+  InviteUpdate: "Invitación modificada",
+  InviteDelete: "Invitación eliminada",
+  WebhookCreate: "Webhook creado",
+  WebhookUpdate: "Webhook modificado",
+  WebhookDelete: "Webhook eliminado",
+  EmojiCreate: "Emoji creado",
+  EmojiUpdate: "Emoji modificado",
+  EmojiDelete: "Emoji eliminado",
+  MessageDelete: "Mensaje eliminado por moderación",
+  MessageBulkDelete: "Mensajes eliminados en bloque",
+  MessagePin: "Mensaje fijado",
+  MessageUnpin: "Mensaje desfijado",
+  IntegrationCreate: "Integración añadida",
+  IntegrationUpdate: "Integración modificada",
+  IntegrationDelete: "Integración eliminada",
+  StageInstanceCreate: "Escenario creado",
+  StageInstanceUpdate: "Escenario modificado",
+  StageInstanceDelete: "Escenario eliminado",
+  StickerCreate: "Sticker creado",
+  StickerUpdate: "Sticker modificado",
+  StickerDelete: "Sticker eliminado",
+  GuildScheduledEventCreate: "Evento programado creado",
+  GuildScheduledEventUpdate: "Evento programado modificado",
+  GuildScheduledEventDelete: "Evento programado eliminado",
+  ThreadCreate: "Hilo creado",
+  ThreadUpdate: "Hilo modificado",
+  ThreadDelete: "Hilo eliminado",
+  ApplicationCommandPermissionUpdate: "Permisos de comandos modificados",
+  AutoModerationRuleCreate: "Regla de automoderación creada",
+  AutoModerationRuleUpdate: "Regla de automoderación modificada",
+  AutoModerationRuleDelete: "Regla de automoderación eliminada",
+  AutoModerationBlockMessage: "Mensaje bloqueado por automoderación",
+  AutoModerationFlagToChannel: "Incidencia enviada a canal por automoderación",
+  AutoModerationUserCommunicationDisabled: "Usuario restringido por automoderación",
+  CreatorMonetizationRequestCreated: "Solicitud de monetización creada",
+  CreatorMonetizationTermsAccepted: "Términos de monetización aceptados",
+  OnboardingPromptCreate: "Pregunta de bienvenida creada",
+  OnboardingPromptUpdate: "Pregunta de bienvenida modificada",
+  OnboardingPromptDelete: "Pregunta de bienvenida eliminada",
+  OnboardingCreate: "Configuración de bienvenida creada",
+  OnboardingUpdate: "Configuración de bienvenida modificada",
+  HomeSettingsCreate: "Configuración de inicio creada",
+  HomeSettingsUpdate: "Configuración de inicio modificada",
+  VoiceChannelStatusCreate: "Estado de canal de voz creado",
+  VoiceChannelStatusDelete: "Estado de canal de voz eliminado",
+  SoundboardSoundCreate: "Sonido de soundboard creado",
+  SoundboardSoundUpdate: "Sonido de soundboard modificado",
+  SoundboardSoundDelete: "Sonido de soundboard eliminado",
+  GuildSoundboardSoundCreate: "Sonido del servidor creado",
+  GuildSoundboardSoundUpdate: "Sonido del servidor modificado",
+  GuildSoundboardSoundDelete: "Sonido del servidor eliminado"
+};
+
+function auditValue(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "string") return value.length > 850 ? value.slice(0, 847) + "…" : value;
+  if (typeof value === "object") {
+    try {
+      const serialized = JSON.stringify(value);
+      return serialized.length > 850 ? serialized.slice(0, 847) + "…" : serialized;
+    } catch { return "[dato no disponible]"; }
+  }
+  return String(value);
+}
+
+export async function logDiscordAuditEntry(entry, guild) {
+  if (!entry || !guild) return;
+  const actionName = Object.entries(AuditLogEvent).find(([, value]) => value === entry.action)?.[0] || "Acción de Discord";
+  const label = AUDIT_ACTION_LABELS[actionName] || ("Acción de auditoría: " + actionName);
+  const target = entry.target;
+  const executor = entry.executor;
+  const changes = Array.isArray(entry.changes) ? entry.changes : [];
+  const fields = [
+    { name: "Acción", value: label.slice(0, 1024), inline: false },
+    { name: "Ejecutor", value: executor ? (executor.tag || executor.username || executor.id) + " (" + executor.id + ")" : "Discord no ha facilitado el ejecutor", inline: true },
+    { name: "Objetivo", value: target ? ((target.name || target.tag || target.username || "Elemento") + " (" + target.id + ")").slice(0, 1024) : "No disponible", inline: true }
+  ];
+  if (entry.reason) fields.push({ name: "Motivo", value: auditValue(entry.reason), inline: false });
+  for (const change of changes.slice(0, 8)) {
+    const key = String(change.key || "Cambio").replaceAll("_", " ");
+    fields.push({
+      name: key.slice(0, 256),
+      value: ("Antes: " + auditValue(change.old) + "\nDespués: " + auditValue(change.new)).slice(0, 1024),
+      inline: false
+    });
+  }
+  const embed = new EmbedBuilder()
+    .setColor(0x5865F2)
+    .setTitle("NEXUS BOT · Registro de auditoría")
+    .setDescription(label)
+    .addFields(fields)
+    .setFooter({ text: guild.name + " · Auditoría de Discord" })
+    .setTimestamp(entry.createdAt || new Date());
+  await publishModerationLog(guild, embed, "security_events");
 }

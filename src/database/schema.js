@@ -684,6 +684,26 @@ export async function initializeDatabase() {
     );
     CREATE INDEX IF NOT EXISTS idx_partner_events_history ON partner_events(partner_id,created_at DESC);
 
+    CREATE TABLE IF NOT EXISTS profiles_settings (
+      reputation_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    CREATE TABLE IF NOT EXISTS member_profiles (
+      biography VARCHAR(300) NOT NULL DEFAULT '',
+      custom_title VARCHAR(40) NOT NULL DEFAULT '',
+      accent_color VARCHAR(7) NOT NULL DEFAULT '#5865f2',
+    ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS custom_title VARCHAR(40) NOT NULL DEFAULT '';
+    ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS accent_color VARCHAR(7) NOT NULL DEFAULT '#5865f2';
+    CREATE TABLE IF NOT EXISTS reputation_cooldowns (
+      giver_id VARCHAR(20) NOT NULL,
+      last_given_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, giver_id)
+    CREATE TABLE IF NOT EXISTS reputation_events (
+      receiver_id VARCHAR(20) NOT NULL,
+      reason VARCHAR(200) NOT NULL,
+      CHECK (giver_id <> receiver_id)
+    CREATE INDEX IF NOT EXISTS idx_reputation_events_receiver
+      ON reputation_events(guild_id, receiver_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_reputation_events_giver
+      ON reputation_events(guild_id, giver_id, created_at DESC);
     CREATE TABLE IF NOT EXISTS vanity_change_logs (
       id BIGSERIAL PRIMARY KEY,
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
@@ -691,6 +711,14 @@ export async function initializeDatabase() {
       new_code VARCHAR(32),
       changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS automations_settings (
+      rules JSONB NOT NULL DEFAULT '[]'::JSONB,
+    CREATE TABLE IF NOT EXISTS automations_cooldowns (
+      rule_id VARCHAR(40) NOT NULL,
+      last_executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, rule_id, user_id)
+    CREATE INDEX IF NOT EXISTS idx_automations_cooldowns_time
+      ON automations_cooldowns(last_executed_at);
   `);
 
   console.log("[POSTGRESQL] Esquema inicial preparado.");
