@@ -121,7 +121,8 @@ async function listPosts(interaction,settings,history=false){
  const manager=await canManage(interaction,settings);
  if(history&&!manager)return replyEmbed(interaction,{content:"Solo el equipo autorizado puede consultar el historial del servidor.",ephemeral:true});
  const status=history?"":"AND status='scheduled'";
- const result=await pool.query("SELECT id,title,channel_id,scheduled_at,status,created_by FROM scheduled_posts WHERE guild_id=$1 "+status+(manager?"":" AND created_by=$2")+" ORDER BY scheduled_at DESC LIMIT 15",
+ const limit=(await isPremium(interaction.guildId))?50:15;
+ const result=await pool.query("SELECT id,title,channel_id,scheduled_at,status,created_by FROM scheduled_posts WHERE guild_id=$1 "+status+(manager?"":" AND created_by=$2")+" ORDER BY scheduled_at DESC LIMIT "+limit,
  manager?[interaction.guildId]:[interaction.guildId,interaction.user.id]);
  if(!result.rows.length)return replyEmbed(interaction,{content:history?"Todavía no hay publicaciones en el historial.":"No hay publicaciones pendientes.",ephemeral:true});
  const lines=result.rows.map(row=>{
