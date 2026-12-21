@@ -62,7 +62,7 @@ import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleC
 import { staffStatisticsCommandDefinitions, handleStaffStatisticsInteraction } from "./services/staff-statistics.js";
 import { syncStaffStatisticsConfigurations } from "./services/staff-statistics-config-sync.js";
 import { handleHelpInteraction, helpCommandDefinitions } from "./services/help.js";
-import { handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, logDiscordAuditEntry, processExpiredTemporaryBans } from "./services/moderation.js";
+import { moderationCommandDefinitions, handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, logDiscordAuditEntry, processExpiredTemporaryBans } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
 import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
@@ -151,7 +151,18 @@ import {
 } from "./services/community-events.js";
 
 const helpModuleGroups = [
-  { name: "Moderación y seguridad", commands: [] },
+  { name: "Moderación y seguridad", commands: moderationCommandDefinitions },
+  { name: "Comunidad", commands: [] },
+  { name: "Verificación", commands: [] },
+  { name: "Starboard", commands: [] },
+  { name: "Socios", commands: [] },
+  { name: "Anti-spam", commands: [] },
+  { name: "Anti-raid", commands: [] },
+  { name: "Automatizaciones", commands: [] },
+  { name: "API", commands: [] },
+  { name: "Notificaciones externas", commands: [] },
+  { name: "Votos", commands: [] },
+  { name: "Panel web", commands: [] },
   { name: "Niveles y experiencia", commands: levelsCommandDefinitions },
   { name: "Tickets", commands: ticketsCommandDefinitions },
   { name: "Invitaciones", commands: invitesCommandDefinitions },
