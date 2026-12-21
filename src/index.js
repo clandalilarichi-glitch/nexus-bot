@@ -592,8 +592,10 @@ client.on("messageCreate", (message) => {
 
 client.on("voiceStateUpdate", (oldState, newState) => {
   if (oldState.channelId !== newState.channelId) {
-    const trigger = newState.channelId ? "voice.join" : oldState.channelId ? "voice.leave" : null;
-    if (trigger) void dispatchAutomationEvent(client, trigger, { guild: newState.guild || oldState.guild, member: newState.member || oldState.member, user: (newState.member || oldState.member)?.user, channelId: newState.channelId || oldState.channelId, oldState, newState });
+    const member = newState.member || oldState.member;
+    const guild = newState.guild || oldState.guild;
+    if (oldState.channelId) void dispatchAutomationEvent(client, "voice.leave", { guild, member, user: member?.user, channelId: oldState.channelId, oldState, newState });
+    if (newState.channelId) void dispatchAutomationEvent(client, "voice.join", { guild, member, user: member?.user, channelId: newState.channelId, oldState, newState });
   }
   void handleRadioBotVoiceStateUpdate(oldState, newState, client).catch(error => console.error("[RADIO FM] Error revisando reconexión 24/7:", error));
   if (newState.channelId && (oldState.channelId !== newState.channelId || !oldState.channelId)) {
