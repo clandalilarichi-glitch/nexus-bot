@@ -107,7 +107,10 @@ export async function handleStaffStatisticsInteraction(interaction) {
     return;
   }
   const config = configurations.get(interaction.guildId) || { enabled: true, staffRoleIds: [] };
-  if (!config.enabled) {\n    await interaction.reply({ embeds: [statsEmbed("Módulo desactivado", "Activa Estadísticas del staff desde NEXUS CONTROL.", 0xe0a12b)], ephemeral: true });\n    return;\n  }\n  if (!canViewStatistics(interaction, config)) {
+  if (!config.enabled) {
+    await interaction.reply({ embeds: [statsEmbed("Módulo desactivado", "Activa Estadísticas del staff desde NEXUS CONTROL.", 0xe0a12b)], ephemeral: true });
+    return;
+  }\n  if (!canViewStatistics(interaction, config)) {
     await interaction.reply({ embeds: [statsEmbed("Acceso restringido", "Necesitas ser propietario, administrador o disponer de permisos de gestión/moderación para consultar estas estadísticas.", 0xe05252)], ephemeral: true });
     return;
   }
