@@ -47,7 +47,13 @@ function nextOccurrence(date,recurrence){
   const next=new Date(date);
   if(recurrence==="daily") next.setUTCDate(next.getUTCDate()+1);
   else if(recurrence==="weekly") next.setUTCDate(next.getUTCDate()+7);
-  else if(recurrence==="monthly") next.setUTCMonth(next.getUTCMonth()+1);
+  else if(recurrence==="monthly") {
+    const day=next.getUTCDate();
+    next.setUTCDate(1);
+    next.setUTCMonth(next.getUTCMonth()+1);
+    const lastDay=new Date(Date.UTC(next.getUTCFullYear(),next.getUTCMonth()+1,0)).getUTCDate();
+    next.setUTCDate(Math.min(day,lastDay));
+  }
   return next;
 }
 function reminderEmbed(row,personal=false){
@@ -132,8 +138,9 @@ export async function processDueReminders(client){
   if(processing) return {skipped:true};
   processing=true;
   let sent=0,failed=0;
-  const db=await pool.connect();
+  let db;
   try{
+    db=await pool.connect();
     await db.query("BEGIN");
     const due=await db.query(
       "SELECT * FROM reminders WHERE status='pending' AND due_at<=NOW() ORDER BY due_at ASC LIMIT 50 FOR UPDATE SKIP LOCKED"
@@ -171,5 +178,5 @@ export async function processDueReminders(client){
   }catch(error){
     await db.query("ROLLBACK").catch(()=>{});
     throw error;
-  }finally{db.release();processing=false;}
+  }finally{db?.release();processing=false;}
 }
