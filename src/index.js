@@ -35,6 +35,7 @@ import { economyRpgPetGameCommandDefinitions, handleEconomyRpgPetGameInteraction
 import { economyRpgRankingCommandDefinitions, handleEconomyRpgRankingInteraction } from "./services/economy-rpg-rankings.js";
 import { economyRpgStallCommandDefinitions, handleEconomyRpgStallInteraction } from "./services/economy-rpg-stalls.js";
 import { achievementsCommandDefinitions, handleAchievementsInteraction } from "./services/achievements.js";
+import { profilesCommandDefinitions, handleProfilesInteraction } from "./services/profiles.js";
 import { processVoiceActivityRewards, rewardChatActivity, seedVoiceActivity } from "./services/economy-activity.js";
 import { processRoleSalaryPayments } from "./services/economy-salaries.js";
 import {
@@ -52,6 +53,7 @@ import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/ant
 import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } from "./services/levels.js";
 import { syncCommunityConfigurations } from "./services/community-config-sync.js";
 import { syncLevelsConfigurations } from "./services/levels-config-sync.js";
+import { syncProfilesConfigurations } from "./services/profiles-config-sync.js";
 import { processLevelsAdminActions } from "./services/levels-admin-sync.js";
 import { processLevelsDataRequests } from "./services/levels-data-sync.js";
 import { syncTicketsConfigurations } from "./services/tickets-config-sync.js";
@@ -130,6 +132,7 @@ let premiumSyncTimer = null;
 let communitySyncTimer = null;
 let communityChannelsSyncTimer = null;
 let levelsSyncTimer = null;
+let profilesSyncTimer = null;
 let levelsAdminTimer = null;
 let levelsDataTimer = null;
 let ticketsSyncTimer = null;
@@ -224,7 +227,7 @@ client.once("clientReady", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
+    await registerModerationCommands([...levelsCommandDefinitions, ...ticketsCommandDefinitions, ...invitesCommandDefinitions, ...economyCommandDefinitions, ...economyExtraCommandDefinitions, ...economyCasinoCommandDefinitions, ...economyRpgActivityCommandDefinitions, ...economyRpgProfessionCommandDefinitions, ...economyRpgMarketCommandDefinitions, ...economyPetCommandDefinitions, ...economyRpgCommunityCommandDefinitions, ...economyRpgItemsCommandDefinitions, ...economyRpgBossCommandDefinitions, ...economyRpgRaceCommandDefinitions, ...economyLotteryCommandDefinitions, ...economyRpgPetGameCommandDefinitions, ...economyRpgRankingCommandDefinitions, ...economyRpgStallCommandDefinitions, ...achievementsCommandDefinitions, ...profilesCommandDefinitions, ...bumpCommandDefinitions, ...alliancesCommandDefinitions, ...affiliationsCommandDefinitions, ...tournamentsCommandDefinitions, ...boostersCommandDefinitions, ...giveawaysCommandDefinitions, ...calendarCommandDefinitions, ...temporaryRolesCommandDefinitions, ...antiScamCommandDefinitions, ...reportsCommandDefinitions, ...applicationsCommandDefinitions, ...suggestionsCommandDefinitions, ...pollsCommandDefinitions, ...confessionsCommandDefinitions, ...minigamesCommandDefinitions, ...afkCommandDefinitions, ...aiCommandDefinitions, ...musicCommandDefinitions, ...radioFmCommandDefinitions]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -253,6 +256,7 @@ client.once("clientReady", async (readyClient) => {
   await syncAudioConfigurations().catch(error => console.error("[AUDIO] Error sincronizando configuración:", error));
   await syncCommunityConfigurations(readyClient);
   await syncLevelsConfigurations(readyClient);
+  await syncProfilesConfigurations(readyClient);
   await processLevelsAdminActions(readyClient);
   await processLevelsDataRequests(readyClient);
   await syncTicketsConfigurations(readyClient);
@@ -464,6 +468,9 @@ client.once("clientReady", async (readyClient) => {
     void syncLevelsConfigurations(client);
   }, 60 * 1000);
   levelsSyncTimer.unref?.();
+  if (profilesSyncTimer) clearInterval(profilesSyncTimer);
+  profilesSyncTimer = setInterval(() => { void syncProfilesConfigurations(client); }, 60 * 1000);
+  profilesSyncTimer.unref?.();
 
   if (levelsAdminTimer) clearInterval(levelsAdminTimer);
   levelsAdminTimer = setInterval(() => { void processLevelsAdminActions(client); }, 30 * 1000);
@@ -529,6 +536,7 @@ client.on("interactionCreate", (interaction) => {
   void handleEconomyRpgRankingInteraction(interaction);
   void handleEconomyRpgStallInteraction(interaction);
   void handleAchievementsInteraction(interaction);
+  void handleProfilesInteraction(interaction);
   void handleEconomyRpgCommunityInteraction(interaction).catch((error) => {
     console.error("[ECONOMÍA RPG · CLUBS/GÓLEMS] Error procesando comando:", error);
   });
@@ -688,6 +696,7 @@ async function shutdown(signal) {
   if (communitySyncTimer) clearInterval(communitySyncTimer);
   if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
   if (levelsSyncTimer) clearInterval(levelsSyncTimer);
+  if (profilesSyncTimer) clearInterval(profilesSyncTimer);
   if (ticketsSyncTimer) clearInterval(ticketsSyncTimer);
   if (ticketsSweepTimer) clearInterval(ticketsSweepTimer);
   if (ticketsCleanupTimer) clearInterval(ticketsCleanupTimer);
