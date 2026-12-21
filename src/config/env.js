@@ -25,5 +25,6 @@ export const env = Object.freeze({
   botStatsSecret: process.env.BOT_STATS_SECRET?.trim() || "",
   defaultLanguage: process.env.DEFAULT_LANGUAGE?.trim() || "es",
   defaultTimezone: process.env.DEFAULT_TIMEZONE?.trim() || "Europe/Madrid",
-  nodeEnv: process.env.NODE_ENV?.trim() || "production"
+  nodeEnv: process.env.NODE_ENV?.trim() || "production",
+  nexusOfficialGuildId: process.env.NEXUS_OFFICIAL_GUILD_ID?.trim() || ""
 });
