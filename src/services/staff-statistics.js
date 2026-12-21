@@ -106,7 +106,7 @@ export async function handleStaffStatisticsInteraction(interaction) {
     await interaction.reply({ embeds: [statsEmbed("Servidor requerido", "Este comando solo está disponible dentro de un servidor.", 0xe05252)], ephemeral: true });
     return;
   }
-  const config = configurations.get(interaction.guildId) || { enabled: true, staffRoleIds: [] };
+  const config = configurations.get(interaction.guildId) || { enabled: false, staffRoleIds: [] };
   if (!config.enabled) {
     await interaction.reply({ embeds: [statsEmbed("Módulo desactivado", "Activa Estadísticas del staff desde NEXUS CONTROL.", 0xe0a12b)], ephemeral: true });
     return;
