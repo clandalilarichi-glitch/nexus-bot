@@ -91,6 +91,7 @@ export const env = Object.freeze({
   aiModel: process.env.AI_MODEL?.trim() || "",
   aiApiUrl: process.env.AI_API_URL?.trim() || "https://api.openai.com/v1/chat/completions",
   nodeEnv: process.env.NODE_ENV?.trim() || "production",
+  nexusOfficialGuildId: process.env.NEXUS_OFFICIAL_GUILD_ID?.trim() || "",
   lavalinkNodes: resolveLavalinkNodes(),
   lavalinkClientName: process.env.LAVALINK_CLIENT_NAME?.trim() || "NEXUS-BOT/1.0",
   controlMusicConfigUrl: process.env.CONTROL_MUSIC_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/music-config",
