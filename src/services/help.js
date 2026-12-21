@@ -138,7 +138,8 @@ export async function handleHelpInteraction(interaction, modules = []) {
 
   const lines = (module.commands ?? []).flatMap(commandLines).map(command => {
     const marker = command.premium ? " · **PREMIUM**" : "";
-    const permissions = command.permissions ? `\nPermisos: ${command.permissions}` : "";\n    return `**${command.name}**${marker}\n${command.description}${permissions}`;
+    const permissions = command.permissions ? `\nPermisos: ${command.permissions}` : "";
+    return `**${command.name}**${marker}\n${command.description}${permissions}`;
   });
   if (!lines.length) {
     const embed = buildModuleEmbed(module, [], 0, 1);
