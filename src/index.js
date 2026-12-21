@@ -377,9 +377,11 @@ client.once("clientReady", async (readyClient) => {
   communitySyncTimer.unref?.();
 
   if (communityChannelsSyncTimer) clearInterval(communityChannelsSyncTimer);
+  // La estructura de canales y roles cambia con menos frecuencia que los ajustes del módulo.
+  // Evita volver a consultar Discord y CONTROL cada minuto en todos los servidores.
   communityChannelsSyncTimer = setInterval(() => {
     void syncCommunityChannels(client);
-  }, 60 * 1000);
+  }, 5 * 60 * 1000);
   communityChannelsSyncTimer.unref?.();
 
   if (ticketsSyncTimer) clearInterval(ticketsSyncTimer);
