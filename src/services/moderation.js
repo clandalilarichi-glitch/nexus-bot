@@ -64,7 +64,7 @@ const moderationCommandNames = new Set(moderationCommandDefinitions.map(command 
 
 export async function registerModerationGuildCommands(guildId) {
   const normalizedGuildId = String(guildId ?? "");
-  if (!/^\\d{17,20}$/.test(normalizedGuildId)) {
+  if (!/^\d{17,20}$/.test(normalizedGuildId)) {
     throw new Error("ID de servidor no válido para registrar los comandos de Moderación.");
   }
   const rest = new REST({ version: "10" }).setToken(env.discordToken);
