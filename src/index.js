@@ -62,7 +62,7 @@ import { handleCommunityRoleInteraction, handleCommunityRoleReactionAdd, handleC
 import { staffStatisticsCommandDefinitions, handleStaffStatisticsInteraction } from "./services/staff-statistics.js";
 import { syncStaffStatisticsConfigurations } from "./services/staff-statistics-config-sync.js";
 import { handleHelpInteraction, helpCommandDefinitions } from "./services/help.js";
-import { moderationCommandDefinitions, handleModerationInteraction, registerModerationCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, logDiscordAuditEntry, processExpiredTemporaryBans } from "./services/moderation.js";
+import { moderationCommandDefinitions, handleModerationInteraction, registerModerationCommands, registerModerationGuildCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, logDiscordAuditEntry, processExpiredTemporaryBans } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
 import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
@@ -325,7 +325,7 @@ client.once("clientReady", async (readyClient) => {
   setLavalinkReadyHandler(() => restoreAlwaysOnRadios(readyClient));
   initializeLavalink(readyClient);
   try {
-    await registerModerationCommands([...helpCommandDefinitions, ...helpModuleGroups.flatMap(module => module.commands)]);
+    await registerModerationCommands([...helpCommandDefinitions, ...helpModuleGroups.flatMap(module => module.commands)], [...readyClient.guilds.cache.keys()]);
   } catch (error) {
     console.error("[MODERACIÓN] No se pudieron registrar los comandos:", error);
   }
@@ -860,6 +860,11 @@ client.on("guildMemberRemove", (member) => {
 });
 
 client.on("guildCreate", async (guild) => {
+  try {
+    await registerModerationGuildCommands(guild.id);
+  } catch (error) {
+    console.error(`[MODERACIÓN] No se pudieron registrar los comandos en el nuevo servidor ${guild.id}:`, error);
+  }
   try {
     await registerGuild(guild);
     await initializeInviteTracking({ guilds: { cache: new Map([[guild.id, guild]]) } });
