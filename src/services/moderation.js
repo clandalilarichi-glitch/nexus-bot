@@ -60,15 +60,42 @@ export const moderationCommandDefinitions = [
   new SlashCommandBuilder().setName("sanciones").setDescription("Muestra los tipos de sanciones y su significado.")
 ].map(command => command.toJSON());
 
-export async function registerModerationCommands(additionalCommands = []) {
+const moderationCommandNames = new Set(moderationCommandDefinitions.map(command => command.name));
+
+export async function registerModerationGuildCommands(guildId) {
+  const normalizedGuildId = String(guildId ?? "");
+  if (!/^\d{17,20}$/.test(normalizedGuildId)) {
+    throw new Error("ID de servidor no válido para registrar los comandos de Moderación.");
+  }
+  const rest = new REST({ version: "10" }).setToken(env.discordToken);
+  await rest.put(Routes.applicationGuildCommands(env.clientId, normalizedGuildId), {
+    body: moderationCommandDefinitions
+  });
+  console.log(`[MODERACIÓN] ${moderationCommandDefinitions.length} comandos registrados en el servidor ${normalizedGuildId}.`);
+}
+
+export async function registerModerationCommands(additionalCommands = [], guildIds = []) {
   const rest = new REST({ version: "10" }).setToken(env.discordToken);
   const commandsByName = new Map();
-  for (const command of [...moderationCommandDefinitions, ...additionalCommands]) {
-    if (command?.name) commandsByName.set(command.name, command);
+  for (const command of additionalCommands) {
+    if (command?.name && !moderationCommandNames.has(command.name)) {
+      commandsByName.set(command.name, command);
+    }
   }
   const commands = [...commandsByName.values()];
+  if (commands.length > 100) {
+    throw new Error(`NEXUS BOT intenta registrar ${commands.length} comandos globales; Discord permite un máximo de 100.`);
+  }
   await rest.put(Routes.applicationCommands(env.clientId), { body: commands });
-  console.log(`[NEXUS BOT] ${commands.length} comandos globales registrados.`);
+  console.log(`[NEXUS BOT] ${commands.length} comandos globales registrados (Moderación se registra por servidor).`);
+
+  for (const guildId of guildIds) {
+    try {
+      await registerModerationGuildCommands(guildId);
+    } catch (error) {
+      console.error(`[MODERACIÓN] No se pudieron registrar los comandos en el servidor ${guildId}:`, error);
+    }
+  }
 }
 
 async function saveModerationAction(data) {
