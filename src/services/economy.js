@@ -54,10 +54,13 @@ export async function recordWeeklyMissionProgress({ guildId, userId, type, amoun
     await pool.query(
       `INSERT INTO economy_mission_progress
        (guild_id, user_id, week_key, mission_key, progress, completed_at)
-       SELECT $1, $2, $3, mission_key, LEAST($4, target),
-              CASE WHEN LEAST($4, target) >= target THEN NOW() ELSE NULL END
+       SELECT $1::VARCHAR(20), $2::VARCHAR(20), $3::VARCHAR(10), mission_key,
+              LEAST($4::BIGINT, target),
+              CASE WHEN LEAST($4::BIGINT, target) >= target THEN NOW() ELSE NULL END
        FROM economy_weekly_missions
-       WHERE guild_id = $6 AND week_key = $3 AND mission_type = $5
+       WHERE guild_id = $6::VARCHAR(20)
+         AND week_key = $3::VARCHAR(10)
+         AND mission_type = $5::VARCHAR(30)
        ON CONFLICT (guild_id, user_id, week_key, mission_key)
        DO UPDATE SET
          progress = LEAST(
@@ -104,13 +107,18 @@ export async function recordRpgMissionProgress({guildId=null,userId,type,amount=
   const weeklyKey=getMadridWeekKey();
   await pool.query(
     `INSERT INTO economy_user_missions(user_id,mission_key,cycle_key,progress,completed_at)
-     SELECT $1,m.mission_key,
-       CASE m.mission_type WHEN 'daily' THEN $2 WHEN 'weekly' THEN $3 WHEN 'event' THEN 'event:' || to_char(m.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ELSE 'once' END,
-       LEAST($4,m.target),
-       CASE WHEN LEAST($4,m.target)>=m.target THEN NOW() ELSE NULL END
+     SELECT $1::VARCHAR(20),m.mission_key,
+       CASE m.mission_type
+         WHEN 'daily' THEN $2::TEXT
+         WHEN 'weekly' THEN $3::TEXT
+         WHEN 'event' THEN 'event:' || to_char(m.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+         ELSE 'once'
+       END,
+       LEAST($4::BIGINT,m.target),
+       CASE WHEN LEAST($4::BIGINT,m.target)>=m.target THEN NOW() ELSE NULL END
      FROM economy_missions m
-     WHERE m.active=TRUE AND m.objective_type=$5
-       AND (COALESCE((m.metadata->>'premium_only')::boolean,FALSE)=FALSE OR EXISTS (SELECT 1 FROM guild_settings gs WHERE gs.guild_id=$6 AND gs.premium_status='premium_permanent'))
+     WHERE m.active=TRUE AND m.objective_type=$5::VARCHAR(50)
+       AND (COALESCE((m.metadata->>'premium_only')::boolean,FALSE)=FALSE OR EXISTS (SELECT 1 FROM guild_settings gs WHERE gs.guild_id=$6::VARCHAR(20) AND gs.premium_status='premium_permanent'))
        AND (m.starts_at IS NULL OR m.starts_at<=NOW())
        AND (m.ends_at IS NULL OR m.ends_at>=NOW())
      ON CONFLICT(user_id,mission_key,cycle_key) DO UPDATE SET
