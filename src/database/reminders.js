@@ -36,7 +36,7 @@ export async function initializeRemindersDatabase() {
 
 
 export async function applyRemindersControlConfig(guildId, config, updatedAt) {
-  if (!/^\\d{17,20}$/.test(String(guildId || ""))) {
+  if (!/^\d{17,20}$/.test(String(guildId || ""))) {
     throw new Error("ID de servidor no válido.");
   }
   if (!config || typeof config !== "object" || Array.isArray(config)) {
@@ -53,10 +53,10 @@ export async function applyRemindersControlConfig(guildId, config, updatedAt) {
   const premiumLimit = config.premium_user_limit ?? 50;
   const timestamp = new Date(updatedAt);
   if (typeof enabled !== "boolean") throw new Error("enabled debe ser booleano.");
-  if (channelId !== null && (typeof channelId !== "string" || !/^\\d{17,20}$/.test(channelId))) {
+  if (channelId !== null && (typeof channelId !== "string" || !/^\d{17,20}$/.test(channelId))) {
     throw new Error("Canal de Recordatorios no válido.");
   }
-  if (!Array.isArray(staffRoleIds) || staffRoleIds.length > 30 || staffRoleIds.some(id => typeof id !== "string" || !/^\\d{17,20}$/.test(id))) {
+  if (!Array.isArray(staffRoleIds) || staffRoleIds.length > 30 || staffRoleIds.some(id => typeof id !== "string" || !/^\d{17,20}$/.test(id))) {
     throw new Error("Roles de Recordatorios no válidos.");
   }
   if (!Number.isInteger(freeLimit) || freeLimit < 1 || freeLimit > 10) {
