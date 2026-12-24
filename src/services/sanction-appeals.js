@@ -55,8 +55,8 @@ function isStaff(interaction,config) {
   return interaction.member?.roles?.cache?.some(role=>roles.includes(role.id))===true;
 }
 
-async function openAppealModal(interaction,type) {
-  const modal=new ModalBuilder().setCustomId("nexus:appeal:submit:"+type).setTitle("Apelar "+LABELS[type].slice(0,35));
+async function openAppealModal(interaction,guildId,type) {
+  const modal=new ModalBuilder().setCustomId("nexus:appeal:submit:"+guildId+":"+type).setTitle("Apelar "+LABELS[type].slice(0,35));
   const sanctionId=new TextInputBuilder().setCustomId("sanction_id").setLabel("ID de la sanción (aparece en su registro)").setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(20);
   const reason=new TextInputBuilder().setCustomId("reason").setLabel("Explica por qué quieres apelar").setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1500);
   const evidence=new TextInputBuilder().setCustomId("evidence").setLabel("Enlace a pruebas (opcional)").setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(500);
@@ -64,15 +64,17 @@ async function openAppealModal(interaction,type) {
   await interaction.showModal(modal);
 }
 
-async function submitAppeal(interaction,type) {
-  const cfg=await pool.query("SELECT config FROM moderation_server_config WHERE guild_id=$1 LIMIT 1",[interaction.guildId]).catch(()=>({rows:[]}));
+async function submitAppeal(interaction,guildId,type) {
+  const guild=interaction.guild || interaction.client.guilds.cache.get(guildId);
+  if(!guild) { await interaction.reply({content:"No se puede localizar el servidor de esa sanción.",ephemeral:true}); return; }
+  const cfg=await pool.query("SELECT config FROM moderation_server_config WHERE guild_id=$1 LIMIT 1",[guildId]).catch(()=>({rows:[]}));
   const config=cfg.rows[0]?.config||{};
   if(config.appeals?.enabled!==true || config.appeals?.appealable?.[type]!==true) { await interaction.reply({content:"Este tipo de sanción no admite apelaciones en este servidor.",ephemeral:true}); return; }
   const sanctionId=interaction.fields.getTextInputValue("sanction_id").trim();
   if(!/^\d{1,20}$/.test(sanctionId)) { await interaction.reply({content:"El ID de la sanción no es válido.",ephemeral:true}); return; }
   const sanction=type==="tempban"
-    ? await pool.query("SELECT ma.id,ma.action,ma.target_id,ma.reason FROM moderation_actions ma JOIN moderation_temporary_bans tb ON tb.guild_id=ma.guild_id AND tb.user_id=ma.target_id AND tb.status='active' WHERE ma.guild_id=$1 AND ma.id=$2 AND ma.target_id=$3 AND ma.action='ban' LIMIT 1",[interaction.guildId,sanctionId,interaction.user.id])
-    : await pool.query("SELECT ma.id,ma.action,ma.target_id,ma.reason FROM moderation_actions ma WHERE ma.guild_id=$1 AND ma.id=$2 AND ma.target_id=$3 AND ma.action=$4 AND NOT EXISTS (SELECT 1 FROM moderation_temporary_bans tb WHERE tb.guild_id=ma.guild_id AND tb.user_id=ma.target_id AND tb.status='active') LIMIT 1",[interaction.guildId,sanctionId,interaction.user.id,type]);
+    ? await pool.query("SELECT ma.id,ma.action,ma.target_id,ma.reason FROM moderation_actions ma JOIN moderation_temporary_bans tb ON tb.guild_id=ma.guild_id AND tb.user_id=ma.target_id AND tb.status='active' WHERE ma.guild_id=$1 AND ma.id=$2 AND ma.target_id=$3 AND ma.action='ban' LIMIT 1",[guildId,sanctionId,interaction.user.id])
+    : await pool.query("SELECT ma.id,ma.action,ma.target_id,ma.reason FROM moderation_actions ma WHERE ma.guild_id=$1 AND ma.id=$2 AND ma.target_id=$3 AND ma.action=$4 AND NOT EXISTS (SELECT 1 FROM moderation_temporary_bans tb WHERE tb.guild_id=ma.guild_id AND tb.user_id=ma.target_id AND tb.status='active') LIMIT 1",[guildId,sanctionId,interaction.user.id,type]);
   if(!sanction.rows[0]) { await interaction.reply({content:"No encuentro una sanción de ese tipo asociada a tu cuenta en este servidor.",ephemeral:true}); return; }
   const reviewChannelId=config.appeals.review_channel_id;
   if(!/^\d{17,20}$/.test(String(reviewChannelId||""))) { await interaction.reply({content:"El equipo todavía no ha configurado el canal privado de apelaciones.",ephemeral:true}); return; }
@@ -81,13 +83,13 @@ async function submitAppeal(interaction,type) {
   let createdAppealId=null;
   try {
     if(config.appeals.prevent_duplicate!==false) {
-      const duplicate=await pool.query("SELECT id FROM moderation_appeals WHERE guild_id=$1 AND sanction_id=$2 AND user_id=$3 LIMIT 1",[interaction.guildId,sanctionId,interaction.user.id]);
+      const duplicate=await pool.query("SELECT id FROM moderation_appeals WHERE guild_id=$1 AND sanction_id=$2 AND user_id=$3 LIMIT 1",[guildId,sanctionId,interaction.user.id]);
       if(duplicate.rows[0]) { await interaction.reply({content:"Ya existe una apelación pendiente para esa sanción.",ephemeral:true}); return; }
     }
-    const inserted=await pool.query("INSERT INTO moderation_appeals (guild_id,sanction_id,user_id,user_tag,sanction_type,reason,evidence,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id",[interaction.guildId,sanctionId,interaction.user.id,interaction.user.tag,type,reason,evidence||null]);
+    const inserted=await pool.query("INSERT INTO moderation_appeals (guild_id,sanction_id,user_id,user_tag,sanction_type,reason,evidence,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id",[guildId,sanctionId,interaction.user.id,interaction.user.tag,type,reason,evidence||null]);
     const appealId=inserted.rows[0].id;
     createdAppealId=appealId;
-    const channel=await interaction.guild.channels.fetch(reviewChannelId).catch(()=>null);
+    const channel=await guild.channels.fetch(reviewChannelId).catch(()=>null);
     if(!channel?.isTextBased()||!channel.send) { await pool.query("DELETE FROM moderation_appeals WHERE id=$1",[appealId]); await interaction.reply({content:"No se puede acceder al canal privado de apelaciones. Avisa al equipo.",ephemeral:true}); return; }
     const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("NEXUS BOT · Nueva apelación #"+appealId).addFields(
       {name:"Miembro",value:interaction.user.tag+" ("+interaction.user.id+")",inline:false},
@@ -118,17 +120,29 @@ async function decideAppeal(interaction,appealId,decision) {
   const result=await pool.query("UPDATE moderation_appeals SET status=$2,reviewer_id=$3,reviewer_tag=$4,reviewed_at=NOW() WHERE id=$1 AND guild_id=$5 AND status='pending' RETURNING user_id",[appealId,status,interaction.user.id,interaction.user.tag,interaction.guildId]);
   if(!result.rows[0]) { await interaction.reply({content:"Esta apelación ya fue resuelta o no existe.",ephemeral:true}); return; }
   const applicant=await interaction.client.users.fetch(result.rows[0].user_id).catch(()=>null);
-  if(applicant) await applicant.send("Tu apelación #"+appealId+" en **"+interaction.guild.name+"** ha sido "+(status==="accepted"?"aceptada":"rechazada")+".").catch(()=>{});
+  if(applicant) await applicant.send("Tu apelación #"+appealId+" en **"+guild.name+"** ha sido "+(status==="accepted"?"aceptada":"rechazada")+".").catch(()=>{});
   const disabledRows=interaction.message.components.map(row=>new ActionRowBuilder().addComponents(row.components.map(component=>ButtonBuilder.from(component).setDisabled(true))));
   await interaction.update({components:disabledRows});
   await interaction.followUp({content:"Apelación #"+appealId+" marcada como "+status+".",ephemeral:true});
 }
 
+export async function buildSanctionAppealComponents(guildId,type) {
+  if(!TYPES.includes(type)) return [];
+  const result=await pool.query("SELECT config FROM moderation_server_config WHERE guild_id=$1 LIMIT 1",[guildId]).catch(()=>({rows:[]}));
+  const config=result.rows[0]?.config || {};
+  if(config.appeals?.enabled!==true || config.appeals?.appealable?.[type]!==true) return [];
+  return [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("nexus:appeal:open:"+guildId+":"+type).setLabel("Apelar esta sanción").setStyle(ButtonStyle.Primary))];
+}
+
 export async function handleSanctionAppealsInteraction(interaction) {
-  if(interaction.isButton()&&interaction.customId==="nexus:appeal:open") {
-    const result=await pool.query("SELECT config FROM moderation_server_config WHERE guild_id=$1 LIMIT 1",[interaction.guildId]).catch(()=>({rows:[]}));
+  if(interaction.isButton()&&(interaction.customId==="nexus:appeal:open" || interaction.customId.startsWith("nexus:appeal:open:"))) {
+    const parts=interaction.customId.split(":");
+    const guildId=parts[3] || interaction.guildId;
+    const forcedType=parts[4] || "";
+    const result=await pool.query("SELECT config FROM moderation_server_config WHERE guild_id=$1 LIMIT 1",[guildId]).catch(()=>({rows:[]}));
     const config=result.rows[0]?.config||{};
     const types=TYPES.filter(type=>config.appeals?.appealable?.[type]===true);
+    if(forcedType && TYPES.includes(forcedType) && types.includes(forcedType)) { await openAppealModal(interaction,guildId,forcedType); return; }
     if(config.appeals?.enabled!==true||!types.length) { await interaction.reply({content:"No hay tipos de sanción apelables configurados.",ephemeral:true}); return; }
     const menu=new StringSelectMenuBuilder().setCustomId("nexus:appeal:type").setPlaceholder("Selecciona la sanción que quieres apelar").addOptions(types.map(type=>({label:LABELS[type],value:type})));
     await interaction.reply({content:"Selecciona el tipo de sanción:",components:[new ActionRowBuilder().addComponents(menu)],ephemeral:true});
@@ -136,10 +150,11 @@ export async function handleSanctionAppealsInteraction(interaction) {
   }
   if(interaction.isStringSelectMenu()&&interaction.customId==="nexus:appeal:type") {
     const type=interaction.values[0]; if(!TYPES.includes(type))return;
-    await openAppealModal(interaction,type); return;
+    await openAppealModal(interaction,interaction.guildId,type); return;
   }
   if(interaction.isModalSubmit()&&interaction.customId.startsWith("nexus:appeal:submit:")) {
-    await submitAppeal(interaction,interaction.customId.split(":").at(-1)); return;
+    const parts=interaction.customId.split(":");
+    await submitAppeal(interaction,parts[3] || interaction.guildId,parts[4] || ""); return;
   }
   if(interaction.isButton()&&interaction.customId.startsWith("nexus:appeal:decision:")) {
     const parts=interaction.customId.split(":"); const appealId=parts[3], decision=parts[4];
