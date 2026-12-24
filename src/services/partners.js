@@ -21,7 +21,7 @@ async function makeTicket(g,c,user,title,body,components=[]){
  await ch.send({embeds:[new EmbedBuilder().setColor(color).setTitle(title).setDescription(body)],components,allowedMentions:{parse:[]}});return ch;
 }
 export async function handlePartnerMessage(m){
- if(!m.guild||m.author.bot||!/^solicito\s+socio\b/i.test(m.content.trim()))return;const c=await getConfig(m.guildId);
+ if(!m.guild||m.author.bot||m.webhookId||m.system||!/^solicito\s+socio\b/i.test(m.content.trim()))return;const c=await getConfig(m.guildId);
  if(!c?.enabled||m.channelId!==c.request_channel_id||!/^solicito\s+socio\b/i.test(m.content.trim()))return;
  await m.reply({embeds:[new EmbedBuilder().setColor(color).setTitle("🤝 Solicitud de socio").setDescription("Pulsa el botón y completa la Plantilla del Servidor y el Representante. El equipo revisará la solicitud mediante un ticket.")],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("nexus_partner_apply").setLabel("Enviar solicitud de socio").setStyle(ButtonStyle.Primary))],allowedMentions:{repliedUser:false}});
 }
