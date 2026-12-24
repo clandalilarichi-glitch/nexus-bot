@@ -19,7 +19,7 @@ function makeEmbed(config, fallback) {
 async function publishOne(guild, kind, config, appealButton=false) {
   const channelId=String(config?.channel_id || "");
   const requestAt=String(config?.publish_requested_at || "");
-  if (!requestAt || !/^\d{17,20}$/.test(channelId) || (!config.title?.trim() && !config.description?.trim())) return;
+  if (!requestAt || !/^\d{17,20}$/.test(channelId) || (!config?.title?.trim() && !config?.description?.trim())) return;
   const channel=await guild.channels.fetch(channelId).catch(()=>null);
   const me=guild.members.me;
   if (!channel?.isTextBased() || !channel.send || !me || !channel.permissionsFor(me)?.has(PermissionFlagsBits.SendMessages) || !channel.permissionsFor(me)?.has(PermissionFlagsBits.EmbedLinks)) return;
