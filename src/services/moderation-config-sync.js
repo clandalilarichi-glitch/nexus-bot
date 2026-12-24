@@ -1,5 +1,6 @@
 import { env } from "../config/env.js";
 import { setModerationConfig } from "./antispam.js";
+import { syncModerationEmbeds } from "./sanction-appeals.js";
 
 let syncInProgress = false;
 let lastLoggedSummary = "";
@@ -77,6 +78,7 @@ export async function syncModerationConfigurations(client = null) {
       } else {
         unchanged += 1;
       }
+      await syncModerationEmbeds(client, entry.guildId, entry.config);
     }
 
     const summary = [

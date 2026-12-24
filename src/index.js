@@ -64,6 +64,7 @@ import { syncStaffStatisticsConfigurations } from "./services/staff-statistics-c
 import { handleHelpInteraction, helpCommandDefinitions } from "./services/help.js";
 import { moderationCommandDefinitions, handleModerationInteraction, registerModerationCommands, registerModerationGuildCommands, logModerationMemberEvent, logModerationMessageUpdate, logModerationMessageDelete, logModerationRoleChange, logModerationRolePermissionChange, logDiscordAuditEntry, processExpiredTemporaryBans } from "./services/moderation.js";
 import { syncModerationConfigurations } from "./services/moderation-config-sync.js";
+import { handleSanctionAppealsInteraction } from "./services/sanction-appeals.js";
 import { handleAntiSpamMessage } from "./services/antispam.js";
 import { handleAntiRaidMemberAdd, initializeAntiRaidLocks } from "./services/antiraid.js";
 import { levelsCommandDefinitions, handleLevelsInteraction, awardMessageXp } from "./services/levels.js";
@@ -694,6 +695,7 @@ client.on("interactionCreate", (interaction) => {
   void handleTemporaryVoiceInteraction(interaction).catch(error => console.error("[SALAS TEMPORALES] Error procesando comando:",error));
   void handleTranslationInteraction(interaction).catch(error => console.error("[TRADUCCIÓN] Error procesando interacción:",error));
   void handleCommunityRoleInteraction(interaction);
+  void handleSanctionAppealsInteraction(interaction).catch(error => console.error("[APELACIONES] Error procesando interacción:", error));
   void handleStaffStatisticsInteraction(interaction).catch(error => console.error("[STAFF STATS] Error procesando comando:", error));
   void handleVerificationInteraction(interaction);
   void handleLevelsInteraction(interaction);

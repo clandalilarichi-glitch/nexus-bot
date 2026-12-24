@@ -299,6 +299,10 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_moderation_actions_guild_created
       ON moderation_actions(guild_id, created_at DESC);
 
+    ALTER TABLE moderation_actions
+      ADD COLUMN IF NOT EXISTS appeal_status VARCHAR(12) NOT NULL DEFAULT 'none'
+      CHECK (appeal_status IN ('none','pending','accepted','rejected'));
+
     CREATE TABLE IF NOT EXISTS moderation_temporary_bans (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
       user_id VARCHAR(20) NOT NULL,
@@ -317,6 +321,44 @@ export async function initializeDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_moderation_temporary_bans_due
       ON moderation_temporary_bans(status, expires_at);
+
+    CREATE TABLE IF NOT EXISTS moderation_server_config (
+      guild_id VARCHAR(20) PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+      config JSONB NOT NULL DEFAULT '{}'::JSONB,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS moderation_embed_publications (
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      embed_key VARCHAR(30) NOT NULL,
+      channel_id VARCHAR(20) NOT NULL,
+      message_id VARCHAR(20) NOT NULL,
+      content_hash VARCHAR(64) NOT NULL,
+      publish_requested_at TEXT NOT NULL DEFAULT '',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (guild_id, embed_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS moderation_appeals (
+      id BIGSERIAL PRIMARY KEY,
+      guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+      sanction_id VARCHAR(20) NOT NULL,
+      user_id VARCHAR(20) NOT NULL,
+      user_tag VARCHAR(100),
+      sanction_type VARCHAR(20) NOT NULL CHECK (sanction_type IN ('warn','kick','timeout','tempban','ban')),
+      reason TEXT NOT NULL,
+      evidence TEXT,
+      status VARCHAR(12) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','rejected')),
+      reviewer_id VARCHAR(20),
+      reviewer_tag VARCHAR(100),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      reviewed_at TIMESTAMPTZ
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_moderation_appeals_pending
+      ON moderation_appeals(guild_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_moderation_appeals_sanction
+      ON moderation_appeals(guild_id, sanction_id, user_id, status);
 
     CREATE TABLE IF NOT EXISTS community_presentations (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
@@ -458,6 +500,7 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS support_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
       ADD COLUMN IF NOT EXISTS reports_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
       ADD COLUMN IF NOT EXISTS questions_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
+      ADD COLUMN IF NOT EXISTS management_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
       ADD COLUMN IF NOT EXISTS category_roles_configured BOOLEAN NOT NULL DEFAULT FALSE;
 
     CREATE TABLE IF NOT EXISTS tickets (

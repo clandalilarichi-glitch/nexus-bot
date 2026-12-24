@@ -10,6 +10,7 @@ import {
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
 import { getModerationLogsChannelId, getModerationRuntimeConfig, isPermanentPremium } from "./antispam.js";
+import { buildSanctionAppealComponents } from "./sanction-appeals.js";
 
 const MAX_TIMEOUT_MINUTES = 40320;
 
@@ -99,10 +100,11 @@ export async function registerModerationCommands(additionalCommands = [], guildI
 }
 
 async function saveModerationAction(data) {
-  await pool.query(
-    "INSERT INTO moderation_actions (guild_id, action, target_id, target_tag, moderator_id, moderator_tag, reason, duration_minutes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+  const result = await pool.query(
+    "INSERT INTO moderation_actions (guild_id, action, target_id, target_tag, moderator_id, moderator_tag, reason, duration_minutes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
     [data.guildId, data.action, data.targetId, data.targetTag, data.moderatorId, data.moderatorTag, data.reason, data.durationMinutes ?? null]
   );
+  return String(result.rows[0]?.id || "");
 }
 
 function canModerateTarget(interaction, moderatorMember, member, action) {
@@ -134,7 +136,7 @@ function canModerateTarget(interaction, moderatorMember, member, action) {
   return null;
 }
 
-function buildModerationEmbed({ action, target, moderator, reason, durationMinutes, guildName }) {
+function buildModerationEmbed({ action, target, moderator, reason, durationMinutes, guildName, sanctionId }) {
   const details = {
     warn: { title: "Advertencia registrada", color: 0xFEE75C },
     kick: { title: "Miembro expulsado", color: 0xED4245 },
@@ -155,6 +157,7 @@ function buildModerationEmbed({ action, target, moderator, reason, durationMinut
     .setFooter({ text: guildName })
     .setTimestamp();
   if (durationMinutes) embed.addFields({ name: "Duración", value: durationMinutes + " minutos", inline: true });
+  if (sanctionId) embed.addFields({ name: "ID de sanción para apelaciones", value: String(sanctionId), inline: true });
   return embed;
 }
 
@@ -427,13 +430,6 @@ async function handleModerationCommand(interaction) {
       return;
     }
 
-    if (action === "warn" && runtimeConfig?.warningsDmEnabled) {
-      await user.send({ embeds: [buildModerationEmbed({ action: "warn", target: user.tag, moderator: interaction.user.tag, reason, guildName: interaction.guild.name }).setDescription("Has recibido una advertencia de moderación en " + interaction.guild.name + ".")] }).catch(() => {});
-    } else if (["kick", "timeout", "ban", "tempban"].includes(action) && runtimeConfig?.sanctionsDmEnabled) {
-      const durationText = action === "tempban" ? " Duración: " + (interaction.options.getInteger("duracion") || runtimeConfig?.temporaryBanDurationMinutes || 1440) + " minutos." : "";
-      await user.send({ embeds: [buildModerationEmbed({ action, target: user.tag, moderator: interaction.user.tag, reason, durationMinutes: action === "tempban" ? (interaction.options.getInteger("duracion") || runtimeConfig?.temporaryBanDurationMinutes || 1440) : null, guildName: interaction.guild.name }).setDescription("Se va a aplicar una medida de moderación en " + interaction.guild.name + ".")] }).catch(() => {});
-    }
-
     let durationMinutes = null;
     if (action === "kick") await member.kick(reason);
     if (action === "timeout") {
@@ -462,13 +458,25 @@ async function handleModerationCommand(interaction) {
     }
     actionApplied = true;
 
-    await saveModerationAction({
+    const sanctionId = await saveModerationAction({
       guildId: interaction.guildId, action: action === "tempban" ? "ban" : action, targetId: user.id, targetTag: user.tag,
       moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason, durationMinutes
     });
+
+    if (action === "warn" && runtimeConfig?.warningsDmEnabled) {
+      await user.send({
+        embeds: [buildModerationEmbed({ action: "warn", target: user.tag, moderator: interaction.user.tag, reason, guildName: interaction.guild.name, sanctionId }).setDescription("Has recibido una advertencia de moderación en " + interaction.guild.name + ".")],
+        components: await buildSanctionAppealComponents(interaction.guildId, "warn")
+      }).catch(() => {});
+    } else if (["kick", "timeout", "ban", "tempban"].includes(action) && runtimeConfig?.sanctionsDmEnabled) {
+      await user.send({
+        embeds: [buildModerationEmbed({ action, target: user.tag, moderator: interaction.user.tag, reason, durationMinutes, guildName: interaction.guild.name, sanctionId }).setDescription("Se ha aplicado una medida de moderación en " + interaction.guild.name + ".")],
+        components: await buildSanctionAppealComponents(interaction.guildId, action)
+      }).catch(() => {});
+    }
     if (action === "warn") {
       const count = await pool.query(
-        "SELECT COUNT(*)::INTEGER AS total FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn'",
+        "SELECT COUNT(*)::INTEGER AS total FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn' AND appeal_status<>'accepted'",
         [interaction.guildId,user.id]
       );
       try {
@@ -480,13 +488,13 @@ async function handleModerationCommand(interaction) {
     }
     await publishModerationLog(interaction.guild, buildModerationEmbed({
       action, target: user.tag + " (" + user.id + ")", moderator: interaction.user.tag,
-      reason, durationMinutes, guildName: interaction.guild.name
+      reason, durationMinutes, guildName: interaction.guild.name, sanctionId
     }));
     await editReplyEmbed(interaction, {
       content: null,
       embeds: [buildModerationEmbed({
         action, target: user.tag + " (" + user.id + ")", moderator: interaction.user.tag,
-        reason, durationMinutes, guildName: interaction.guild.name
+        reason, durationMinutes, guildName: interaction.guild.name, sanctionId
       })]
     });
   } catch (error) {
