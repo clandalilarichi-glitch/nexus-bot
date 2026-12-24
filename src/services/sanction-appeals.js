@@ -113,7 +113,7 @@ async function submitAppeal(interaction,guildId,type) {
   } catch(error) {
     await db.query("ROLLBACK").catch(()=>{});
     if(createdAppealId!==null) await pool.query("DELETE FROM moderation_appeals WHERE id=$1 AND status='pending'",[createdAppealId]).catch(()=>{});
-    if(error?.code==="23505") { await interaction.reply({content:"Ya existe una apelación pendiente para esa sanción.",ephemeral:true}); return; }
+    if(error?.code==="23505") { await interaction.reply({content:"Ya existe una apelación registrada para esa sanción.",ephemeral:true}); return; }
     console.error("[APELACIONES] No se pudo registrar la apelación:",error);
     await interaction.reply({content:"No se pudo enviar la apelación. Inténtalo más tarde.",ephemeral:true}).catch(()=>{});
   } finally { db.release(); }
