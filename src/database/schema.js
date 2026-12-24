@@ -330,6 +330,7 @@ export async function initializeDatabase() {
       channel_id VARCHAR(20) NOT NULL,
       message_id VARCHAR(20) NOT NULL,
       content_hash VARCHAR(64) NOT NULL,
+      publish_requested_at TEXT NOT NULL DEFAULT '',
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (guild_id, embed_key)
     );
