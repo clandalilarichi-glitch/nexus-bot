@@ -533,8 +533,18 @@ export async function initializeDatabase() {
       channel_id VARCHAR(20),
       message_id VARCHAR(20),
       bumped_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      reminder_at TIMESTAMPTZ,
+      reminder_sent_at TIMESTAMPTZ,
       UNIQUE (source, message_id)
     );
+
+    ALTER TABLE bump_events
+      ADD COLUMN IF NOT EXISTS reminder_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS reminder_sent_at TIMESTAMPTZ;
+
+    CREATE INDEX IF NOT EXISTS idx_bump_events_pending_reminders
+      ON bump_events(reminder_at)
+      WHERE source = 'disboard' AND user_id IS NOT NULL AND reminder_sent_at IS NULL;
 
     CREATE INDEX IF NOT EXISTS idx_bump_events_guild_time
       ON bump_events(guild_id, bumped_at DESC);
