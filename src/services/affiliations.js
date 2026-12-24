@@ -80,6 +80,21 @@ export async function publishAffiliationsPanel(client,guildId) {
   else message=await channel.send({embeds:[embed],components:panelComponents()});
   await pool.query("UPDATE affiliations_settings SET panel_message_id=$2 WHERE guild_id=$1",[guildId,message.id]);
 }
+export async function handleAffiliationMessage(message) {
+  if (!message.guild || message.author.bot || message.webhookId || message.system ||
+      !/^solicito\\s+afiliaci[oó]n\\b/i.test(message.content.trim())) return;
+  const config = await getConfig(message.guildId);
+  if (!config?.enabled || message.channelId !== config.request_channel_id) return;
+  const embedConfig = config.embed_config || DEFAULT_EMBED;
+  const description = [embedConfig.description || DEFAULT_EMBED.description,
+    "Pulsa el botón **Solicitar afiliación** para abrir el formulario y enviar tu propuesta al equipo."].join("\\n\\n");
+  await message.reply({
+    embeds: [makeEmbed(embedConfig.title || "🤝 Solicitud de afiliación", description, embedConfig)],
+    components: panelComponents(),
+    allowedMentions: { repliedUser: false }
+  });
+}
+
 async function updateReviewMessages(client,row,embed) {
   const targets=[
     {guildId:row.guild_id,messageId:row.requester_review_message_id},
