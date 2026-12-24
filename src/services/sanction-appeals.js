@@ -17,14 +17,15 @@ function makeEmbed(config, fallback) {
 
 async function publishOne(guild, kind, config, appealButton=false) {
   const channelId=String(config?.channel_id || "");
-  if (!/^\d{17,20}$/.test(channelId) || (!config.title?.trim() && !config.description?.trim())) return;
+  const requestAt=String(config?.publish_requested_at || "");
+  if (!requestAt || !/^\d{17,20}$/.test(channelId) || (!config.title?.trim() && !config.description?.trim())) return;
   const channel=await guild.channels.fetch(channelId).catch(()=>null);
   const me=guild.members.me;
   if (!channel?.isTextBased() || !channel.send || !me || !channel.permissionsFor(me)?.has(PermissionFlagsBits.SendMessages) || !channel.permissionsFor(me)?.has(PermissionFlagsBits.EmbedLinks)) return;
   const normalized={title:config.title||"",description:config.description||"",color:config.color||"#5865f2",image_url:config.image_url||"",footer:config.footer||"",channel_id:channelId};
   const hash=Buffer.from(JSON.stringify(normalized)).toString("base64url").slice(0,64);
-  const found=await pool.query("SELECT message_id,channel_id,content_hash FROM moderation_embed_publications WHERE guild_id=$1 AND embed_key=$2",[guild.id,kind]);
-  if(found.rows[0]?.content_hash===hash && found.rows[0]?.channel_id===channelId) return;
+  const found=await pool.query("SELECT message_id,channel_id,content_hash,publish_requested_at FROM moderation_embed_publications WHERE guild_id=$1 AND embed_key=$2",[guild.id,kind]);
+  if(found.rows[0]?.publish_requested_at===requestAt) return;
   const embed=makeEmbed(normalized,kind==="sanction_rules"?"Normas de sanción":"Apelaciones");
   const components=appealButton?[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("nexus:appeal:open").setLabel("Apelar sanción").setStyle(ButtonStyle.Primary))]:[];
   let message=null;
@@ -34,7 +35,7 @@ async function publishOne(guild, kind, config, appealButton=false) {
     if(oldMessage) message=await oldMessage.edit({embeds:[embed],components}).catch(()=>null);
   }
   if(!message) message=await channel.send({embeds:[embed],components,allowedMentions:{parse:[]}});
-  await pool.query("INSERT INTO moderation_embed_publications (guild_id,embed_key,channel_id,message_id,content_hash,updated_at) VALUES ($1,$2,$3,$4,$5,NOW()) ON CONFLICT (guild_id,embed_key) DO UPDATE SET channel_id=EXCLUDED.channel_id,message_id=EXCLUDED.message_id,content_hash=EXCLUDED.content_hash,updated_at=NOW()",[guild.id,kind,channelId,message.id,hash]);
+  await pool.query("INSERT INTO moderation_embed_publications (guild_id,embed_key,channel_id,message_id,content_hash,publish_requested_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT (guild_id,embed_key) DO UPDATE SET channel_id=EXCLUDED.channel_id,message_id=EXCLUDED.message_id,content_hash=EXCLUDED.content_hash,publish_requested_at=EXCLUDED.publish_requested_at,updated_at=NOW()",[guild.id,kind,channelId,message.id,hash,requestAt]);
 }
 
 export async function syncModerationEmbeds(client,guildId,config) {
