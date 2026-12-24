@@ -476,7 +476,7 @@ async function handleModerationCommand(interaction) {
     }
     if (action === "warn") {
       const count = await pool.query(
-        "SELECT COUNT(*)::INTEGER AS total FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn'",
+        "SELECT COUNT(*)::INTEGER AS total FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn' AND appeal_status<>'accepted'",
         [interaction.guildId,user.id]
       );
       try {
