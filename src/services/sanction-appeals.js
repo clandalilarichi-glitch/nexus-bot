@@ -51,8 +51,10 @@ export async function syncModerationEmbeds(client,guildId,config) {
 
 function isStaff(interaction,config) {
   if(interaction.user.id===interaction.guild?.ownerId || interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) || interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers)) return true;
-  const roles=Array.isArray(config?.moderator_role_ids)?config.moderator_role_ids:[];
-  return interaction.member?.roles?.cache?.some(role=>roles.includes(role.id))===true;
+  const allowedRoles=Array.isArray(config?.moderator_role_ids)?config.moderator_role_ids:[];
+  const memberRoles=interaction.member?.roles;
+  if(memberRoles?.cache?.some(role=>allowedRoles.includes(role.id))) return true;
+  return Array.isArray(memberRoles) && memberRoles.some(roleId=>allowedRoles.includes(roleId));
 }
 
 async function openAppealModal(interaction,guildId,type) {
