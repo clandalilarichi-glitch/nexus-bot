@@ -934,6 +934,7 @@ async function shutdown(signal) {
   if (verificationSyncTimer) clearInterval(verificationSyncTimer);
   if (moderationSyncTimer) clearInterval(moderationSyncTimer);
   if (temporaryBanTimer) clearInterval(temporaryBanTimer);
+  if (bumpReminderTimer) clearInterval(bumpReminderTimer);
   if (vanityRefreshTimer) clearInterval(vanityRefreshTimer);
   if (marketAuctionTimer) clearInterval(marketAuctionTimer);
   if (boostersSyncTimer) clearInterval(boostersSyncTimer);
