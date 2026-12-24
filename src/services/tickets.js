@@ -15,12 +15,13 @@ async function getInteractionMember(interaction) {
 function getTicketRoleIds(settings, type) {
   const key = { support: "support_role_ids", reports: "reports_role_ids", questions: "questions_role_ids" }[type];
   const selected = key && Array.isArray(settings?.[key]) ? settings[key] : [];
-  if (settings?.category_roles_configured === true) return [...new Set(selected)];
-  return [...new Set(Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : [])];
+  const management = Array.isArray(settings?.management_role_ids) ? settings.management_role_ids : [];
+  const legacy = Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : [];
+  return [...new Set([...management, ...(settings?.category_roles_configured === true ? selected : legacy)])];
 }
 
 function getAllTicketStaffRoleIds(settings) {
-  return [...new Set(["support_role_ids", "reports_role_ids", "questions_role_ids"].flatMap(key =>
+  return [...new Set(["management_role_ids", "support_role_ids", "reports_role_ids", "questions_role_ids"].flatMap(key =>
     Array.isArray(settings?.[key]) ? settings[key] : []
   ).concat(Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : []))];
 }
