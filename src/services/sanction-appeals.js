@@ -124,10 +124,34 @@ async function decideAppeal(interaction,appealId,decision) {
   const config=settings.rows[0]?.config||{};
   if(!isStaff(interaction,config)) { await interaction.reply({content:"No tienes permisos para resolver apelaciones.",ephemeral:true}); return; }
   const status=decision==="accept"?"accepted":"rejected";
-  const result=await pool.query("UPDATE moderation_appeals SET status=$2,reviewer_id=$3,reviewer_tag=$4,reviewed_at=NOW() WHERE id=$1 AND guild_id=$5 AND status='pending' RETURNING user_id",[appealId,status,interaction.user.id,interaction.user.tag,interaction.guildId]);
+  const pending=await pool.query(
+    "SELECT a.user_id,a.sanction_id,a.sanction_type,m.action,m.target_id FROM moderation_appeals a JOIN moderation_actions m ON m.guild_id=a.guild_id AND m.id=a.sanction_id WHERE a.id=$1 AND a.guild_id=$2 AND a.status='pending' LIMIT 1",
+    [appealId,interaction.guildId]
+  );
+  const appeal=pending.rows[0];
+  if(!appeal) { await interaction.reply({content:"Esta apelación ya fue resuelta o no existe.",ephemeral:true}); return; }
+  if(status==="accepted") {
+    const targetId=appeal.user_id;
+    const reason="NEXUS BOT: sanción retirada tras aceptar la apelación #"+appealId+".";
+    if(appeal.sanction_type==="timeout") {
+      const member=await interaction.guild.members.fetch(targetId).catch(()=>null);
+      if(member?.communicationDisabledUntilTimestamp) await member.timeout(null,reason);
+    } else if(appeal.sanction_type==="ban" || appeal.sanction_type==="tempban") {
+      const ban=await interaction.guild.bans.fetch(targetId).catch(()=>null);
+      if(ban) await interaction.guild.members.unban(targetId,reason);
+      if(appeal.sanction_type==="tempban") {
+        await pool.query("UPDATE moderation_temporary_bans SET status='cancelled',unbanned_at=NOW() WHERE guild_id=$1 AND user_id=$2 AND status='active'",[interaction.guildId,targetId]);
+      }
+    }
+  }
+  const result=await pool.query(
+    "UPDATE moderation_appeals SET status=$2,reviewer_id=$3,reviewer_tag=$4,reviewed_at=NOW() WHERE id=$1 AND guild_id=$5 AND status='pending' RETURNING user_id,sanction_id",
+    [appealId,status,interaction.user.id,interaction.user.tag,interaction.guildId]
+  );
   if(!result.rows[0]) { await interaction.reply({content:"Esta apelación ya fue resuelta o no existe.",ephemeral:true}); return; }
+  await pool.query("UPDATE moderation_actions SET appeal_status=$2 WHERE guild_id=$1 AND id=$3",[interaction.guildId,status,result.rows[0].sanction_id]);
   const applicant=await interaction.client.users.fetch(result.rows[0].user_id).catch(()=>null);
-  if(applicant) await applicant.send("Tu apelación #"+appealId+" en **"+interaction.guild.name+"** ha sido "+(status==="accepted"?"aceptada":"rechazada")+".").catch(()=>{});
+  if(applicant) await applicant.send("Tu apelación #"+appealId+" en **"+interaction.guild.name+"** ha sido "+(status==="accepted"?"aceptada":"rechazada")+(status==="accepted"?". La sanción ha sido retirada o anulada.":".")).catch(()=>{});
   const disabledRows=interaction.message.components.map(row=>new ActionRowBuilder().addComponents(row.components.map(component=>ButtonBuilder.from(component).setDisabled(true))));
   await interaction.update({components:disabledRows});
   await interaction.followUp({content:"Apelación #"+appealId+" marcada como "+status+".",ephemeral:true});
