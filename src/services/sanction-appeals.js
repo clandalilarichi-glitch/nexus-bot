@@ -71,7 +71,7 @@ async function submitAppeal(interaction,type) {
   if(!/^\d{1,20}$/.test(sanctionId)) { await interaction.reply({content:"El ID de la sanción no es válido.",ephemeral:true}); return; }
   const sanction=type==="tempban"
     ? await pool.query("SELECT ma.id,ma.action,ma.target_id,ma.reason FROM moderation_actions ma JOIN moderation_temporary_bans tb ON tb.guild_id=ma.guild_id AND tb.user_id=ma.target_id AND tb.status='active' WHERE ma.guild_id=$1 AND ma.id=$2 AND ma.target_id=$3 AND ma.action='ban' LIMIT 1",[interaction.guildId,sanctionId,interaction.user.id])
-    : await pool.query("SELECT id,action,target_id,reason FROM moderation_actions WHERE guild_id=$1 AND id=$2 AND target_id=$3 AND action=$4 LIMIT 1",[interaction.guildId,sanctionId,interaction.user.id,type]);
+    : await pool.query("SELECT ma.id,ma.action,ma.target_id,ma.reason FROM moderation_actions ma WHERE ma.guild_id=$1 AND ma.id=$2 AND ma.target_id=$3 AND ma.action=$4 AND NOT EXISTS (SELECT 1 FROM moderation_temporary_bans tb WHERE tb.guild_id=ma.guild_id AND tb.user_id=ma.target_id AND tb.status='active') LIMIT 1",[interaction.guildId,sanctionId,interaction.user.id,type]);
   if(!sanction.rows[0]) { await interaction.reply({content:"No encuentro una sanción de ese tipo asociada a tu cuenta en este servidor.",ephemeral:true}); return; }
   const reviewChannelId=config.appeals.review_channel_id;
   if(!/^\d{17,20}$/.test(String(reviewChannelId||""))) { await interaction.reply({content:"El equipo todavía no ha configurado el canal privado de apelaciones.",ephemeral:true}); return; }
