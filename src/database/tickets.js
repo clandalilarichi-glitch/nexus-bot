@@ -41,7 +41,7 @@ export async function applyTicketsControlConfig(guildId, config, updatedAt) {
       panel_description=$11,support_enabled=$12,reports_enabled=$13,questions_enabled=$14,
       support_role_ids=$15::JSONB,reports_role_ids=$16::JSONB,questions_role_ids=$17::JSONB,
       category_roles_configured=$18,management_role_ids=$19::JSONB,control_updated_at=$20,updated_at=NOW()
-     WHERE guild_id=$1 AND (control_updated_at IS NULL OR control_updated_at < $19)
+     WHERE guild_id=$1 AND (control_updated_at IS NULL OR control_updated_at < $20)
      RETURNING guild_id`,
     [guildId,settings.enabled,settings.panel_channel_id,settings.category_id,
      settings.open_channel_id,settings.closed_channel_id,JSON.stringify(settings.staff_role_ids),settings.log_channel_id,settings.image_url,
