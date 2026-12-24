@@ -41,6 +41,7 @@ export async function syncModerationEmbeds(client,guildId,config) {
   const guild=client?.guilds?.cache?.get(guildId);
   if(!guild||!config)return;
   try {
+    await pool.query("INSERT INTO moderation_server_config (guild_id,config,updated_at) VALUES ($1,$2::jsonb,NOW()) ON CONFLICT (guild_id) DO UPDATE SET config=EXCLUDED.config,updated_at=NOW()",[guildId,JSON.stringify(config)]);
     await publishOne(guild,"sanction_rules",config.sanction_rules_embed,false);
     if(config.appeals?.enabled===true) await publishOne(guild,"appeals",config.appeal_embed,true);
   } catch(error) { console.error("[MODERACIÓN] No se pudieron publicar los embeds configurados:",error); }
@@ -62,7 +63,7 @@ async function openAppealModal(interaction,type) {
 }
 
 async function submitAppeal(interaction,type) {
-  const cfg=await pool.query("SELECT config FROM module_settings WHERE guild_id=$1 AND module_key='moderation' LIMIT 1",[interaction.guildId]).catch(()=>({rows:[]}));
+  const cfg=await pool.query("SELECT config FROM moderation_server_config WHERE guild_id=$1 LIMIT 1",[interaction.guildId]).catch(()=>({rows:[]}));
   const config=cfg.rows[0]?.config||{};
   if(config.appeals?.enabled!==true || config.appeals?.appealable?.[type]!==true) { await interaction.reply({content:"Este tipo de sanción no admite apelaciones en este servidor.",ephemeral:true}); return; }
   const sanctionId=interaction.fields.getTextInputValue("sanction_id").trim();
@@ -74,6 +75,10 @@ async function submitAppeal(interaction,type) {
   const reason=interaction.fields.getTextInputValue("reason").trim();
   const evidence=interaction.fields.getTextInputValue("evidence").trim();
   try {
+    if(config.appeals.prevent_duplicate!==false) {
+      const duplicate=await pool.query("SELECT id FROM moderation_appeals WHERE guild_id=$1 AND sanction_id=$2 AND user_id=$3 AND status='pending' LIMIT 1",[interaction.guildId,sanctionId,interaction.user.id]);
+      if(duplicate.rows[0]) { await interaction.reply({content:"Ya existe una apelación pendiente para esa sanción.",ephemeral:true}); return; }
+    }
     const inserted=await pool.query("INSERT INTO moderation_appeals (guild_id,sanction_id,user_id,user_tag,sanction_type,reason,evidence,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id",[interaction.guildId,sanctionId,interaction.user.id,interaction.user.tag,type,reason,evidence||null]);
     const appealId=inserted.rows[0].id;
     const channel=await interaction.guild.channels.fetch(reviewChannelId).catch(()=>null);
@@ -99,7 +104,7 @@ async function submitAppeal(interaction,type) {
 }
 
 async function decideAppeal(interaction,appealId,decision) {
-  const settings=await pool.query("SELECT config FROM module_settings WHERE guild_id=$1 AND module_key='moderation' LIMIT 1",[interaction.guildId]).catch(()=>({rows:[]}));
+  const settings=await pool.query("SELECT config FROM moderation_server_config WHERE guild_id=$1 LIMIT 1",[interaction.guildId]).catch(()=>({rows:[]}));
   const config=settings.rows[0]?.config||{};
   if(!isStaff(interaction,config)) { await interaction.reply({content:"No tienes permisos para resolver apelaciones.",ephemeral:true}); return; }
   const status=decision==="accept"?"accepted":"rejected";
@@ -114,7 +119,7 @@ async function decideAppeal(interaction,appealId,decision) {
 
 export async function handleSanctionAppealsInteraction(interaction) {
   if(interaction.isButton()&&interaction.customId==="nexus:appeal:open") {
-    const result=await pool.query("SELECT config FROM module_settings WHERE guild_id=$1 AND module_key='moderation' LIMIT 1",[interaction.guildId]).catch(()=>({rows:[]}));
+    const result=await pool.query("SELECT config FROM moderation_server_config WHERE guild_id=$1 LIMIT 1",[interaction.guildId]).catch(()=>({rows:[]}));
     const config=result.rows[0]?.config||{};
     const types=TYPES.filter(type=>config.appeals?.appealable?.[type]===true);
     if(config.appeals?.enabled!==true||!types.length) { await interaction.reply({content:"No hay tipos de sanción apelables configurados.",ephemeral:true}); return; }
