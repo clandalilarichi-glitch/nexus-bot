@@ -99,10 +99,11 @@ export async function registerModerationCommands(additionalCommands = [], guildI
 }
 
 async function saveModerationAction(data) {
-  await pool.query(
-    "INSERT INTO moderation_actions (guild_id, action, target_id, target_tag, moderator_id, moderator_tag, reason, duration_minutes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+  const result = await pool.query(
+    "INSERT INTO moderation_actions (guild_id, action, target_id, target_tag, moderator_id, moderator_tag, reason, duration_minutes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
     [data.guildId, data.action, data.targetId, data.targetTag, data.moderatorId, data.moderatorTag, data.reason, data.durationMinutes ?? null]
   );
+  return String(result.rows[0]?.id || "");
 }
 
 function canModerateTarget(interaction, moderatorMember, member, action) {
@@ -134,7 +135,7 @@ function canModerateTarget(interaction, moderatorMember, member, action) {
   return null;
 }
 
-function buildModerationEmbed({ action, target, moderator, reason, durationMinutes, guildName }) {
+function buildModerationEmbed({ action, target, moderator, reason, durationMinutes, guildName, sanctionId }) {
   const details = {
     warn: { title: "Advertencia registrada", color: 0xFEE75C },
     kick: { title: "Miembro expulsado", color: 0xED4245 },
@@ -155,6 +156,7 @@ function buildModerationEmbed({ action, target, moderator, reason, durationMinut
     .setFooter({ text: guildName })
     .setTimestamp();
   if (durationMinutes) embed.addFields({ name: "Duración", value: durationMinutes + " minutos", inline: true });
+  if (sanctionId) embed.addFields({ name: "ID de sanción para apelaciones", value: String(sanctionId), inline: true });
   return embed;
 }
 
@@ -462,7 +464,7 @@ async function handleModerationCommand(interaction) {
     }
     actionApplied = true;
 
-    await saveModerationAction({
+    const sanctionId = await saveModerationAction({
       guildId: interaction.guildId, action: action === "tempban" ? "ban" : action, targetId: user.id, targetTag: user.tag,
       moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason, durationMinutes
     });
@@ -480,13 +482,13 @@ async function handleModerationCommand(interaction) {
     }
     await publishModerationLog(interaction.guild, buildModerationEmbed({
       action, target: user.tag + " (" + user.id + ")", moderator: interaction.user.tag,
-      reason, durationMinutes, guildName: interaction.guild.name
+      reason, durationMinutes, guildName: interaction.guild.name, sanctionId
     }));
     await editReplyEmbed(interaction, {
       content: null,
       embeds: [buildModerationEmbed({
         action, target: user.tag + " (" + user.id + ")", moderator: interaction.user.tag,
-        reason, durationMinutes, guildName: interaction.guild.name
+        reason, durationMinutes, guildName: interaction.guild.name, sanctionId
       })]
     });
   } catch (error) {
