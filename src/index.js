@@ -88,7 +88,7 @@ import { handleVerificationInteraction, handleVerificationMemberAdd } from "./se
 import { handleInviteMemberAdd, handleInviteMemberRemove, handleInvitesInteraction, initializeInviteTracking, refreshVanityProgress, refreshInviteRewardRoles, refreshInviteMilestoneRewards, invitesCommandDefinitions } from "./services/invites.js";
 import { handleTicketsInteraction, processInactiveTickets, processRatedTicketCleanup, recordTicketActivity, ticketsCommandDefinitions } from "./services/tickets.js";
 import { syncCommunityChannels } from "./services/community-channel-sync.js";
-import { bumpCommandDefinitions, handleBumpInteraction, handleBumpMessage, refreshBumpMilestoneRewards } from "./services/bump.js";
+import { bumpCommandDefinitions, handleBumpInteraction, handleBumpMessage, processBumpReminders, refreshBumpMilestoneRewards } from "./services/bump.js";
 import { syncBumpConfigurations } from "./services/bump-config-sync.js";
 import { syncBoostersConfigurations } from "./services/boosters-config-sync.js";
 import { boostersCommandDefinitions, handleBoosterMemberUpdate, handleBoosterMemberRemove, handleBoostersInteraction } from "./services/boosters.js";
@@ -229,6 +229,7 @@ let invitesSyncTimer = null;
 let economySyncTimer = null;
 let verificationSyncTimer = null;
 let bumpSyncTimer = null;
+let bumpReminderTimer = null;
 let boostersSyncTimer = null;
 let giveawaysTimer = null;
 let giveawaysConfigSyncTimer = null;
@@ -392,6 +393,7 @@ client.once("clientReady", async (readyClient) => {
   await processExpiredTemporaryBans(readyClient).catch(error => console.error("[MODERACIÓN] Error revisando baneos temporales:", error));
   await initializeAntiRaidLocks(readyClient);
   await syncBumpConfigurations();
+  await processBumpReminders(readyClient);
   await syncBoostersConfigurations();
   await syncVotesConfigurations();
   await syncAfkConfigurations(readyClient);
@@ -480,6 +482,7 @@ client.once("clientReady", async (readyClient) => {
   verificationSyncTimer.unref?.();
   if (moderationSyncTimer) clearInterval(moderationSyncTimer);
   if (temporaryBanTimer) clearInterval(temporaryBanTimer);
+  if (bumpReminderTimer) clearInterval(bumpReminderTimer);
   if (temporaryVoiceSyncTimer) clearInterval(temporaryVoiceSyncTimer);
   moderationSyncTimer = setInterval(() => { void syncModerationConfigurations(client); }, 60 * 1000);
   moderationSyncTimer.unref?.();
@@ -491,6 +494,9 @@ client.once("clientReady", async (readyClient) => {
   if (bumpSyncTimer) clearInterval(bumpSyncTimer);
   bumpSyncTimer = setInterval(() => { void syncBumpConfigurations(); }, 60 * 1000);
   bumpSyncTimer.unref?.();
+  if (bumpReminderTimer) clearInterval(bumpReminderTimer);
+  bumpReminderTimer = setInterval(() => { void processBumpReminders(client); }, 60 * 1000);
+  bumpReminderTimer.unref?.();
   boostersSyncTimer = setInterval(() => { void syncBoostersConfigurations(); }, 60 * 1000);
   boostersSyncTimer.unref?.();
   if (votesSyncTimer) clearInterval(votesSyncTimer);
