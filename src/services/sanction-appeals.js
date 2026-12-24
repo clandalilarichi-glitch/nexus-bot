@@ -79,7 +79,7 @@ async function submitAppeal(interaction,type) {
   const evidence=interaction.fields.getTextInputValue("evidence").trim();
   try {
     if(config.appeals.prevent_duplicate!==false) {
-      const duplicate=await pool.query("SELECT id FROM moderation_appeals WHERE guild_id=$1 AND sanction_id=$2 AND user_id=$3 AND status='pending' LIMIT 1",[interaction.guildId,sanctionId,interaction.user.id]);
+      const duplicate=await pool.query("SELECT id FROM moderation_appeals WHERE guild_id=$1 AND sanction_id=$2 AND user_id=$3 LIMIT 1",[interaction.guildId,sanctionId,interaction.user.id]);
       if(duplicate.rows[0]) { await interaction.reply({content:"Ya existe una apelación pendiente para esa sanción.",ephemeral:true}); return; }
     }
     const inserted=await pool.query("INSERT INTO moderation_appeals (guild_id,sanction_id,user_id,user_tag,sanction_type,reason,evidence,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id",[interaction.guildId,sanctionId,interaction.user.id,interaction.user.tag,type,reason,evidence||null]);
