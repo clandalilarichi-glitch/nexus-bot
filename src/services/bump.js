@@ -60,7 +60,7 @@ export async function handleBumpMessage(message) {
     // DISBOARD replies to the slash command. Only trust the interaction owner;
     // never attribute a bump to the most recent message author.
     const userId = String(message.interactionMetadata?.user?.id || message.interaction?.user?.id || "");
-    const validUserId = /^\\d{17,20}$/.test(userId) ? userId : null;
+    const validUserId = /^\d{17,20}$/.test(userId) ? userId : null;
     const member = validUserId
       ? await message.guild.members.fetch(validUserId).catch(() => null)
       : null;
