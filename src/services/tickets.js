@@ -1,5 +1,5 @@
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, PermissionFlagsBits,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, EmbedBuilder, PermissionFlagsBits,
   ModalBuilder, TextInputBuilder, TextInputStyle,
   ChannelType, SlashCommandBuilder
 } from "discord.js";
@@ -103,11 +103,21 @@ export async function publishTicketPanel(client, guildId) {
     .setColor(0x397de8)
     .setTitle(settings.panel_title || "Centro de tickets")
     .setDescription(settings.panel_description || "Selecciona el tipo de solicitud que necesitas abrir.")
-    .addFields(enabledTypes.map(([key,label]) => ({ name: `${TYPE_EMOJIS[key]} ${label}`, value: key === "support" ? "Solicita ayuda del equipo." : key === "reports" ? "Comunica una incidencia o reporte." : "Resuelve tus dudas con el staff.", inline: true })));
+    .addFields(enabledTypes.map(([key,label]) => ({ name: `${TYPE_EMOJIS[key]} ${label}`, value: key === "support" ? "Solicita ayuda del equipo." : key === "reports" ? "Comunica una incidencia o reporte." : key === "questions" ? "Resuelve tus dudas con el staff." : "Solicita la renovación de una alianza de socios.", inline: true })));
   if (settings.image_url) embed.setImage(settings.image_url);
-  const row = new ActionRowBuilder().addComponents(...enabledTypes.map(([key,label]) =>
-    new ButtonBuilder().setCustomId("nexus_ticket_open:" + key).setLabel(label).setStyle(ButtonStyle.Primary)
-  ));
+  const row = new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId("nexus_ticket_select")
+      .setPlaceholder("Selecciona una categoría de ticket")
+      .setMinValues(1)
+      .setMaxValues(1)
+      .addOptions(enabledTypes.map(([key,label]) => ({
+        label,
+        value: key,
+        description: key === "support" ? "Ayuda y asistencia del equipo" : key === "reports" ? "Enviar un reporte o incidencia" : key === "questions" ? "Resolver dudas con el staff" : "Solicitar la renovación de socio",
+        emoji: TYPE_EMOJIS[key]
+      })))
+  );
   let message = oldMessageId ? await channel.messages.fetch(oldMessageId).catch(() => null) : null;
   if (message) await message.edit({ embeds: [embed], components: [row] });
   else message = await channel.send({ embeds: [embed], components: [row] });
@@ -449,12 +459,16 @@ export async function handleTicketsInteraction(interaction) {
     }
     return;
   }
-  if (!interaction.isButton() && !interaction.isModalSubmit()) return;
+  if (!interaction.isButton() && !interaction.isStringSelectMenu() && !interaction.isModalSubmit()) return;
   const id = interaction.customId;
   try {
     if (interaction.isModalSubmit() && id.startsWith("nexus_ticket_rating_comment:")) {
       const [, ticketId, rating] = id.split(":");
       await submitTicketRating(interaction, ticketId, Number(rating));
+      return;
+    }
+    if (interaction.isStringSelectMenu() && id === "nexus_ticket_select") {
+      await openTicket(interaction, interaction.values[0]);
       return;
     }
     if (!interaction.isButton()) return;
