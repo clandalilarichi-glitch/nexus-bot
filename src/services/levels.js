@@ -294,6 +294,7 @@ export async function awardMessageXp(message) {
         if (channel?.isTextBased()) {
           const content = String(settings.level_up_message || "¡{user} ha alcanzado el nivel {level}!")
             .replaceAll("{user}", `<@${message.author.id}>`)
+            .replaceAll("{server}", message.guild.name)
             .replaceAll("{level}", String(newLevel));
           const embed = new EmbedBuilder().setColor(0x5865f2).setTitle("🎉 ¡Nuevo nivel!").setDescription(content).setTimestamp();
           if (settings.level_up_image_url) embed.setImage(settings.level_up_image_url);
