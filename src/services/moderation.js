@@ -430,13 +430,6 @@ async function handleModerationCommand(interaction) {
       return;
     }
 
-    if (action === "warn" && runtimeConfig?.warningsDmEnabled) {
-      await user.send({ embeds: [buildModerationEmbed({ action: "warn", target: user.tag, moderator: interaction.user.tag, reason, guildName: interaction.guild.name }).setDescription("Has recibido una advertencia de moderación en " + interaction.guild.name + ".")], components: await buildSanctionAppealComponents(interaction.guildId, "warn") }).catch(() => {});
-    } else if (["kick", "timeout", "ban", "tempban"].includes(action) && runtimeConfig?.sanctionsDmEnabled) {
-      const durationText = action === "tempban" ? " Duración: " + (interaction.options.getInteger("duracion") || runtimeConfig?.temporaryBanDurationMinutes || 1440) + " minutos." : "";
-      await user.send({ embeds: [buildModerationEmbed({ action, target: user.tag, moderator: interaction.user.tag, reason, durationMinutes: action === "tempban" ? (interaction.options.getInteger("duracion") || runtimeConfig?.temporaryBanDurationMinutes || 1440) : null, guildName: interaction.guild.name }).setDescription("Se va a aplicar una medida de moderación en " + interaction.guild.name + ".")], components: await buildSanctionAppealComponents(interaction.guildId, action) }).catch(() => {});
-    }
-
     let durationMinutes = null;
     if (action === "kick") await member.kick(reason);
     if (action === "timeout") {
@@ -469,6 +462,18 @@ async function handleModerationCommand(interaction) {
       guildId: interaction.guildId, action: action === "tempban" ? "ban" : action, targetId: user.id, targetTag: user.tag,
       moderatorId: interaction.user.id, moderatorTag: interaction.user.tag, reason, durationMinutes
     });
+
+    if (action === "warn" && runtimeConfig?.warningsDmEnabled) {
+      await user.send({
+        embeds: [buildModerationEmbed({ action: "warn", target: user.tag, moderator: interaction.user.tag, reason, guildName: interaction.guild.name, sanctionId }).setDescription("Has recibido una advertencia de moderación en " + interaction.guild.name + ".")],
+        components: await buildSanctionAppealComponents(interaction.guildId, "warn")
+      }).catch(() => {});
+    } else if (["kick", "timeout", "ban", "tempban"].includes(action) && runtimeConfig?.sanctionsDmEnabled) {
+      await user.send({
+        embeds: [buildModerationEmbed({ action, target: user.tag, moderator: interaction.user.tag, reason, durationMinutes, guildName: interaction.guild.name, sanctionId }).setDescription("Se ha aplicado una medida de moderación en " + interaction.guild.name + ".")],
+        components: await buildSanctionAppealComponents(interaction.guildId, action)
+      }).catch(() => {});
+    }
     if (action === "warn") {
       const count = await pool.query(
         "SELECT COUNT(*)::INTEGER AS total FROM moderation_actions WHERE guild_id=$1 AND target_id=$2 AND action='warn'",
