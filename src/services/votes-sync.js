@@ -105,7 +105,7 @@ async function applyVote(event) {
     await client.query("COMMIT");
     await recordRpgMissionProgress({ userId, type: "vote", amount: units })
       .catch(error => console.error("[LOGROS] No se pudo registrar el voto:", error));
-    return { success: true, coins, xp, streak, weeklyVotes, weeklyBonus, units };
+    return { success: true, coins, xp, streak, weeklyVotes, weeklyBonus, units, totalVotes };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
@@ -130,6 +130,7 @@ async function publishVoteNotice(discordClient,event,result) {
       .setDescription(member.toString()+" ha apoyado a NEXUS BOT en Top.gg. ¡Gracias por ayudar a que la comunidad siga creciendo!")
       .addFields(
         {name:"Recompensa recibida",value:"**"+Number(result.coins).toLocaleString("es-ES")+" monedas** y **"+Number(result.xp).toLocaleString("es-ES")+" XP**",inline:false},
+        {name:"Total de votos",value:"**"+Number(result.totalVotes || 0).toLocaleString("es-ES")+"**",inline:true},
         {name:"Racha de votos",value:"**"+result.streak+"** votos consecutivos",inline:true},
         {name:"Objetivo semanal",value:"**"+result.weeklyVotes+"/7** votos",inline:true}
       )

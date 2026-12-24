@@ -56,14 +56,98 @@ export async function handleBumpMessage(message) {
     const settings = await getSettings(message.guildId);
     if (!settings?.enabled || !settings.disboard_enabled) return;
     if (settings.disboard_channel_id && message.channelId !== settings.disboard_channel_id) return;
-    await pool.query(
-      `INSERT INTO bump_events (guild_id, user_id, source, channel_id, message_id)
-       VALUES ($1, NULL, 'disboard', $2, $3)
-       ON CONFLICT (source, message_id) DO NOTHING`,
-      [message.guildId, message.channelId, message.id]
+
+    // DISBOARD replies to the slash command. Only trust the interaction owner;
+    // never attribute a bump to the most recent message author.
+    const userId = String(message.interactionMetadata?.user?.id || message.interaction?.user?.id || "");
+    const validUserId = /^\d{17,20}$/.test(userId) ? userId : null;
+    const member = validUserId
+      ? await message.guild.members.fetch(validUserId).catch(() => null)
+      : null;
+    const attributedUserId = member?.id || null;
+    const inserted = await pool.query(
+      `INSERT INTO bump_events
+         (guild_id, user_id, source, channel_id, message_id, reminder_at)
+       VALUES ($1, $2, 'disboard', $3, $4,
+         CASE WHEN $2 IS NULL THEN NULL ELSE NOW() + INTERVAL '2 hours' END)
+       ON CONFLICT (source, message_id) DO NOTHING
+       RETURNING id`,
+      [message.guildId, attributedUserId, message.channelId, message.id]
     );
+    if (!inserted.rowCount || !member) {
+      if (!member) console.warn("[BUMP] DISBOARD confirmó un bump sin autor de interacción verificable en " + message.guildId + "; se registró sin atribución.");
+      return;
+    }
+
+    const count = await pool.query(
+      "SELECT COUNT(*)::INTEGER AS total FROM bump_events WHERE guild_id=$1 AND user_id=$2 AND source='disboard'",
+      [message.guildId, member.id]
+    );
+    const embed = new EmbedBuilder()
+      .setColor(0x5865f2)
+      .setTitle("💙 ¡Gracias por hacer bump!")
+      .setDescription(member.toString() + " ha ayudado a dar visibilidad a **" + message.guild.name + "**.")
+      .addFields({ name: "Tus bumps en DISBOARD", value: "**" + Number(count.rows[0]?.total || 0) + "**", inline: true })
+      .setFooter({ text: "NEXUS BOT · Gracias por apoyar la comunidad" })
+      .setTimestamp();
+    await message.channel.send({
+      embeds: [embed],
+      allowedMentions: { users: [member.id] }
+    });
   } catch (error) {
     console.error("[BUMP] Error registrando bump de Disboard:", error);
+  }
+}
+
+let bumpReminderRunning = false;
+
+export async function processBumpReminders(discordClient) {
+  if (bumpReminderRunning) return { skipped: true };
+  bumpReminderRunning = true;
+  try {
+    const due = await pool.query(
+      `SELECT id, guild_id, user_id, channel_id
+         FROM bump_events
+        WHERE source='disboard' AND user_id IS NOT NULL
+          AND reminder_at IS NOT NULL AND reminder_at <= NOW()
+          AND reminder_sent_at IS NULL
+        ORDER BY reminder_at ASC
+        LIMIT 50`
+    );
+    let sent = 0;
+    for (const item of due.rows) {
+      const guild = discordClient.guilds.cache.get(item.guild_id);
+      if (!guild) continue;
+      const settings = await getSettings(item.guild_id);
+      const channelId = item.channel_id || settings?.disboard_channel_id || settings?.bump_channel_id;
+      const channel = channelId ? await guild.channels.fetch(channelId).catch(() => null) : null;
+      if (!channel?.isTextBased() || typeof channel.send !== "function") continue;
+      try {
+        const embed = new EmbedBuilder()
+          .setColor(0x5865f2)
+          .setTitle("⏰ ¡Ya puedes volver a hacer bump!")
+          .setDescription("<@" + item.user_id + ">, han pasado 2 horas desde tu último bump. ¡Ayúdanos a dar más visibilidad a NEXUS!")
+          .setTimestamp();
+        await channel.send({
+          embeds: [embed],
+          allowedMentions: { users: [item.user_id] }
+        });
+        await pool.query(
+          "UPDATE bump_events SET reminder_sent_at=NOW() WHERE id=$1 AND reminder_sent_at IS NULL",
+          [item.id]
+        );
+        sent += 1;
+      } catch (error) {
+        console.warn("[BUMP] No se pudo enviar el recordatorio de " + item.user_id + ":", error?.message || error);
+      }
+    }
+    if (sent) console.log("[BUMP] Recordatorios DISBOARD enviados: " + sent + ".");
+    return { success: true, sent };
+  } catch (error) {
+    console.error("[BUMP] Error revisando recordatorios DISBOARD:", error);
+    return { success: false, error };
+  } finally {
+    bumpReminderRunning = false;
   }
 }
 
@@ -249,7 +333,7 @@ async function showStats(interaction) {
       pool.query(
         `SELECT user_id, COUNT(*)::INTEGER AS total
            FROM bump_events
-          WHERE guild_id = $1 AND source = 'nexus' AND user_id IS NOT NULL
+          WHERE guild_id = $1 AND source IN ('nexus', 'disboard') AND user_id IS NOT NULL
             AND bumped_at >= NOW() - INTERVAL '30 days'
           GROUP BY user_id ORDER BY total DESC, user_id ASC LIMIT 3`,
         [interaction.guildId]
@@ -285,7 +369,7 @@ async function showTop(interaction) {
   const result = await pool.query(
     `SELECT user_id, COUNT(*)::INTEGER AS total
        FROM bump_events
-      WHERE guild_id = $1 AND source = 'nexus' AND user_id IS NOT NULL
+      WHERE guild_id = $1 AND source IN ('nexus', 'disboard') AND user_id IS NOT NULL
       GROUP BY user_id ORDER BY total DESC, user_id ASC LIMIT 10`,
     [interaction.guildId]
   );

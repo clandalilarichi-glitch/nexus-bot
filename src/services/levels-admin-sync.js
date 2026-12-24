@@ -1,5 +1,6 @@
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
+import { EmbedBuilder } from "discord.js";
 import { syncLevelRoleRewards } from "./levels.js";
 
 let running = false;
@@ -99,10 +100,36 @@ export async function processLevelsAdminActions(discordClient) {
           [action.guildId, action.targetUserId]
         );
         const settings = await pool.query(
-          "SELECT role_rewards FROM levels_settings WHERE guild_id=$1",
+          "SELECT role_rewards, level_up_channel_id, level_up_message, level_up_image_url FROM levels_settings WHERE guild_id=$1",
           [action.guildId]
         );
         await syncLevelRoleRewards(guild, action.targetUserId, Number(current.rows[0]?.current_level || 0), settings.rows[0]?.role_rewards || []);
+
+        const previousLevel = Math.floor(Math.sqrt(Math.max(0, Number(result.before || 0)) / 100));
+        const currentLevel = Math.floor(Math.sqrt(Math.max(0, Number(result.after || 0)) / 100));
+        if (action.operation === "add" && currentLevel > previousLevel && settings.rows[0]?.level_up_channel_id) {
+          const channel = await guild.channels.fetch(settings.rows[0].level_up_channel_id).catch(() => null);
+          if (channel?.isTextBased() && typeof channel.send === "function") {
+            const content = String(settings.rows[0].level_up_message || "¡{user} ha alcanzado el nivel {level} en {server}!")
+              .replaceAll("{user}", member.toString())
+              .replaceAll("{server}", guild.name)
+              .replaceAll("{level}", String(currentLevel));
+            const embed = new EmbedBuilder()
+              .setColor(0x5865f2)
+              .setTitle("🎉 ¡Nuevo nivel!")
+              .setDescription(content)
+              .setTimestamp();
+            if (settings.rows[0].level_up_image_url && /^https:\/\//i.test(settings.rows[0].level_up_image_url)) {
+              embed.setImage(settings.rows[0].level_up_image_url);
+            }
+            await channel.send({
+              embeds: [embed],
+              allowedMentions: { users: [action.targetUserId] }
+            }).catch(error => {
+              console.error("[NIVELES] XP aplicada, pero no se pudo publicar el aviso de nivel:", error);
+            });
+          }
+        }
       } catch (cause) {
         error = String(cause?.message || "No se pudo aplicar la operación.").slice(0, 300);
       }
