@@ -486,7 +486,7 @@ export async function initializeDatabase() {
       panel_description TEXT NOT NULL DEFAULT 'Selecciona el tipo de solicitud que necesitas abrir.',
       support_enabled BOOLEAN NOT NULL DEFAULT TRUE,
       reports_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-      questions_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      questions_enabled BOOLEAN NOT NULL DEFAULT TRUE,\n      partners_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       panel_message_id VARCHAR(20),
       control_updated_at TIMESTAMPTZ,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -499,7 +499,7 @@ export async function initializeDatabase() {
     ALTER TABLE tickets_settings
       ADD COLUMN IF NOT EXISTS support_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
       ADD COLUMN IF NOT EXISTS reports_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
-      ADD COLUMN IF NOT EXISTS questions_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
+      ADD COLUMN IF NOT EXISTS questions_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,\n      ADD COLUMN IF NOT EXISTS partners_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,\n      ADD COLUMN IF NOT EXISTS partners_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS management_role_ids JSONB NOT NULL DEFAULT '[]'::JSONB,
       ADD COLUMN IF NOT EXISTS category_roles_configured BOOLEAN NOT NULL DEFAULT FALSE;
 
@@ -510,7 +510,7 @@ export async function initializeDatabase() {
       channel_id VARCHAR(20) NOT NULL UNIQUE,
       user_id VARCHAR(20) NOT NULL,
       ticket_type VARCHAR(20) NOT NULL
-        CHECK (ticket_type IN ('support', 'reports', 'questions')),
+        CHECK (ticket_type IN ('support', 'reports', 'questions', 'partner_renewal')),
       status VARCHAR(20) NOT NULL DEFAULT 'open'
         CHECK (status IN ('open', 'awaiting_rating', 'closed')),
       claimed_by VARCHAR(20),
@@ -522,7 +522,7 @@ export async function initializeDatabase() {
       rated_at TIMESTAMPTZ
     );
 
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_one_active_per_user
+    ALTER TABLE tickets DROP CONSTRAINT IF EXISTS tickets_ticket_type_check;\n    ALTER TABLE tickets ADD CONSTRAINT tickets_ticket_type_check CHECK (ticket_type IN ('support', 'reports', 'questions', 'partner_renewal'));\n\n    CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_one_active_per_user
       ON tickets(guild_id, user_id)
       WHERE status IN ('open', 'awaiting_rating');
 
