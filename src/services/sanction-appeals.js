@@ -138,8 +138,11 @@ async function decideAppeal(interaction,appealId,decision) {
       const member=await interaction.guild.members.fetch(targetId).catch(()=>null);
       if(member?.communicationDisabledUntilTimestamp) await member.timeout(null,reason);
     } else if(appeal.sanction_type==="ban" || appeal.sanction_type==="tempban") {
-      const ban=await interaction.guild.bans.fetch(targetId).catch(()=>null);
-      if(ban) await interaction.guild.members.unban(targetId,reason);
+      try {
+        await interaction.guild.members.unban(targetId,reason);
+      } catch(error) {
+        if(error?.code!==10026 && error?.code!==10013) throw error;
+      }
       if(appeal.sanction_type==="tempban") {
         await pool.query("UPDATE moderation_temporary_bans SET status='cancelled',unbanned_at=NOW() WHERE guild_id=$1 AND user_id=$2 AND status='active'",[interaction.guildId,targetId]);
       }
