@@ -79,8 +79,8 @@ import { syncAlliancesConfigurations } from "./services/alliances-config-sync.js
 import { syncAffiliationsConfigurations } from "./services/affiliations-config-sync.js";
 import { syncTournamentsConfigurations } from "./services/tournaments-config-sync.js";
 import { tournamentsCommandDefinitions, handleTournamentsInteraction } from "./services/tournaments.js";
-import { alliancesCommandDefinitions, handleAlliancesInteraction } from "./services/alliances.js";
-import { affiliationsCommandDefinitions, handleAffiliationsInteraction, runAffiliationsAutomations } from "./services/affiliations.js";
+import { alliancesCommandDefinitions, handleAlliancesInteraction, handleAllianceMessage } from "./services/alliances.js";
+import { affiliationsCommandDefinitions, handleAffiliationsInteraction, handleAffiliationMessage, runAffiliationsAutomations } from "./services/affiliations.js";
 import { handlePartnerMessage, handlePartnersInteraction, processPartnerRenewals } from "./services/partners.js";
 import { syncInvitesConfigurations } from "./services/invites-config-sync.js";
 import { syncEconomyConfigurations } from "./services/economy-config-sync.js";
@@ -787,6 +787,8 @@ client.on("messageCreate", (message) => {
   void awardMessageXp(message);
   void recordTicketActivity(message);
   void handlePartnerMessage(message).catch(error => console.error("[SOCIOS] Error procesando solicitud:", error));
+  void handleAllianceMessage(message).catch(error => console.error("[ALIANZAS] Error procesando solicitud por mensaje:", error));
+  void handleAffiliationMessage(message).catch(error => console.error("[AFILIACIONES] Error procesando solicitud por mensaje:", error));
   void handleBumpMessage(message);
   void handleAntiSpamMessage(message).catch(error => console.error("[ANTI-SPAM] Error procesando mensaje:", error));
   void handleAntiScamMessage(message).catch(error => console.error("[ANTI-ESTAFAS] Error analizando mensaje:", error));

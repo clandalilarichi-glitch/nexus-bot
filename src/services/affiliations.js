@@ -80,6 +80,21 @@ export async function publishAffiliationsPanel(client,guildId) {
   else message=await channel.send({embeds:[embed],components:panelComponents()});
   await pool.query("UPDATE affiliations_settings SET panel_message_id=$2 WHERE guild_id=$1",[guildId,message.id]);
 }
+export async function handleAffiliationMessage(message) {
+  if (!message.guild || message.author.bot || message.webhookId || message.system ||
+      !/^solicito\s+afiliaci[oó]n\b/i.test(message.content.trim())) return;
+  const config = await getConfig(message.guildId);
+  if (!config?.enabled || message.channelId !== config.request_channel_id) return;
+  const embedConfig = config.embed_config || DEFAULT_EMBED;
+  const description = [embedConfig.description || DEFAULT_EMBED.description,
+    "Pulsa el botón **Solicitar afiliación** para abrir el formulario y enviar tu propuesta al equipo."].join("\n\n");
+  await message.reply({
+    embeds: [makeEmbed(embedConfig.title || "🤝 Solicitud de afiliación", description, embedConfig)],
+    components: panelComponents(),
+    allowedMentions: { repliedUser: false }
+  });
+}
+
 async function updateReviewMessages(client,row,embed) {
   const targets=[
     {guildId:row.guild_id,messageId:row.requester_review_message_id},
@@ -146,7 +161,7 @@ async function submitApplication(i) {
     VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
   `,[i.guildId,i.user.id,name,invite.toString(),representative,serverId||null,proposal,requiresPartnerApproval])).rows[0];
   try{
-    const description="**Servidor solicitante:** "+i.guild.name+"\\n**Comunidad propuesta:** "+name+"\\n**Invitación:** "+invite.toString()+"\\n**Representante:** <@"+representative+">\\n**ID servidor destinatario:** "+(serverId||"No indicado")+"\\n\\n**Propuesta:**\\n"+proposal;
+    const description="**Servidor solicitante:** "+i.guild.name+"\n**Comunidad propuesta:** "+name+"\n**Invitación:** "+invite.toString()+"\n**Representante:** <@"+representative+">\n**ID servidor destinatario:** "+(serverId||"No indicado")+"\n\n**Propuesta:**\n"+proposal;
     if(requiresPartnerApproval){
       const partnerMessage=await partnerReview.send({embeds:[makeEmbed("📨 Solicitud de afiliación recibida #"+row.id,description,partnerConfig.embed_config)],components:reviewComponents(row.id,"partner"),allowedMentions:{parse:[],users:[representative]}});
       await pool.query("UPDATE affiliations_applications SET partner_review_message_id=$2 WHERE id=$1",[row.id,partnerMessage.id]);
@@ -206,7 +221,7 @@ async function reviewAction(i,id,action,side="requester") {
   const requesterGuild=await i.client.guilds.fetch(row.guild_id).catch(()=>null);
   const requesterConfig=await getConfig(row.guild_id);
   const partnerGuild=row.server_id?await i.client.guilds.fetch(row.server_id).catch(()=>null):null;
-  const embed=makeEmbed("✅ Afiliación aprobada","**Comunidad:** "+row.server_name+"\\n**Solicitante:** "+(requesterGuild?.name||"Servidor solicitante")+"\\n**Invitación:** "+row.invite_url,config?.embed_config);
+  const embed=makeEmbed("✅ Afiliación aprobada","**Comunidad:** "+row.server_name+"\n**Solicitante:** "+(requesterGuild?.name||"Servidor solicitante")+"\n**Invitación:** "+row.invite_url,config?.embed_config);
   const partnerFinalConfig=row.server_id?await getConfig(row.server_id):null;
   for(const [g,cfg] of [[requesterGuild,requesterConfig],[partnerGuild,partnerFinalConfig]]){
     const ch=g&&cfg?.announcement_channel_id?await g.channels.fetch(cfg.announcement_channel_id).catch(()=>null):null;
@@ -234,7 +249,7 @@ async function submitInfo(i,id){
   const message=i.fields.getTextInputValue("message").trim();
   const user=await i.client.users.fetch(row.requester_id).catch(()=>null);
   const representative=await i.client.users.fetch(row.representative_user_id).catch(()=>null);
-  const notice={embeds:[makeEmbed("📨 Información adicional solicitada","El equipo de **"+i.guild.name+"** necesita más información para tu solicitud #"+id+":\\n\\n"+message,c?.embed_config)]};
+  const notice={embeds:[makeEmbed("📨 Información adicional solicitada","El equipo de **"+i.guild.name+"** necesita más información para tu solicitud #"+id+":\n\n"+message,c?.embed_config)]};
   await user?.send(notice).catch(()=>{});
   if(representative&&representative.id!==user?.id)await representative.send(notice).catch(()=>{});
   await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'information_requested',$3::jsonb)",[id,i.user.id,JSON.stringify({message})]);
@@ -255,7 +270,7 @@ async function managementCommand(i){
       const targetConfig=await getConfig(guildId);
       const targetGuild=await i.client.guilds.fetch(guildId).catch(()=>null);
       const targetChannel=targetGuild&&targetConfig?.review_channel_id?await targetGuild.channels.fetch(targetConfig.review_channel_id).catch(()=>null):null;
-      if(targetChannel?.isTextBased()&&!targetChannel.isDMBased())await targetChannel.send({embeds:[makeEmbed("📩 Información adicional · Solicitud #"+id,"**Servidor:** "+row.server_name+"\\n**Respuesta de:** <@"+i.user.id+">\\n\\n"+information,targetConfig?.embed_config)],allowedMentions:{parse:[]}});
+      if(targetChannel?.isTextBased()&&!targetChannel.isDMBased())await targetChannel.send({embeds:[makeEmbed("📩 Información adicional · Solicitud #"+id,"**Servidor:** "+row.server_name+"\n**Respuesta de:** <@"+i.user.id+">\n\n"+information,targetConfig?.embed_config)],allowedMentions:{parse:[]}});
     }
     await pool.query("INSERT INTO affiliations_events(application_id,actor_id,event_type,details) VALUES($1,$2,'applicant_response',$3::jsonb)",[id,i.user.id,JSON.stringify({information,guildId:i.guildId})]);
     await i.editReply(reply("✅ Información enviada","Tu respuesta se ha enviado a los equipos que revisan la solicitud."));
@@ -275,7 +290,7 @@ async function managementCommand(i){
     if(search){values.push("%"+search+"%");clauses.push("server_name ILIKE $"+values.length);}
     values.push(limit);
     const rows=(await pool.query("SELECT id,server_name,status,created_at,updated_at,end_reason FROM affiliations_applications WHERE "+clauses.join(" AND ")+" ORDER BY updated_at DESC LIMIT $"+values.length,values)).rows;
-    await i.editReply({embeds:[makeEmbed(sub==="activas"?"🤝 Afiliaciones activas":"📚 Historial de afiliaciones",rows.length?rows.map(r=>"**#"+r.id+" · "+r.server_name+"** — "+r.status+" · "+date(r.updated_at||r.created_at)+(r.end_reason?"\\nMotivo: "+r.end_reason:"")).join("\\n\\n"):"No hay registros.",c?.embed_config)]});return;
+    await i.editReply({embeds:[makeEmbed(sub==="activas"?"🤝 Afiliaciones activas":"📚 Historial de afiliaciones",rows.length?rows.map(r=>"**#"+r.id+" · "+r.server_name+"** — "+r.status+" · "+date(r.updated_at||r.created_at)+(r.end_reason?"\nMotivo: "+r.end_reason:"")).join("\n\n"):"No hay registros.",c?.embed_config)]});return;
   }
   if(sub==="estadisticas"){
     const r=(await pool.query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE status='pending')::int pending,COUNT(*) FILTER(WHERE status='approved')::int approved,COUNT(*) FILTER(WHERE status='rejected')::int rejected,COUNT(*) FILTER(WHERE status='closed')::int closed FROM affiliations_applications WHERE guild_id=$1",[i.guildId])).rows[0];
@@ -303,7 +318,7 @@ async function managementCommand(i){
     if(partnerChannel?.isTextBased()&&!partnerChannel.isDMBased())await partnerChannel.send({embeds:[closeEmbed],allowedMentions:{parse:[]}});
     const user=await i.client.users.fetch(row.requester_id).catch(()=>null);
     const representative=await i.client.users.fetch(row.representative_user_id).catch(()=>null);
-    const notice={embeds:[makeEmbed("⛔ Afiliación finalizada","La afiliación con **"+i.guild.name+"** ha finalizado.\\n**Motivo:** "+reason,c?.embed_config)]};
+    const notice={embeds:[makeEmbed("⛔ Afiliación finalizada","La afiliación con **"+i.guild.name+"** ha finalizado.\n**Motivo:** "+reason,c?.embed_config)]};
     await user?.send(notice).catch(()=>{});
     if(representative&&representative.id!==user?.id)await representative.send(notice).catch(()=>{});
     await i.editReply(reply("✅ Afiliación finalizada","La afiliación #"+id+" se ha cerrado."));

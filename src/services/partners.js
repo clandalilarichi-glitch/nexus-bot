@@ -1,6 +1,7 @@
 import { replyEmbed, followUpEmbed, editReplyEmbed, sendEmbed } from "./embed-messages.js";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits } from "discord.js";
 import { pool } from "../database/database.js";
+import { createPartnerRenewalTicket } from "./tickets.js";
 const color = 0x397de8;
 const getConfig = async id => (await pool.query("SELECT * FROM partners_settings WHERE guild_id=$1",[id])).rows[0] || null;
 export async function applyPartnersControlConfig(guildId,c,updatedAt) {
@@ -20,7 +21,7 @@ async function makeTicket(g,c,user,title,body,components=[]){
  await ch.send({embeds:[new EmbedBuilder().setColor(color).setTitle(title).setDescription(body)],components,allowedMentions:{parse:[]}});return ch;
 }
 export async function handlePartnerMessage(m){
- if(!m.guild||m.author.bot||!/^solicito\s+socio\b/i.test(m.content.trim()))return;const c=await getConfig(m.guildId);
+ if(!m.guild||m.author.bot||m.webhookId||m.system||!/^solicito\s+socio\b/i.test(m.content.trim()))return;const c=await getConfig(m.guildId);
  if(!c?.enabled||m.channelId!==c.request_channel_id||!/^solicito\s+socio\b/i.test(m.content.trim()))return;
  await m.reply({embeds:[new EmbedBuilder().setColor(color).setTitle("🤝 Solicitud de socio").setDescription("Pulsa el botón y completa la Plantilla del Servidor y el Representante. El equipo revisará la solicitud mediante un ticket.")],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("nexus_partner_apply").setLabel("Enviar solicitud de socio").setStyle(ButtonStyle.Primary))],allowedMentions:{repliedUser:false}});
 }
@@ -51,11 +52,13 @@ async function reject(i,id){
  const u=await i.guild.members.fetch(a.requester_id).catch(()=>null);await sendEmbed(u, "Tu solicitud de socio no ha sido aprobada.").catch(()=>{});await editReplyEmbed(i, "Solicitud rechazada.");
 }
 async function renewal(i,id){
- await i.deferReply({ephemeral:true});const p=(await pool.query("SELECT * FROM partners WHERE id=$1 AND guild_id=$2 AND status='active'",[id,i.guildId])).rows[0];if(!p){await editReplyEmbed(i, "Este socio ya no está activo.");return;}
- if(i.user.id!==p.representative_user_id&&i.user.id!==i.guild.ownerId){await editReplyEmbed(i, "Solo el representante o propietario puede solicitar la renovación.");return;}
- const c=await getConfig(i.guildId),t=await makeTicket(i.guild,c,i.user.id,"🔄 Renovación de socio #"+id,"Renovación de **"+p.server_name+"**. Representante: <@"+p.representative_user_id+">. Canal: <#"+p.public_channel_id+">.");
- await pool.query("INSERT INTO partner_events(partner_id,actor_id,event_type,details) VALUES($1,$2,'renewal_requested',$3::jsonb)",[id,i.user.id,JSON.stringify({ticketChannelId:t.id})]);await editReplyEmbed(i, "Ticket de renovación creado: "+t+".");
+ await i.deferReply({ephemeral:true});
+ const p=(await pool.query("SELECT * FROM partners WHERE id=$1 AND guild_id=$2 AND status='active'",[id,i.guildId])).rows[0];
+ if(!p){await editReplyEmbed(i,"Este socio ya no está activo.");return;}
+ if(i.user.id!==p.representative_user_id&&i.user.id!==i.guild.ownerId){await editReplyEmbed(i,"Solo el representante o propietario puede solicitar la renovación.");return;}
+ await createPartnerRenewalTicket(i,p);
 }
+
 export async function handlePartnersInteraction(i){
  try{
   if(i.isButton()&&i.customId==="nexus_partner_apply"){const m=new ModalBuilder().setCustomId("nexus_partner_application").setTitle("Solicitud de socio");m.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("name").setLabel("Nombre del servidor").setStyle(TextInputStyle.Short).setMaxLength(80).setRequired(true)),new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("template").setLabel("Plantilla del Servidor").setStyle(TextInputStyle.Paragraph).setMaxLength(1500).setRequired(true)),new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("rep").setLabel("Representante (mención o ID Discord)").setStyle(TextInputStyle.Short).setMaxLength(40).setRequired(true)));await i.showModal(m);return;}
