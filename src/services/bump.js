@@ -333,7 +333,7 @@ async function showStats(interaction) {
       pool.query(
         `SELECT user_id, COUNT(*)::INTEGER AS total
            FROM bump_events
-          WHERE guild_id = $1 AND source = 'nexus' AND user_id IS NOT NULL
+          WHERE guild_id = $1 AND source IN ('nexus', 'disboard') AND user_id IS NOT NULL
             AND bumped_at >= NOW() - INTERVAL '30 days'
           GROUP BY user_id ORDER BY total DESC, user_id ASC LIMIT 3`,
         [interaction.guildId]
@@ -369,7 +369,7 @@ async function showTop(interaction) {
   const result = await pool.query(
     `SELECT user_id, COUNT(*)::INTEGER AS total
        FROM bump_events
-      WHERE guild_id = $1 AND source = 'nexus' AND user_id IS NOT NULL
+      WHERE guild_id = $1 AND source IN ('nexus', 'disboard') AND user_id IS NOT NULL
       GROUP BY user_id ORDER BY total DESC, user_id ASC LIMIT 10`,
     [interaction.guildId]
   );
