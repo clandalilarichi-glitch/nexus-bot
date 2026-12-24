@@ -9,7 +9,8 @@ const LABELS = { warn:"Advertencia (WARN)", kick:"Expulsión (KICK)", timeout:"S
 
 function colorOf(value) { return /^#[0-9a-f]{6}$/i.test(String(value || "")) ? Number.parseInt(value.slice(1),16) : 0x5865f2; }
 function makeEmbed(config, fallback) {
-  const embed = new EmbedBuilder().setColor(colorOf(config.color)).setTitle(String(config.title || fallback).slice(0,256)).setDescription(String(config.description || "").slice(0,4000));
+  const embed = new EmbedBuilder().setColor(colorOf(config.color)).setTitle(String(config.title || fallback).slice(0,256));
+  if (config.description) embed.setDescription(String(config.description).slice(0,4000));
   if (config.image_url && /^https:\/\//i.test(config.image_url)) embed.setImage(config.image_url);
   if (config.footer) embed.setFooter({ text:String(config.footer).slice(0,2048) });
   return embed;
