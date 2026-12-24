@@ -84,7 +84,7 @@ async function submitAppeal(interaction,guildId,type) {
   try {
     if(config.appeals.prevent_duplicate!==false) {
       const duplicate=await pool.query("SELECT id FROM moderation_appeals WHERE guild_id=$1 AND sanction_id=$2 AND user_id=$3 LIMIT 1",[guildId,sanctionId,interaction.user.id]);
-      if(duplicate.rows[0]) { await interaction.reply({content:"Ya existe una apelación pendiente para esa sanción.",ephemeral:true}); return; }
+      if(duplicate.rows[0]) { await interaction.reply({content:"Ya existe una apelación registrada para esa sanción.",ephemeral:true}); return; }
     }
     const inserted=await pool.query("INSERT INTO moderation_appeals (guild_id,sanction_id,user_id,user_tag,sanction_type,reason,evidence,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id",[guildId,sanctionId,interaction.user.id,interaction.user.tag,type,reason,evidence||null]);
     const appealId=inserted.rows[0].id;
@@ -142,7 +142,7 @@ export async function handleSanctionAppealsInteraction(interaction) {
     const result=await pool.query("SELECT config FROM moderation_server_config WHERE guild_id=$1 LIMIT 1",[guildId]).catch(()=>({rows:[]}));
     const config=result.rows[0]?.config||{};
     const types=TYPES.filter(type=>config.appeals?.appealable?.[type]===true);
-    if(forcedType && TYPES.includes(forcedType) && types.includes(forcedType)) { await openAppealModal(interaction,guildId,forcedType); return; }
+    if(config.appeals?.enabled===true && forcedType && TYPES.includes(forcedType) && types.includes(forcedType)) { await openAppealModal(interaction,guildId,forcedType); return; }
     if(config.appeals?.enabled!==true||!types.length) { await interaction.reply({content:"No hay tipos de sanción apelables configurados.",ephemeral:true}); return; }
     const menu=new StringSelectMenuBuilder().setCustomId("nexus:appeal:type").setPlaceholder("Selecciona la sanción que quieres apelar").addOptions(types.map(type=>({label:LABELS[type],value:type})));
     await interaction.reply({content:"Selecciona el tipo de sanción:",components:[new ActionRowBuilder().addComponents(menu)],ephemeral:true});
