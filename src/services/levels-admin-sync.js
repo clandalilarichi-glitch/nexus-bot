@@ -125,6 +125,8 @@ export async function processLevelsAdminActions(discordClient) {
             await channel.send({
               embeds: [embed],
               allowedMentions: { users: [action.targetUserId] }
+            }).catch(error => {
+              console.error("[NIVELES] XP aplicada, pero no se pudo publicar el aviso de nivel:", error);
             });
           }
         }
