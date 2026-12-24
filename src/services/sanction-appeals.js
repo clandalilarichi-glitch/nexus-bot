@@ -120,7 +120,7 @@ async function decideAppeal(interaction,appealId,decision) {
   const result=await pool.query("UPDATE moderation_appeals SET status=$2,reviewer_id=$3,reviewer_tag=$4,reviewed_at=NOW() WHERE id=$1 AND guild_id=$5 AND status='pending' RETURNING user_id",[appealId,status,interaction.user.id,interaction.user.tag,interaction.guildId]);
   if(!result.rows[0]) { await interaction.reply({content:"Esta apelación ya fue resuelta o no existe.",ephemeral:true}); return; }
   const applicant=await interaction.client.users.fetch(result.rows[0].user_id).catch(()=>null);
-  if(applicant) await applicant.send("Tu apelación #"+appealId+" en **"+guild.name+"** ha sido "+(status==="accepted"?"aceptada":"rechazada")+".").catch(()=>{});
+  if(applicant) await applicant.send("Tu apelación #"+appealId+" en **"+interaction.guild.name+"** ha sido "+(status==="accepted"?"aceptada":"rechazada")+".").catch(()=>{});
   const disabledRows=interaction.message.components.map(row=>new ActionRowBuilder().addComponents(row.components.map(component=>ButtonBuilder.from(component).setDisabled(true))));
   await interaction.update({components:disabledRows});
   await interaction.followUp({content:"Apelación #"+appealId+" marcada como "+status+".",ephemeral:true});
