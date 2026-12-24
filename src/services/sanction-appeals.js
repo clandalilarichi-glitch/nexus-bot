@@ -83,14 +83,18 @@ async function submitAppeal(interaction,guildId,type) {
   const reason=interaction.fields.getTextInputValue("reason").trim();
   const evidence=interaction.fields.getTextInputValue("evidence").trim();
   let createdAppealId=null;
+  const db=await pool.connect();
   try {
+    await db.query("BEGIN");
+    await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",[guildId+":"+sanctionId+":"+interaction.user.id]);
     if(config.appeals.prevent_duplicate!==false) {
-      const duplicate=await pool.query("SELECT id FROM moderation_appeals WHERE guild_id=$1 AND sanction_id=$2 AND user_id=$3 LIMIT 1",[guildId,sanctionId,interaction.user.id]);
+      const duplicate=await db.query("SELECT id FROM moderation_appeals WHERE guild_id=$1 AND sanction_id=$2 AND user_id=$3 LIMIT 1",[guildId,sanctionId,interaction.user.id]);
       if(duplicate.rows[0]) { await interaction.reply({content:"Ya existe una apelación registrada para esa sanción.",ephemeral:true}); return; }
     }
-    const inserted=await pool.query("INSERT INTO moderation_appeals (guild_id,sanction_id,user_id,user_tag,sanction_type,reason,evidence,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id",[guildId,sanctionId,interaction.user.id,interaction.user.tag,type,reason,evidence||null]);
+    const inserted=await db.query("INSERT INTO moderation_appeals (guild_id,sanction_id,user_id,user_tag,sanction_type,reason,evidence,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id",[guildId,sanctionId,interaction.user.id,interaction.user.tag,type,reason,evidence||null]);
     const appealId=inserted.rows[0].id;
     createdAppealId=appealId;
+    await db.query("COMMIT");
     const channel=await guild.channels.fetch(reviewChannelId).catch(()=>null);
     if(!channel?.isTextBased()||!channel.send) { await pool.query("DELETE FROM moderation_appeals WHERE id=$1",[appealId]); await interaction.reply({content:"No se puede acceder al canal privado de apelaciones. Avisa al equipo.",ephemeral:true}); return; }
     const embed=new EmbedBuilder().setColor(0x5865f2).setTitle("NEXUS BOT · Nueva apelación #"+appealId).addFields(
@@ -107,11 +111,12 @@ async function submitAppeal(interaction,guildId,type) {
     await channel.send({embeds:[embed],components:[row],allowedMentions:{parse:[]}});
     await interaction.reply({content:"Tu apelación #"+appealId+" se ha enviado al equipo de moderación.",ephemeral:true});
   } catch(error) {
+    await db.query("ROLLBACK").catch(()=>{});
     if(createdAppealId!==null) await pool.query("DELETE FROM moderation_appeals WHERE id=$1 AND status='pending'",[createdAppealId]).catch(()=>{});
     if(error?.code==="23505") { await interaction.reply({content:"Ya existe una apelación pendiente para esa sanción.",ephemeral:true}); return; }
     console.error("[APELACIONES] No se pudo registrar la apelación:",error);
     await interaction.reply({content:"No se pudo enviar la apelación. Inténtalo más tarde.",ephemeral:true}).catch(()=>{});
-  }
+  } finally { db.release(); }
 }
 
 async function decideAppeal(interaction,appealId,decision) {
