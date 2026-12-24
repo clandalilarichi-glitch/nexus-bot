@@ -299,6 +299,10 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_moderation_actions_guild_created
       ON moderation_actions(guild_id, created_at DESC);
 
+    ALTER TABLE moderation_actions
+      ADD COLUMN IF NOT EXISTS appeal_status VARCHAR(12) NOT NULL DEFAULT 'none'
+      CHECK (appeal_status IN ('none','pending','accepted','rejected'));
+
     CREATE TABLE IF NOT EXISTS moderation_temporary_bans (
       guild_id VARCHAR(20) NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
       user_id VARCHAR(20) NOT NULL,
