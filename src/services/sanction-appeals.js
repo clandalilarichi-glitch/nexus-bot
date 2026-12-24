@@ -89,7 +89,7 @@ async function submitAppeal(interaction,guildId,type) {
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",[guildId+":"+sanctionId+":"+interaction.user.id]);
     if(config.appeals.prevent_duplicate!==false) {
       const duplicate=await db.query("SELECT id FROM moderation_appeals WHERE guild_id=$1 AND sanction_id=$2 AND user_id=$3 LIMIT 1",[guildId,sanctionId,interaction.user.id]);
-      if(duplicate.rows[0]) { await interaction.reply({content:"Ya existe una apelación registrada para esa sanción.",ephemeral:true}); return; }
+      if(duplicate.rows[0]) { await db.query("ROLLBACK"); await interaction.reply({content:"Ya existe una apelación registrada para esa sanción.",ephemeral:true}); return; }
     }
     const inserted=await db.query("INSERT INTO moderation_appeals (guild_id,sanction_id,user_id,user_tag,sanction_type,reason,evidence,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id",[guildId,sanctionId,interaction.user.id,interaction.user.tag,type,reason,evidence||null]);
     const appealId=inserted.rows[0].id;
