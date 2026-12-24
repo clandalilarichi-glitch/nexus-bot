@@ -5,15 +5,15 @@ import {
 } from "discord.js";
 import { pool } from "../database/database.js";
 
-const TYPE_LABELS = { support: "Soporte", reports: "Reportes", questions: "Dudas" };
-const TYPE_EMOJIS = { support: "🛟", reports: "🚩", questions: "❓" };
+const TYPE_LABELS = { support: "Soporte", reports: "Reportes", questions: "Dudas", partner_renewal: "Renovación de socios" };
+const TYPE_EMOJIS = { support: "🛟", reports: "🚩", questions: "❓", partner_renewal: "🤝" };
 
 async function getInteractionMember(interaction) {
   return interaction.guild?.members.fetch(interaction.user.id).catch(() => null) ?? null;
 }
 
 function getTicketRoleIds(settings, type) {
-  const key = { support: "support_role_ids", reports: "reports_role_ids", questions: "questions_role_ids" }[type];
+  const key = { support: "support_role_ids", reports: "reports_role_ids", questions: "questions_role_ids", partner_renewal: "partners_role_ids" }[type];
   const selected = key && Array.isArray(settings?.[key]) ? settings[key] : [];
   const management = Array.isArray(settings?.management_role_ids) ? settings.management_role_ids : [];
   const legacy = Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : [];
@@ -21,7 +21,7 @@ function getTicketRoleIds(settings, type) {
 }
 
 function getAllTicketStaffRoleIds(settings) {
-  return [...new Set(["management_role_ids", "support_role_ids", "reports_role_ids", "questions_role_ids"].flatMap(key =>
+  return [...new Set(["management_role_ids", "support_role_ids", "reports_role_ids", "questions_role_ids", "partners_role_ids"].flatMap(key =>
     Array.isArray(settings?.[key]) ? settings[key] : []
   ).concat(Array.isArray(settings?.staff_role_ids) ? settings.staff_role_ids : []))];
 }
@@ -92,7 +92,8 @@ export async function publishTicketPanel(client, guildId) {
   const enabledTypes = [
     settings.support_enabled && ["support", "Soporte"],
     settings.reports_enabled && ["reports", "Reportes"],
-    settings.questions_enabled && ["questions", "Dudas"]
+    settings.questions_enabled && ["questions", "Dudas"],
+    settings.partners_enabled && ["partner_renewal", "Renovación de socios"]
   ].filter(Boolean);
   if (!enabledTypes.length) {
     console.warn("[TICKETS] No hay tipos activos para publicar el panel en " + guildId);
@@ -117,9 +118,15 @@ async function openTicket(interaction, type) {
   await interaction.deferReply({ ephemeral: true });
   const settingsResult = await pool.query("SELECT * FROM tickets_settings WHERE guild_id=$1", [interaction.guildId]);
   const settings = settingsResult.rows[0];
-  const flag = { support: "support_enabled", reports: "reports_enabled", questions: "questions_enabled" }[type];
+  const flag = { support: "support_enabled", reports: "reports_enabled", questions: "questions_enabled", partner_renewal: "partners_enabled" }[type];
   if (!settings?.enabled || !settings[flag]) {
     await interaction.editReply(ticketReply("⚠️ Ticket no disponible", "Este tipo de ticket no está disponible ahora mismo.", 0xe0a12b));
+    return;
+  }
+  if (type === "partner_renewal") {
+    const partner = (await pool.query("SELECT * FROM partners WHERE guild_id=$1 AND representative_user_id=$2 AND status='active' ORDER BY next_reminder_at ASC LIMIT 1", [interaction.guildId, interaction.user.id])).rows[0];
+    if (!partner) { await interaction.editReply(ticketReply("🤝 Renovación no disponible", "Solo el representante de un socio activo puede abrir una solicitud de renovación.", 0xe0a12b)); return; }
+    await createPartnerRenewalTicket(interaction, partner);
     return;
   }
   const existing = await pool.query(
@@ -187,6 +194,48 @@ async function openTicket(interaction, type) {
     throw error;
   }
   await interaction.editReply(ticketReply("✅ Ticket creado", "Tu ticket está listo: <#" + channel.id + ">."));
+}
+
+
+export async function createPartnerRenewalTicket(interaction, partner) {
+  const settings = (await pool.query("SELECT * FROM tickets_settings WHERE guild_id=$1", [interaction.guildId])).rows[0];
+  if (!settings?.enabled || settings.partners_enabled !== true) throw new Error("Renovación de socios no está activada en la configuración de Tickets.");
+  const existing = await pool.query("SELECT channel_id FROM tickets WHERE guild_id=$1 AND user_id=$2 AND status IN ('open','awaiting_rating') LIMIT 1", [interaction.guildId, interaction.user.id]);
+  if (existing.rowCount) {
+    if (interaction.deferred || interaction.replied) await interaction.editReply(ticketReply("🎫 Ya tienes un ticket abierto", "Continúa tu solicitud aquí: <#" + existing.rows[0].channel_id + ">."));
+    return null;
+  }
+  const staffRoles = getTicketRoleIds(settings, "partner_renewal");
+  const overwrites = [
+    { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
+    { id: interaction.client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels] },
+    ...staffRoles.map(id => ({ id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }))
+  ];
+  const channel = await interaction.guild.channels.create({
+    name: "ticket-renovacion-socio-" + interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 55),
+    type: ChannelType.GuildText, parent: settings.category_id, permissionOverwrites: overwrites,
+    topic: "NEXUS TICKET | partner_renewal | partner:" + partner.id + " | user:" + interaction.user.id
+  });
+  let ticket;
+  try {
+    ticket = await pool.query("INSERT INTO tickets (guild_id,channel_id,user_id,ticket_type) VALUES ($1,$2,$3,'partner_renewal') RETURNING id", [interaction.guildId, channel.id, interaction.user.id]);
+    await pool.query("INSERT INTO ticket_events(ticket_id,actor_id,event_type) VALUES($1,$2,'opened')", [ticket.rows[0].id, interaction.user.id]);
+    const embed = new EmbedBuilder().setColor(0x397de8).setTitle("🤝 Renovación de socio #" + ticket.rows[0].id)
+      .setDescription("Solicitud de renovación de **" + partner.server_name + "**.\n\n**Representante:** <@" + partner.representative_user_id + ">\n**Canal público:** <#" + partner.public_channel_id + ">\n\nEl equipo puede reclamar y gestionar esta renovación desde este ticket.")
+      .addFields({ name: "Estado", value: "Abierto", inline: true }, { name: "Socio", value: String(partner.server_name), inline: true });
+    const mentions = staffRoles.map(id => "<@&" + id + ">").join(" ");
+    if (mentions) embed.addFields({ name: "Equipo de renovación", value: mentions });
+    await channel.send({ embeds: [embed], components: [ticketControls(ticket.rows[0].id)], allowedMentions: { users: [interaction.user.id], roles: staffRoles } });
+    await pool.query("INSERT INTO partner_events(partner_id,actor_id,event_type,details) VALUES($1,$2,'renewal_requested',$3::jsonb)", [partner.id, interaction.user.id, JSON.stringify({ ticketId: ticket.rows[0].id, ticketChannelId: channel.id })]);
+    await logTicketEvent(interaction.client, interaction.guildId, "🤝 Renovación de socio #" + ticket.rows[0].id + " · **" + partner.server_name + "** · <#" + channel.id + ">");
+  } catch (error) {
+    if (ticket?.rows?.[0]?.id) await pool.query("DELETE FROM tickets WHERE id=$1", [ticket.rows[0].id]).catch(() => {});
+    await channel.delete("No se pudo registrar la renovación de socio").catch(() => {});
+    throw error;
+  }
+  if (interaction.deferred || interaction.replied) await interaction.editReply(ticketReply("✅ Renovación creada", "La renovación de **" + partner.server_name + "** está lista: <#" + channel.id + ">."));
+  return channel;
 }
 
 async function claimTicket(interaction, ticketId) {
