@@ -42,7 +42,7 @@ export async function syncModerationEmbeds(client,guildId,config) {
   const guild=client?.guilds?.cache?.get(guildId);
   if(!guild||!config)return;
   try {
-    await pool.query("INSERT INTO moderation_server_config (guild_id,config,updated_at) VALUES ($1,$2::jsonb,NOW()) ON CONFLICT (guild_id) DO UPDATE SET config=EXCLUDED.config,updated_at=NOW()",[guildId,JSON.stringify(config)]);
+    await pool.query("INSERT INTO moderation_server_config (guild_id,config,updated_at) VALUES ($1,$2::jsonb,NOW()) ON CONFLICT (guild_id) DO UPDATE SET config=EXCLUDED.config,updated_at=NOW() WHERE moderation_server_config.config IS DISTINCT FROM EXCLUDED.config",[guildId,JSON.stringify(config)]);
     await publishOne(guild,"sanction_rules",config.sanction_rules_embed,false);
     if(config.appeals?.enabled===true) await publishOne(guild,"appeals",config.appeal_embed,true);
   } catch(error) { console.error("[MODERACIÓN] No se pudieron publicar los embeds configurados:",error); }
