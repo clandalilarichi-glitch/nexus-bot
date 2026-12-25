@@ -106,6 +106,9 @@ export async function handleHelpInteraction(interaction, modules = []) {
 
   if (!interaction.isChatInputCommand() || interaction.commandName !== "help") return;
 
+  // Acknowledge immediately: building the module catalogue can exceed Discord's 3-second deadline.
+  await interaction.deferReply({ ephemeral: true });
+
   const selectedName = interaction.options.getString("modulo");
   if (!selectedName) {
     const moduleList = modules.map(module => {
@@ -126,13 +129,13 @@ export async function handleHelpInteraction(interaction, modules = []) {
         ...moduleList
       ].join("\n").slice(0, MAX_EMBED_DESCRIPTION))
       .setFooter({ text: "La ayuda se genera desde los comandos registrados por NEXUS BOT." });
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.editReply({ embeds: [embed] });
     return;
   }
 
   const module = modules.find(item => normalize(item.name) === normalize(selectedName));
   if (!module) {
-    await interaction.reply({ content: "No encuentro ese módulo. Escribe `/help` y selecciónalo en las sugerencias del campo módulo.", ephemeral: true });
+    await interaction.editReply({ content: "No encuentro ese módulo. Escribe `/help` y selecciónalo en las sugerencias del campo módulo." });
     return;
   }
 
@@ -143,7 +146,7 @@ export async function handleHelpInteraction(interaction, modules = []) {
   });
   if (!lines.length) {
     const embed = buildModuleEmbed(module, [], 0, 1);
-    await interaction.reply({ embeds: [embed], ephemeral: true });
+    await interaction.editReply({ embeds: [embed] });
     return;
   }
 
@@ -164,7 +167,7 @@ export async function handleHelpInteraction(interaction, modules = []) {
   const embeds = pages.slice(0, 10).map((page, index) =>
     buildModuleEmbed(module, page, index, Math.min(pages.length, 10))
   );
-  await interaction.reply({ embeds: [embeds[0]], ephemeral: true });
+  await interaction.editReply({ embeds: [embeds[0]] });
   for (const embed of embeds.slice(1)) {
     await interaction.followUp({ embeds: [embed], ephemeral: true });
   }
