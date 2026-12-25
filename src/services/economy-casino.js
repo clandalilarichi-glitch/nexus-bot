@@ -71,6 +71,17 @@ function playGame(game, choice) {
   return { error: "Juego no reconocido." };
 }
 
+function buildCasinoBetCommand(name, description, game, choiceBuilder = null) {
+  const command = new SlashCommandBuilder()
+    .setName(name)
+    .setDescription(description)
+    .addIntegerOption(option => option.setName("apuesta")
+      .setDescription("Cantidad de monedas virtuales que quieres apostar.")
+      .setMinValue(1).setMaxValue(MAX_CASINO_BET).setRequired(true));
+  if (choiceBuilder) choiceBuilder(command);
+  return command.toJSON();
+}
+
 export const economyCasinoCommandDefinitions = [
   new SlashCommandBuilder()
     .setName("casino")
@@ -85,20 +96,54 @@ export const economyCasinoCommandDefinitions = [
       ))
     .addIntegerOption(option => option.setName("apuesta").setDescription("Cantidad de monedas que quieres apostar.")
       .setMinValue(1).setMaxValue(MAX_CASINO_BET).setRequired(true))
-    .addStringOption(option => option.setName("opcion").setDescription("Ruleta: red/black/green · Dados: número del 1 al 6.")
+    .addStringOption(option => option.setName("opcion").setDescription("Ruleta: rojo/negro/verde · Dados: número del 1 al 6.")
       .setRequired(false).setMaxLength(10))
-    .toJSON()
+    .toJSON(),
+  buildCasinoBetCommand("tragaperras", "Juega a la máquina tragaperras.", "slots"),
+  buildCasinoBetCommand("ruleta", "Apuesta al color de la ruleta.", "roulette", command =>
+    command.addStringOption(option => option.setName("color").setDescription("Color al que quieres apostar.")
+      .setRequired(true)
+      .addChoices(
+        { name: "Rojo", value: "red" },
+        { name: "Negro", value: "black" },
+        { name: "Verde (0)", value: "green" }
+      ))),
+  buildCasinoBetCommand("blackjack", "Juega una mano de blackjack contra la banca.", "blackjack"),
+  buildCasinoBetCommand("dados", "Apuesta al resultado de un dado.", "dice", command =>
+    command.addIntegerOption(option => option.setName("numero").setDescription("Número que crees que saldrá.")
+      .setMinValue(1).setMaxValue(6).setRequired(true)))
 ];
-
 export async function handleEconomyCasinoInteraction(interaction) {
-  if (!interaction.isChatInputCommand() || !interaction.inGuild() || interaction.commandName !== "casino") return;
+  if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
+  const commandName = interaction.commandName;
+  const gameByCommand = {
+    casino: null,
+    tragaperras: "slots",
+    ruleta: "roulette",
+    blackjack: "blackjack",
+    dados: "dice"
+  };
+  if (!Object.prototype.hasOwnProperty.call(gameByCommand, commandName)) return;
+
   try {
-    const game = interaction.options.getString("juego", true);
+    let game = gameByCommand[commandName];
+    let choice = "";
+    if (commandName === "casino") {
+      game = interaction.options.getString("juego", true);
+      choice = (interaction.options.getString("opcion") || "").trim().toLowerCase();
+    } else if (commandName === "ruleta") {
+      choice = interaction.options.getString("color", true);
+    } else if (commandName === "dados") {
+      choice = String(interaction.options.getInteger("numero", true));
+    }
     const bet = interaction.options.getInteger("apuesta", true);
-    const choice = (interaction.options.getString("opcion") || "").trim().toLowerCase();
+
+    // Reserva tiempo de respuesta antes de generar el resultado y liquidar el saldo.
+    await interaction.deferReply();
+
     const outcome = playGame(game, choice);
     if (outcome.error) {
-      await replyEmbed(interaction, { content: outcome.error, ephemeral: true });
+      await editReplyEmbed(interaction, { content: outcome.error });
       return;
     }
 
@@ -113,27 +158,29 @@ export async function handleEconomyCasinoInteraction(interaction) {
       idempotencyKey: "casino:" + interaction.id
     });
     if (!settled.success) {
-      await replyEmbed(interaction, {
+      await editReplyEmbed(interaction, {
         content: "No tienes suficientes monedas para esa apuesta. Tu saldo global es **" +
-          settled.balance.toLocaleString("es-ES") + " 🪙**.",
-        ephemeral: true
+          settled.balance.toLocaleString("es-ES") + " 🪙**."
       });
       return;
     }
-    const result = { payout, balanceAfter: settled.balanceAfter, net: settled.net };
 
-    const status = result.net > 0 ? "🎉 Has ganado **" + result.net.toLocaleString("es-ES") + " 🪙** netas." :
-      result.net < 0 ? "Has perdido **" + Math.abs(result.net).toLocaleString("es-ES") + " 🪙**." :
+    const status = settled.net > 0 ? "🎉 Has ganado **" + settled.net.toLocaleString("es-ES") + " 🪙** netas." :
+      settled.net < 0 ? "Has perdido **" + Math.abs(settled.net).toLocaleString("es-ES") + " 🪙**." :
       "Has recuperado exactamente tu apuesta.";
-    await replyEmbed(interaction, {
-      content: "**🎰 NEXUS CASINO · " + game.toUpperCase() + "**\n" + outcome.description +
-        "\n\n" + status + "\nSaldo actual: **" + result.balanceAfter.toLocaleString("es-ES") + " 🪙**.",
+    const gameNames = { slots: "TRAGAPERRAS", roulette: "RULETA", blackjack: "BLACKJACK", dice: "DADOS" };
+    await editReplyEmbed(interaction, {
+      content: "**🎰 NEXUS CASINO · " + (gameNames[game] || game.toUpperCase()) + "**\n" + outcome.description +
+        "\n\n" + status + "\nSaldo actual: **" + settled.balanceAfter.toLocaleString("es-ES") + " 🪙**.",
       allowedMentions: { parse: [] }
     });
   } catch (error) {
     console.error("[ECONOMÍA] Error en casino:", error);
     const message = "No se pudo completar la partida. Inténtalo de nuevo más tarde.";
-    if (interaction.replied || interaction.deferred) await followUpEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
-    else await replyEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+    if (interaction.replied || interaction.deferred) {
+      await followUpEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+    } else {
+      await replyEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+    }
   }
 }
