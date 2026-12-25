@@ -150,7 +150,7 @@ async function handleCasinoRanking(interaction) {
 
 async function handleCasinoStats(interaction) {
   await interaction.deferReply({ ephemeral: true });
-  const result = await (await import("../database/database.js")).pool.query(
+  const result = await pool.query(
     `SELECT COUNT(*)::integer AS rounds,
             COALESCE(SUM(COALESCE(NULLIF(metadata->>'bet',''),'0')::bigint),0) AS total_bet,
             COALESCE(SUM(COALESCE(NULLIF(metadata->>'payout',''),'0')::bigint),0) AS total_payout,
@@ -161,7 +161,7 @@ async function handleCasinoStats(interaction) {
     [interaction.user.id, interaction.guildId]
   );
   const stats = result.rows[0];
-  const games = await (await import("../database/database.js")).pool.query(
+  const games = await pool.query(
     `SELECT metadata->>'game' AS game, COUNT(*)::integer AS rounds
      FROM economy_global_transactions
      WHERE transaction_type='casino_play' AND user_id=$1 AND source_guild_id=$2
