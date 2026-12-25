@@ -139,6 +139,50 @@ async function restoreConnectedPlayers() {
   }
 }
 
+async function logPlaybackDiagnostics(player) {
+  if (!sessionId || !player) return;
+  try {
+    const [remotePlayer, statsResponse] = await Promise.all([
+      request(`/players/${player.guildId}`),
+      fetch(`${baseUrl()}/v4/stats`, {
+        headers: { Authorization: currentNode().password, Accept: "application/json" },
+        signal: AbortSignal.timeout(10000)
+      })
+    ]);
+    const stats = statsResponse.ok ? await statsResponse.json().catch(() => null) : null;
+    const frameStats = stats?.frameStats ?? null;
+    console.log("[LAVALINK] Diagnóstico de audio:", JSON.stringify({
+      guildId: player.guildId,
+      remotePlayerExists: Boolean(remotePlayer),
+      hasRemoteTrack: Boolean(remotePlayer?.track),
+      paused: remotePlayer?.paused ?? null,
+      volume: remotePlayer?.volume ?? null,
+      position: remotePlayer?.state?.position ?? null,
+      connected: remotePlayer?.state?.connected ?? null,
+      node: currentNode()?.identifier ?? currentNode()?.host ?? null,
+      players: stats?.players ?? null,
+      playingPlayers: stats?.playingPlayers ?? null,
+      frameStats: frameStats ? {
+        sent: frameStats.sent ?? null,
+        nulled: frameStats.nulled ?? null,
+        deficit: frameStats.deficit ?? null
+      } : null,
+      statsHttpStatus: statsResponse.status
+    }));
+  } catch (error) {
+    console.error("[LAVALINK] No se pudo obtener el diagnóstico de audio:", error.message);
+  }
+}
+
+function schedulePlaybackDiagnostics(player) {
+  if (player.diagnosticTimer) clearTimeout(player.diagnosticTimer);
+  player.diagnosticTimer = setTimeout(() => {
+    player.diagnosticTimer = null;
+    void logPlaybackDiagnostics(player);
+  }, 12000);
+  player.diagnosticTimer.unref?.();
+}
+
 function handleNodeMessage(raw) {
   let payload;
   try { payload = JSON.parse(String(raw)); } catch { return; }
@@ -162,6 +206,7 @@ function handleNodeMessage(raw) {
     if (payload.type === "TrackStartEvent") {
       player.current = player.queue.length ? player.queue[0] : player.current;
       console.log(`[LAVALINK] TrackStart confirmado en ${player.guildId}: ${player.current?.info?.title ?? "pista sin título"}.`);
+      schedulePlaybackDiagnostics(player);
       player.onTrackStart?.(player.current);
     } else if (payload.type === "TrackEndEvent") {
       if (payload.reason === "FINISHED" || payload.reason === "LOAD_FAILED" || payload.reason === "CLEANUP") {
