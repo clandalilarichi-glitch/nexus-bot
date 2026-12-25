@@ -1,6 +1,7 @@
 import { replyEmbed, followUpEmbed, editReplyEmbed } from "./embed-messages.js";
 import { SlashCommandBuilder } from "discord.js";
 import { settleGlobalCasinoBet } from "../database/economy-rpg.js";
+import { pool } from "../database/database.js";
 
 const MAX_CASINO_BET = 100000;
 
@@ -119,7 +120,7 @@ export const economyCasinoCommandDefinitions = [
 ];
 async function handleCasinoRanking(interaction) {
   await interaction.deferReply();
-  const result = await (await import("../database/database.js")).pool.query(
+  const result = await pool.query(
     `SELECT user_id,
             COUNT(*)::integer AS rounds,
             SUM(COALESCE(NULLIF(metadata->>'bet',''),'0')::bigint) AS total_bet,
