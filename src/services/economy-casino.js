@@ -72,52 +72,56 @@ function playGame(game, choice) {
   return { error: "Juego no reconocido." };
 }
 
-function buildCasinoBetCommand(name, description, choiceBuilder = null) {
-  const command = new SlashCommandBuilder()
-    .setName(name)
-    .setDescription(description)
-    .addIntegerOption(option => option.setName("apuesta")
-      .setDescription("Cantidad de monedas virtuales que quieres apostar.")
-      .setMinValue(1).setMaxValue(MAX_CASINO_BET).setRequired(true));
-  if (choiceBuilder) choiceBuilder(command);
-  return command.toJSON();
-}
-
 export const economyCasinoCommandDefinitions = [
   new SlashCommandBuilder()
     .setName("casino")
     .setDescription("Juega al casino con tus monedas virtuales.")
-    .addStringOption(option => option.setName("juego").setDescription("Juego al que quieres jugar.")
-      .setRequired(true)
-      .addChoices(
-        { name: "Tragaperras", value: "slots" },
-        { name: "Ruleta", value: "roulette" },
-        { name: "Blackjack", value: "blackjack" },
-        { name: "Dados", value: "dice" }
-      ))
-    .addIntegerOption(option => option.setName("apuesta").setDescription("Cantidad de monedas que quieres apostar.")
-      .setMinValue(1).setMaxValue(MAX_CASINO_BET).setRequired(true))
-    .addStringOption(option => option.setName("opcion").setDescription("Ruleta: rojo/negro/verde · Dados: número del 1 al 6.")
-      .setRequired(false).setMaxLength(10))
-    .toJSON(),
-  buildCasinoBetCommand("tragaperras", "Juega a la máquina tragaperras."),
-  buildCasinoBetCommand("ruleta", "Apuesta al color de la ruleta.", command =>
-    command.addStringOption(option => option.setName("color").setDescription("Color al que quieres apostar.")
-      .setRequired(true)
-      .addChoices(
-        { name: "Rojo", value: "red" },
-        { name: "Negro", value: "black" },
-        { name: "Verde (0)", value: "green" }
-      ))),
-  buildCasinoBetCommand("blackjack", "Juega una mano de blackjack contra la banca."),
-  buildCasinoBetCommand("dados", "Apuesta al resultado de un dado.", command =>
-    command.addIntegerOption(option => option.setName("numero").setDescription("Número que crees que saldrá.")
-      .setMinValue(1).setMaxValue(6).setRequired(true))),
-  new SlashCommandBuilder().setName("ranking-casino")
-    .setDescription("Muestra el ranking de resultados netos del casino en este servidor.").toJSON(),
-  new SlashCommandBuilder().setName("estadisticas-casino")
-    .setDescription("Consulta tus estadísticas personales del casino.").toJSON()
+    .addSubcommand(subcommand => subcommand.setName("tragaperras")
+      .setDescription("Juega a la máquina tragaperras.")
+      .addIntegerOption(option => option.setName("apuesta").setDescription("Cantidad de monedas virtuales.")
+        .setMinValue(1).setMaxValue(MAX_CASINO_BET).setRequired(true)))
+    .addSubcommand(subcommand => subcommand.setName("ruleta")
+      .setDescription("Apuesta al color de la ruleta.")
+      .addIntegerOption(option => option.setName("apuesta").setDescription("Cantidad de monedas virtuales.")
+        .setMinValue(1).setMaxValue(MAX_CASINO_BET).setRequired(true))
+      .addStringOption(option => option.setName("color").setDescription("Color al que quieres apostar.")
+        .setRequired(true)
+        .addChoices(
+          { name: "Rojo", value: "red" },
+          { name: "Negro", value: "black" },
+          { name: "Verde (0)", value: "green" }
+        )))
+    .addSubcommand(subcommand => subcommand.setName("blackjack")
+      .setDescription("Juega una mano de blackjack contra la banca.")
+      .addIntegerOption(option => option.setName("apuesta").setDescription("Cantidad de monedas virtuales.")
+        .setMinValue(1).setMaxValue(MAX_CASINO_BET).setRequired(true)))
+    .addSubcommand(subcommand => subcommand.setName("dados")
+      .setDescription("Apuesta al resultado de un dado.")
+      .addIntegerOption(option => option.setName("apuesta").setDescription("Cantidad de monedas virtuales.")
+        .setMinValue(1).setMaxValue(MAX_CASINO_BET).setRequired(true))
+      .addIntegerOption(option => option.setName("numero").setDescription("Número que crees que saldrá.")
+        .setMinValue(1).setMaxValue(6).setRequired(true)))
+    .addSubcommand(subcommand => subcommand.setName("jugar")
+      .setDescription("Elige un juego del casino.")
+      .addStringOption(option => option.setName("juego").setDescription("Juego al que quieres jugar.")
+        .setRequired(true)
+        .addChoices(
+          { name: "Tragaperras", value: "slots" },
+          { name: "Ruleta", value: "roulette" },
+          { name: "Blackjack", value: "blackjack" },
+          { name: "Dados", value: "dice" }
+        ))
+      .addIntegerOption(option => option.setName("apuesta").setDescription("Cantidad de monedas virtuales.")
+        .setMinValue(1).setMaxValue(MAX_CASINO_BET).setRequired(true))
+      .addStringOption(option => option.setName("opcion").setDescription("Ruleta: red/black/green · Dados: número del 1 al 6.")
+        .setRequired(false).setMaxLength(10)))
+    .addSubcommand(subcommand => subcommand.setName("ranking")
+      .setDescription("Muestra el ranking de resultados netos del casino en este servidor."))
+    .addSubcommand(subcommand => subcommand.setName("estadisticas")
+      .setDescription("Consulta tus estadísticas personales del casino."))
+    .toJSON()
 ];
+
 async function handleCasinoRanking(interaction) {
   await interaction.deferReply();
   const result = await pool.query(
@@ -181,9 +185,9 @@ async function handleCasinoStats(interaction) {
 }
 
 export async function handleEconomyCasinoInteraction(interaction) {
-  if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
-  const commandName = interaction.commandName;
-  if (commandName === "ranking-casino") {
+  if (!interaction.isChatInputCommand() || !interaction.inGuild() || interaction.commandName !== "casino") return;
+  const subcommand = interaction.options.getSubcommand();
+  if (subcommand === "ranking") {
     try { await handleCasinoRanking(interaction); }
     catch (error) {
       console.error("[ECONOMÍA] Error en ranking de casino:", error);
@@ -192,7 +196,7 @@ export async function handleEconomyCasinoInteraction(interaction) {
     }
     return;
   }
-  if (commandName === "estadisticas-casino") {
+  if (subcommand === "estadisticas") {
     try { await handleCasinoStats(interaction); }
     catch (error) {
       console.error("[ECONOMÍA] Error en estadísticas de casino:", error);
@@ -201,29 +205,28 @@ export async function handleEconomyCasinoInteraction(interaction) {
     }
     return;
   }
-  const gameByCommand = {
-    casino: null,
+
+  const gameBySubcommand = {
     tragaperras: "slots",
     ruleta: "roulette",
     blackjack: "blackjack",
     dados: "dice"
   };
-  if (!Object.prototype.hasOwnProperty.call(gameByCommand, commandName)) return;
+  let game = gameBySubcommand[subcommand];
+  let choice = "";
+  if (subcommand === "jugar") {
+    game = interaction.options.getString("juego", true);
+    choice = (interaction.options.getString("opcion") || "").trim().toLowerCase();
+  } else if (subcommand === "ruleta") {
+    choice = interaction.options.getString("color", true);
+  } else if (subcommand === "dados") {
+    choice = String(interaction.options.getInteger("numero", true));
+  }
+  if (!game) return;
 
   try {
-    let game = gameByCommand[commandName];
-    let choice = "";
-    if (commandName === "casino") {
-      game = interaction.options.getString("juego", true);
-      choice = (interaction.options.getString("opcion") || "").trim().toLowerCase();
-    } else if (commandName === "ruleta") {
-      choice = interaction.options.getString("color", true);
-    } else if (commandName === "dados") {
-      choice = String(interaction.options.getInteger("numero", true));
-    }
     const bet = interaction.options.getInteger("apuesta", true);
     await interaction.deferReply();
-
     const outcome = playGame(game, choice);
     if (outcome.error) {
       await editReplyEmbed(interaction, { content: outcome.error });
