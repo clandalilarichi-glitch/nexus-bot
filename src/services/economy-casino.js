@@ -143,7 +143,7 @@ async function handleCasinoRanking(interaction) {
     " 🪙 netas** · " + Number(row.rounds).toLocaleString("es-ES") + " partidas"
   );
   await editReplyEmbed(interaction, {
-    content: "**🏆 Ranking NEXUS CASINO · Este servidor**\\n\\n" + lines.join("\\n"),
+    content: "**🏆 Ranking NEXUS CASINO · Este servidor**\n\n" + lines.join("\n"),
     allowedMentions: { parse: [] }
   });
 }
@@ -171,11 +171,11 @@ async function handleCasinoStats(interaction) {
   const gameLabels = { slots: "Tragaperras", roulette: "Ruleta", blackjack: "Blackjack", dice: "Dados" };
   const gameSummary = games.rows.map(row => (gameLabels[row.game] || row.game) + ": " + row.rounds).join(" · ");
   await editReplyEmbed(interaction, {
-    content: "**📊 Tus estadísticas del casino**\\nPartidas: **" + Number(stats.rounds).toLocaleString("es-ES") +
-      "**\\nTotal apostado: **" + Number(stats.total_bet).toLocaleString("es-ES") +
-      " 🪙**\\nPremios recibidos: **" + Number(stats.total_payout).toLocaleString("es-ES") +
-      " 🪙**\\nBalance neto: **" + Number(stats.net).toLocaleString("es-ES") +
-      " 🪙**" + (gameSummary ? "\\nJuegos: " + gameSummary : ""),
+    content: "**📊 Tus estadísticas del casino**\nPartidas: **" + Number(stats.rounds).toLocaleString("es-ES") +
+      "**\nTotal apostado: **" + Number(stats.total_bet).toLocaleString("es-ES") +
+      " 🪙**\nPremios recibidos: **" + Number(stats.total_payout).toLocaleString("es-ES") +
+      " 🪙**\nBalance neto: **" + Number(stats.net).toLocaleString("es-ES") +
+      " 🪙**" + (gameSummary ? "\nJuegos: " + gameSummary : ""),
     allowedMentions: { parse: [] }
   });
 }
@@ -253,8 +253,8 @@ export async function handleEconomyCasinoInteraction(interaction) {
       "Has recuperado exactamente tu apuesta.";
     const gameNames = { slots: "TRAGAPERRAS", roulette: "RULETA", blackjack: "BLACKJACK", dice: "DADOS" };
     await editReplyEmbed(interaction, {
-      content: "**🎰 NEXUS CASINO · " + (gameNames[game] || game.toUpperCase()) + "**\\n" + outcome.description +
-        "\\n\\n" + status + "\\nSaldo actual: **" + settled.balanceAfter.toLocaleString("es-ES") + " 🪙**.",
+      content: "**🎰 NEXUS CASINO · " + (gameNames[game] || game.toUpperCase()) + "**\n" + outcome.description +
+        "\n\n" + status + "\nSaldo actual: **" + settled.balanceAfter.toLocaleString("es-ES") + " 🪙**.",
       allowedMentions: { parse: [] }
     });
   } catch (error) {
