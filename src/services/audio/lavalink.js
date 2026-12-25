@@ -289,7 +289,7 @@ function updateBotVoiceState(guild, channelId) {
       guild_id: guild.id,
       channel_id: channelId,
       self_mute: false,
-      self_deaf: true
+      self_deaf: false
     }
   });
 }
