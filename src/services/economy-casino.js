@@ -71,7 +71,7 @@ function playGame(game, choice) {
   return { error: "Juego no reconocido." };
 }
 
-function buildCasinoBetCommand(name, description, game, choiceBuilder = null) {
+function buildCasinoBetCommand(name, description, choiceBuilder = null) {
   const command = new SlashCommandBuilder()
     .setName(name)
     .setDescription(description)
@@ -99,8 +99,8 @@ export const economyCasinoCommandDefinitions = [
     .addStringOption(option => option.setName("opcion").setDescription("Ruleta: rojo/negro/verde · Dados: número del 1 al 6.")
       .setRequired(false).setMaxLength(10))
     .toJSON(),
-  buildCasinoBetCommand("tragaperras", "Juega a la máquina tragaperras.", "slots"),
-  buildCasinoBetCommand("ruleta", "Apuesta al color de la ruleta.", "roulette", command =>
+  buildCasinoBetCommand("tragaperras", "Juega a la máquina tragaperras."),
+  buildCasinoBetCommand("ruleta", "Apuesta al color de la ruleta.", command =>
     command.addStringOption(option => option.setName("color").setDescription("Color al que quieres apostar.")
       .setRequired(true)
       .addChoices(
@@ -108,8 +108,8 @@ export const economyCasinoCommandDefinitions = [
         { name: "Negro", value: "black" },
         { name: "Verde (0)", value: "green" }
       ))),
-  buildCasinoBetCommand("blackjack", "Juega una mano de blackjack contra la banca.", "blackjack"),
-  buildCasinoBetCommand("dados", "Apuesta al resultado de un dado.", "dice", command =>
+  buildCasinoBetCommand("blackjack", "Juega una mano de blackjack contra la banca."),
+  buildCasinoBetCommand("dados", "Apuesta al resultado de un dado.", command =>
     command.addIntegerOption(option => option.setName("numero").setDescription("Número que crees que saldrá.")
       .setMinValue(1).setMaxValue(6).setRequired(true)))
 ];
