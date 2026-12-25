@@ -278,6 +278,22 @@ export function getPlayer(guildId) {
   return players.get(guildId) ?? null;
 }
 
+function updateBotVoiceState(guild, channelId) {
+  const shard = guild.shard;
+  if (!shard || typeof shard.send !== "function") {
+    throw new Error("No se pudo acceder al Gateway de Discord para conectar el bot al canal de voz.");
+  }
+  shard.send({
+    op: 4,
+    d: {
+      guild_id: guild.id,
+      channel_id: channelId,
+      self_mute: false,
+      self_deaf: true
+    }
+  });
+}
+
 export async function createOrGetPlayer(guild, voiceChannel, textChannel) {
   if (!sessionId) throw new Error("El nodo de audio no está disponible. Inténtalo de nuevo en unos segundos.");
   let player = players.get(guild.id);
@@ -302,7 +318,11 @@ export async function createOrGetPlayer(guild, voiceChannel, textChannel) {
     player.textChannelId = textChannel.id;
   }
   const me = guild.members.me ?? await guild.members.fetchMe();
-  if (me.voice.channelId !== voiceChannel.id) await me.voice.setChannel(voiceChannel);
+  if (me.voice.channelId !== voiceChannel.id) {
+    // Bots must join/move voice channels through Gateway opcode 4, not the
+    // Guild Member REST endpoint (which can return Discord error 40032).
+    updateBotVoiceState(guild, voiceChannel.id);
+  }
   return player;
 }
 
@@ -384,7 +404,13 @@ export async function disconnectPlayer(player) {
   }).catch(() => {});
   players.delete(player.guildId);
   const me = player.guild.members.me;
-  if (me?.voice.channelId) await me.voice.disconnect().catch(() => {});
+  if (me?.voice.channelId) {
+    try {
+      updateBotVoiceState(player.guild, null);
+    } catch (error) {
+      console.error("[MÚSICA] No se pudo solicitar la desconexión del canal de voz:", error.message);
+    }
+  }
 }
 
 export function closeLavalink() {
