@@ -445,6 +445,8 @@ function renderActivityMessage(template, values) {
 }
 
 async function handleEconomyActivity(interaction, command) {
+  // Acknowledge the interaction before database work and mission updates.
+  await interaction.deferReply();
   const config = ACTIVITY_CONFIG[command];
   const client = await pool.connect();
   let result;
@@ -464,9 +466,8 @@ async function handleEconomyActivity(interaction, command) {
     const nextAttempt = lastAttempt ? new Date(lastAttempt.getTime() + config.cooldownMs) : null;
     if (nextAttempt && nextAttempt > new Date()) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, {
-        content: "Todavía no puedes volver a usar este comando. Podrás intentarlo <t:" + Math.floor(nextAttempt.getTime() / 1000) + ":R>.",
-        ephemeral: true
+      await editReplyEmbed(interaction, {
+        content: "Todavía no puedes volver a usar este comando. Podrás intentarlo <t:" + Math.floor(nextAttempt.getTime() / 1000) + ":R>."
       });
       return;
     }
@@ -521,7 +522,7 @@ async function handleEconomyActivity(interaction, command) {
       guildId: interaction.guildId, userId: interaction.user.id, type: "profession_work"
     });
   }
-  await replyEmbed(interaction, {
+  await editReplyEmbed(interaction, {
     content: renderActivityMessage(result.template, {
       user: interaction.user.toString(),
       amount: result.reward,
