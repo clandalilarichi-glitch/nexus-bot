@@ -111,11 +111,95 @@ export const economyCasinoCommandDefinitions = [
   buildCasinoBetCommand("blackjack", "Juega una mano de blackjack contra la banca."),
   buildCasinoBetCommand("dados", "Apuesta al resultado de un dado.", command =>
     command.addIntegerOption(option => option.setName("numero").setDescription("Número que crees que saldrá.")
-      .setMinValue(1).setMaxValue(6).setRequired(true)))
+      .setMinValue(1).setMaxValue(6).setRequired(true))),
+  new SlashCommandBuilder().setName("ranking-casino")
+    .setDescription("Muestra el ranking de resultados netos del casino en este servidor.").toJSON(),
+  new SlashCommandBuilder().setName("estadisticas-casino")
+    .setDescription("Consulta tus estadísticas personales del casino.").toJSON()
 ];
+async function handleCasinoRanking(interaction) {
+  await interaction.deferReply();
+  const result = await (await import("../database/database.js")).pool.query(
+    `SELECT user_id,
+            COUNT(*)::integer AS rounds,
+            SUM(COALESCE(NULLIF(metadata->>'bet',''),'0')::bigint) AS total_bet,
+            SUM(COALESCE(NULLIF(metadata->>'payout',''),'0')::bigint) AS total_payout,
+            SUM(COALESCE(NULLIF(metadata->>'payout',''),'0')::bigint -
+                COALESCE(NULLIF(metadata->>'bet',''),'0')::bigint) AS net
+     FROM economy_global_transactions
+     WHERE transaction_type='casino_play' AND source_guild_id=$1
+     GROUP BY user_id
+     ORDER BY net DESC, rounds DESC
+     LIMIT 10`,
+    [interaction.guildId]
+  );
+  if (!result.rowCount) {
+    await editReplyEmbed(interaction, { content: "Todavía no hay partidas registradas en el casino de este servidor." });
+    return;
+  }
+  const lines = result.rows.map((row, index) =>
+    (index + 1) + ". <@" + row.user_id + "> — **" + Number(row.net).toLocaleString("es-ES") +
+    " 🪙 netas** · " + Number(row.rounds).toLocaleString("es-ES") + " partidas"
+  );
+  await editReplyEmbed(interaction, {
+    content: "**🏆 Ranking NEXUS CASINO · Este servidor**\\n\\n" + lines.join("\\n"),
+    allowedMentions: { parse: [] }
+  });
+}
+
+async function handleCasinoStats(interaction) {
+  await interaction.deferReply({ ephemeral: true });
+  const result = await (await import("../database/database.js")).pool.query(
+    `SELECT COUNT(*)::integer AS rounds,
+            COALESCE(SUM(COALESCE(NULLIF(metadata->>'bet',''),'0')::bigint),0) AS total_bet,
+            COALESCE(SUM(COALESCE(NULLIF(metadata->>'payout',''),'0')::bigint),0) AS total_payout,
+            COALESCE(SUM(COALESCE(NULLIF(metadata->>'payout',''),'0')::bigint -
+                         COALESCE(NULLIF(metadata->>'bet',''),'0')::bigint),0) AS net
+     FROM economy_global_transactions
+     WHERE transaction_type='casino_play' AND user_id=$1 AND source_guild_id=$2`,
+    [interaction.user.id, interaction.guildId]
+  );
+  const stats = result.rows[0];
+  const games = await (await import("../database/database.js")).pool.query(
+    `SELECT metadata->>'game' AS game, COUNT(*)::integer AS rounds
+     FROM economy_global_transactions
+     WHERE transaction_type='casino_play' AND user_id=$1 AND source_guild_id=$2
+     GROUP BY metadata->>'game' ORDER BY rounds DESC`,
+    [interaction.user.id, interaction.guildId]
+  );
+  const gameLabels = { slots: "Tragaperras", roulette: "Ruleta", blackjack: "Blackjack", dice: "Dados" };
+  const gameSummary = games.rows.map(row => (gameLabels[row.game] || row.game) + ": " + row.rounds).join(" · ");
+  await editReplyEmbed(interaction, {
+    content: "**📊 Tus estadísticas del casino**\\nPartidas: **" + Number(stats.rounds).toLocaleString("es-ES") +
+      "**\\nTotal apostado: **" + Number(stats.total_bet).toLocaleString("es-ES") +
+      " 🪙**\\nPremios recibidos: **" + Number(stats.total_payout).toLocaleString("es-ES") +
+      " 🪙**\\nBalance neto: **" + Number(stats.net).toLocaleString("es-ES") +
+      " 🪙**" + (gameSummary ? "\\nJuegos: " + gameSummary : ""),
+    allowedMentions: { parse: [] }
+  });
+}
+
 export async function handleEconomyCasinoInteraction(interaction) {
   if (!interaction.isChatInputCommand() || !interaction.inGuild()) return;
   const commandName = interaction.commandName;
+  if (commandName === "ranking-casino") {
+    try { await handleCasinoRanking(interaction); }
+    catch (error) {
+      console.error("[ECONOMÍA] Error en ranking de casino:", error);
+      if (interaction.deferred || interaction.replied) await followUpEmbed(interaction, { content: "No se pudo consultar el ranking del casino.", ephemeral: true }).catch(() => {});
+      else await replyEmbed(interaction, { content: "No se pudo consultar el ranking del casino.", ephemeral: true }).catch(() => {});
+    }
+    return;
+  }
+  if (commandName === "estadisticas-casino") {
+    try { await handleCasinoStats(interaction); }
+    catch (error) {
+      console.error("[ECONOMÍA] Error en estadísticas de casino:", error);
+      if (interaction.deferred || interaction.replied) await followUpEmbed(interaction, { content: "No se pudieron consultar tus estadísticas del casino.", ephemeral: true }).catch(() => {});
+      else await replyEmbed(interaction, { content: "No se pudieron consultar tus estadísticas del casino.", ephemeral: true }).catch(() => {});
+    }
+    return;
+  }
   const gameByCommand = {
     casino: null,
     tragaperras: "slots",
@@ -137,8 +221,6 @@ export async function handleEconomyCasinoInteraction(interaction) {
       choice = String(interaction.options.getInteger("numero", true));
     }
     const bet = interaction.options.getInteger("apuesta", true);
-
-    // Reserva tiempo de respuesta antes de generar el resultado y liquidar el saldo.
     await interaction.deferReply();
 
     const outcome = playGame(game, choice);
@@ -170,8 +252,8 @@ export async function handleEconomyCasinoInteraction(interaction) {
       "Has recuperado exactamente tu apuesta.";
     const gameNames = { slots: "TRAGAPERRAS", roulette: "RULETA", blackjack: "BLACKJACK", dice: "DADOS" };
     await editReplyEmbed(interaction, {
-      content: "**🎰 NEXUS CASINO · " + (gameNames[game] || game.toUpperCase()) + "**\n" + outcome.description +
-        "\n\n" + status + "\nSaldo actual: **" + settled.balanceAfter.toLocaleString("es-ES") + " 🪙**.",
+      content: "**🎰 NEXUS CASINO · " + (gameNames[game] || game.toUpperCase()) + "**\\n" + outcome.description +
+        "\\n\\n" + status + "\\nSaldo actual: **" + settled.balanceAfter.toLocaleString("es-ES") + " 🪙**.",
       allowedMentions: { parse: [] }
     });
   } catch (error) {
