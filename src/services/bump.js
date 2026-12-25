@@ -75,7 +75,28 @@ export async function handleBumpMessage(message) {
       [message.guildId, attributedUserId, message.channelId, message.id]
     );
     if (!inserted.rowCount || !member) {
-      if (!member) console.warn("[BUMP] DISBOARD confirmó un bump sin autor de interacción verificable en " + message.guildId + "; se registró sin atribución.");
+      if (!member) {
+        const metadata = message.interactionMetadata ?? null;
+        const legacyInteraction = message.interaction ?? null;
+        console.warn(
+          "[BUMP] DISBOARD confirmó un bump sin autor verificable: " +
+          JSON.stringify({
+            guildId: message.guildId,
+            messageId: message.id,
+            authorId: message.author?.id ?? null,
+            authorIsBot: message.author?.bot ?? null,
+            webhookId: message.webhookId ?? null,
+            candidateUserId: userId || null,
+            interactionMetadataPresent: Boolean(metadata),
+            interactionMetadataKeys: metadata ? Object.keys(metadata) : [],
+            interactionMetadataUserId: metadata?.user?.id ?? null,
+            legacyInteractionPresent: Boolean(legacyInteraction),
+            legacyInteractionKeys: legacyInteraction ? Object.keys(legacyInteraction) : [],
+            legacyInteractionUserId: legacyInteraction?.user?.id ?? null,
+            referenceMessageId: message.reference?.messageId ?? null
+          })
+        );
+      }
       return;
     }
 
