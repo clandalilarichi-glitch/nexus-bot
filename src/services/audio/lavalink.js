@@ -71,16 +71,49 @@ async function request(path, options = {}) {
 }
 
 async function sendVoiceData(player) {
-  if (!player.voice.sessionId || !player.voice.token || !player.voice.endpoint || !sessionId) return;
-  await request(`/players/${player.guildId}?noReplace=true`, {
-    method: "PATCH",
-    body: JSON.stringify({
-      voice: {
-        sessionId: player.voice.sessionId,
-        token: player.voice.token,
-        endpoint: player.voice.endpoint
-      }
-    })
+  if (!player.voice.sessionId || !player.voice.token || !player.voice.endpoint || !sessionId) return false;
+  if (player.voiceSending) return player.voiceSending;
+  const sending = (async () => {
+    await request(`/players/${player.guildId}?noReplace=true`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        voice: {
+          sessionId: player.voice.sessionId,
+          token: player.voice.token,
+          endpoint: player.voice.endpoint
+        }
+      })
+    });
+    player.voiceReady = true;
+    for (const resolve of player.voiceReadyWaiters ?? []) resolve();
+    player.voiceReadyWaiters?.clear();
+    console.log(`[LAVALINK] Voz de Discord preparada para el servidor ${player.guildId}.`);
+    return true;
+  })();
+  player.voiceSending = sending;
+  try {
+    return await sending;
+  } finally {
+    if (player.voiceSending === sending) player.voiceSending = null;
+  }
+}
+
+function waitForVoiceData(player, timeoutMs = 12000) {
+  if (player.voiceReady && player.voice.sessionId && player.voice.token && player.voice.endpoint) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const waiters = player.voiceReadyWaiters ??= new Set();
+    const finish = () => {
+      clearTimeout(timeout);
+      waiters.delete(finish);
+      resolve();
+    };
+    const timeout = setTimeout(() => {
+      waiters.delete(finish);
+      reject(new Error("Discord no ha entregado a Lavalink los datos de voz en 12 segundos. Comprueba la conexión de voz del bot."));
+    }, timeoutMs);
+    waiters.add(finish);
   });
 }
 
@@ -128,6 +161,7 @@ function handleNodeMessage(raw) {
     if (!player) return;
     if (payload.type === "TrackStartEvent") {
       player.current = player.queue.length ? player.queue[0] : player.current;
+      console.log(`[LAVALINK] TrackStart confirmado en ${player.guildId}: ${player.current?.info?.title ?? "pista sin título"}.`);
       player.onTrackStart?.(player.current);
     } else if (payload.type === "TrackEndEvent") {
       if (payload.reason === "FINISHED" || payload.reason === "LOAD_FAILED" || payload.reason === "CLEANUP") {
@@ -137,7 +171,13 @@ function handleNodeMessage(raw) {
         else Promise.resolve(player.onTrackEnd?.()).catch(error => console.error("[RADIO FM] Error recuperando stream:", error));
       }
     } else if (payload.type === "TrackExceptionEvent" || payload.type === "TrackStuckEvent") {
-      console.error("[LAVALINK] Error de pista:", payload.exception?.message ?? payload.type);
+      console.error("[LAVALINK] Error de pista:", JSON.stringify({
+        guildId: player.guildId,
+        type: payload.type,
+        reason: payload.exception?.message ?? payload.exception?.cause ?? payload.type,
+        severity: payload.exception?.severity,
+        stuckMs: payload.thresholdMs
+      }));
       if (player.mode === "music" && player.queue.length) {
         player.queue.shift();
         player.current = null;
@@ -241,8 +281,12 @@ export function handleDiscordRawPacket(packet) {
     const player = players.get(packet.d.guild_id);
     if (!player) return;
     player.voice.sessionId = packet.d.session_id;
-    if (!packet.d.channel_id) player.voice = { sessionId: null, token: null, endpoint: null };
-    else void sendVoiceData(player).catch(error => console.error("[LAVALINK] Error enviando datos de voz:", error.message));
+    if (!packet.d.channel_id) {
+      player.voice = { sessionId: null, token: null, endpoint: null };
+      player.voiceReady = false;
+    } else {
+      void sendVoiceData(player).catch(error => console.error("[LAVALINK] Error enviando datos de voz:", error.message));
+    }
   } else if (packet.t === "VOICE_SERVER_UPDATE") {
     const player = players.get(packet.d.guild_id);
     if (!player) return;
@@ -304,6 +348,9 @@ export async function createOrGetPlayer(guild, voiceChannel, textChannel) {
       voiceChannelId: voiceChannel.id,
       textChannelId: textChannel.id,
       voice: { sessionId: null, token: null, endpoint: null },
+      voiceReady: false,
+      voiceReadyWaiters: new Set(),
+      voiceSending: null,
       queue: [],
       current: null,
       mode: "music",
@@ -319,9 +366,17 @@ export async function createOrGetPlayer(guild, voiceChannel, textChannel) {
   }
   const me = guild.members.me ?? await guild.members.fetchMe();
   if (me.voice.channelId !== voiceChannel.id) {
+    player.voice = { sessionId: null, token: null, endpoint: null };
+    player.voiceReady = false;
+  }
+  if (!player.voiceReady || !player.voice.sessionId || !player.voice.token || !player.voice.endpoint) {
+    // Register the waiter before requesting the Gateway voice connection so
+    // fast VOICE_STATE_UPDATE / VOICE_SERVER_UPDATE packets cannot be missed.
+    const ready = waitForVoiceData(player);
     // Bots must join/move voice channels through Gateway opcode 4, not the
     // Guild Member REST endpoint (which can return Discord error 40032).
     updateBotVoiceState(guild, voiceChannel.id);
+    await ready;
   }
   return player;
 }
