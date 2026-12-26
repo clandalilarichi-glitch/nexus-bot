@@ -70,10 +70,31 @@ async function request(path, options = {}) {
   return response.json().catch(() => null);
 }
 
+async function waitForRemoteVoiceConnection(player, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastState = null;
+
+  while (Date.now() < deadline) {
+    const remotePlayer = await request(`/players/${player.guildId}`);
+    lastState = remotePlayer?.state ?? null;
+
+    if (lastState?.connected === true) return remotePlayer;
+
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+
+  throw new Error(
+    `Lavalink aceptó los datos de voz, pero no confirmó la conexión (connected=${lastState?.connected ?? "desconocido"}, ` +
+    `ping=${lastState?.ping ?? "desconocido"} ms) en ${timeoutMs} ms.`
+  );
+}
+
 async function sendVoiceData(player) {
   if (!player.voice.sessionId || !player.voice.token || !player.voice.endpoint || !sessionId) return false;
   if (player.voiceSending) return player.voiceSending;
   const sending = (async () => {
+    player.voiceReady = false;
+
     await request(`/players/${player.guildId}?noReplace=true`, {
       method: "PATCH",
       body: JSON.stringify({
@@ -84,21 +105,43 @@ async function sendVoiceData(player) {
         }
       })
     });
+
+    // A successful PATCH only means Lavalink accepted the voice payload.
+    // Wait until Lavalink reports an established Discord voice connection.
+    const remotePlayer = await waitForRemoteVoiceConnection(player);
     player.voiceReady = true;
     for (const resolve of player.voiceReadyWaiters ?? []) resolve();
     player.voiceReadyWaiters?.clear();
-    console.log(`[LAVALINK] Voz de Discord preparada para el servidor ${player.guildId}.`);
+
+    console.log(
+      `[LAVALINK] Conexión de voz confirmada para el servidor ${player.guildId} (ping: ${remotePlayer.state?.ping ?? "desconocido"} ms).`
+    );
     return true;
   })();
   player.voiceSending = sending;
   try {
     return await sending;
+  } catch (error) {
+    // A node can accept the PATCH but fail to establish Discord voice.
+    // Try the other configured node once instead of leaving music stuck.
+    if (
+      error.message?.includes("no confirmó la conexión") &&
+      nodes.length > 1 &&
+      (player.voiceFailoverCount ?? 0) < nodes.length - 1
+    ) {
+      player.voiceFailoverCount = (player.voiceFailoverCount ?? 0) + 1;
+      console.warn(
+        `[LAVALINK] Falló la conexión de voz en ${currentNode()?.identifier ?? currentNode()?.host}; probando el siguiente nodo (${player.voiceFailoverCount}/${nodes.length - 1}).`
+      );
+      failCurrentNode("el nodo no estableció la conexión de voz de Discord");
+    }
+    throw error;
   } finally {
     if (player.voiceSending === sending) player.voiceSending = null;
   }
 }
 
-function waitForVoiceData(player, timeoutMs = 12000) {
+function waitForVoiceData(player, timeoutMs = 60000) {
   if (player.voiceReady && player.voice.sessionId && player.voice.token && player.voice.endpoint) {
     return Promise.resolve();
   }
@@ -111,7 +154,7 @@ function waitForVoiceData(player, timeoutMs = 12000) {
     };
     const timeout = setTimeout(() => {
       waiters.delete(finish);
-      reject(new Error("Discord no ha entregado a Lavalink los datos de voz en 12 segundos. Comprueba la conexión de voz del bot."));
+      reject(new Error("Discord/Lavalink no establecieron la conexión de voz tras probar los nodos disponibles. Comprueba el estado de los nodos de audio."));
     }, timeoutMs);
     waiters.add(finish);
   });
@@ -396,6 +439,7 @@ export async function createOrGetPlayer(guild, voiceChannel, textChannel) {
       voiceReady: false,
       voiceReadyWaiters: new Set(),
       voiceSending: null,
+      voiceFailoverCount: 0,
       queue: [],
       current: null,
       mode: "music",
@@ -413,6 +457,7 @@ export async function createOrGetPlayer(guild, voiceChannel, textChannel) {
   if (me.voice.channelId !== voiceChannel.id) {
     player.voice = { sessionId: null, token: null, endpoint: null };
     player.voiceReady = false;
+    player.voiceFailoverCount = 0;
   }
   if (!player.voiceReady || !player.voice.sessionId || !player.voice.token || !player.voice.endpoint) {
     // Register the waiter before requesting the Gateway voice connection so
