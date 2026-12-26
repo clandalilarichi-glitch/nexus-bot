@@ -1,6 +1,6 @@
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 import { env } from "./config/env.js";
-import { initializeLavalink, handleDiscordRawPacket, closeLavalink, setLavalinkReadyHandler } from "./services/audio/lavalink.js";
+import { initializeLavalink, handleDiscordVoiceStateUpdate, handleDiscordVoiceServerUpdate, closeLavalink, setLavalinkReadyHandler } from "./services/audio/lavalink.js";
 import { musicCommandDefinitions, handleMusicInteraction } from "./services/music.js";
 import { radioFmCommandDefinitions, handleRadioFmInteraction, restoreAlwaysOnRadios, handleRadioBotVoiceStateUpdate } from "./services/radio-fm.js";
 import { syncAudioConfigurations } from "./services/audio-config-sync.js";
@@ -688,7 +688,7 @@ client.once("clientReady", async (readyClient) => {
   statsSyncTimer.unref?.();
 });
 
-client.on("raw", packet => handleDiscordRawPacket(packet));
+client.on("voiceServerUpdate", data => handleDiscordVoiceServerUpdate(data));
 
 client.on("interactionCreate", (interaction) => {
   void handleHelpInteraction(interaction, helpModuleGroups).catch(error => console.error("[AYUDA] Error procesando comando:", error));
@@ -800,6 +800,7 @@ client.on("messageCreate", (message) => {
 });
 
 client.on("voiceStateUpdate", (oldState, newState) => {
+  handleDiscordVoiceStateUpdate(oldState, newState);
   if (oldState.channelId !== newState.channelId) {
     const member = newState.member || oldState.member;
     const guild = newState.guild || oldState.guild;

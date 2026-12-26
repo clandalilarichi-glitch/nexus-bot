@@ -371,25 +371,34 @@ export function initializeLavalink(discordClient) {
   return true;
 }
 
-export function handleDiscordRawPacket(packet) {
-  if (!packet?.t || !packet.d || !client?.user) return;
-  if (packet.t === "VOICE_STATE_UPDATE" && packet.d.user_id === client.user.id) {
-    const player = players.get(packet.d.guild_id);
-    if (!player) return;
-    player.voice.sessionId = packet.d.session_id;
-    if (!packet.d.channel_id) {
-      player.voice = { sessionId: null, token: null, endpoint: null };
-      player.voiceReady = false;
-    } else {
-      void sendVoiceData(player).catch(error => console.error("[LAVALINK] Error enviando datos de voz:", error.message));
-    }
-  } else if (packet.t === "VOICE_SERVER_UPDATE") {
-    const player = players.get(packet.d.guild_id);
-    if (!player) return;
-    player.voice.token = packet.d.token;
-    player.voice.endpoint = packet.d.endpoint;
-    void sendVoiceData(player).catch(error => console.error("[LAVALINK] Error enviando datos de voz:", error.message));
+export function handleDiscordVoiceStateUpdate(oldState, newState) {
+  if (!newState || !client?.user || newState.id !== client.user.id) return;
+  const guildId = newState.guild?.id;
+  const player = guildId ? players.get(guildId) : null;
+  if (!player) return;
+
+  if (!newState.channelId) {
+    player.voice = { sessionId: null, token: null, endpoint: null };
+    player.voiceReady = false;
+    return;
   }
+
+  player.voice.sessionId = newState.sessionId ?? null;
+  void sendVoiceData(player).catch(error =>
+    console.error("[LAVALINK] Error enviando VOICE_STATE_UPDATE a Lavalink:", error.message)
+  );
+}
+
+export function handleDiscordVoiceServerUpdate(data) {
+  if (!data?.guildId || !data.token || !data.endpoint) return;
+  const player = players.get(data.guildId);
+  if (!player) return;
+
+  player.voice.token = data.token;
+  player.voice.endpoint = data.endpoint;
+  void sendVoiceData(player).catch(error =>
+    console.error("[LAVALINK] Error enviando VOICE_SERVER_UPDATE a Lavalink:", error.message)
+  );
 }
 
 export async function loadTracks(identifier) {
