@@ -40,6 +40,16 @@ const defaultLavalinkNodes = [
   }
 ];
 
+function mergeLavalinkFallbacks(primaryNodes) {
+  const seen = new Set();
+  return [...primaryNodes, ...defaultLavalinkNodes].filter(node => {
+    const key = `${String(node.host).toLowerCase()}:${Number(node.port)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function resolveLavalinkNodes() {
   const configuredNodes = process.env.LAVALINK_NODES?.trim();
   if (configuredNodes) {
@@ -52,7 +62,7 @@ function resolveLavalinkNodes() {
     if (!Array.isArray(parsed) || parsed.length === 0) {
       throw new Error("LAVALINK_NODES debe contener al menos un nodo.");
     }
-    return parsed.map((node, index) => {
+    const customNodes = parsed.map((node, index) => {
       const host = String(node.host ?? "").trim();
       const password = String(node.password ?? "").trim();
       const port = Number(node.port ?? 443);
@@ -67,11 +77,12 @@ function resolveLavalinkNodes() {
         secure: node.secure !== false
       };
     });
+    return mergeLavalinkFallbacks(customNodes);
   }
 
   const legacyHost = process.env.LAVALINK_HOST?.trim();
   if (legacyHost) {
-    return [{
+    const legacyNodes = [{
       identifier: "legacy-custom",
       host: legacyHost,
       port: Number(process.env.LAVALINK_PORT || 443),
@@ -80,6 +91,7 @@ function resolveLavalinkNodes() {
         ? process.env.LAVALINK_SECURE.trim().toLowerCase() === "true"
         : true
     }].filter(node => node.password);
+    return mergeLavalinkFallbacks(legacyNodes);
   }
 
   return defaultLavalinkNodes;
