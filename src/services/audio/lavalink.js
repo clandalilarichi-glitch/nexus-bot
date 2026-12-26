@@ -121,12 +121,27 @@ async function sendVoiceData(player) {
   player.voiceSending = sending;
   try {
     return await sending;
+  } catch (error) {
+    // A node can accept the PATCH but fail to establish Discord voice.
+    // Try the other configured node once instead of leaving music stuck.
+    if (
+      error.message?.includes("no confirmó la conexión") &&
+      nodes.length > 1 &&
+      (player.voiceFailoverCount ?? 0) < nodes.length - 1
+    ) {
+      player.voiceFailoverCount = (player.voiceFailoverCount ?? 0) + 1;
+      console.warn(
+        `[LAVALINK] Falló la conexión de voz en ${currentNode()?.identifier ?? currentNode()?.host}; probando el siguiente nodo (${player.voiceFailoverCount}/${nodes.length - 1}).`
+      );
+      failCurrentNode("el nodo no estableció la conexión de voz de Discord");
+    }
+    throw error;
   } finally {
     if (player.voiceSending === sending) player.voiceSending = null;
   }
 }
 
-function waitForVoiceData(player, timeoutMs = 12000) {
+function waitForVoiceData(player, timeoutMs = 60000) {
   if (player.voiceReady && player.voice.sessionId && player.voice.token && player.voice.endpoint) {
     return Promise.resolve();
   }
@@ -139,7 +154,7 @@ function waitForVoiceData(player, timeoutMs = 12000) {
     };
     const timeout = setTimeout(() => {
       waiters.delete(finish);
-      reject(new Error("Discord no ha entregado a Lavalink los datos de voz en 12 segundos. Comprueba la conexión de voz del bot."));
+      reject(new Error("Discord/Lavalink no establecieron la conexión de voz tras probar los nodos disponibles. Comprueba el estado de los nodos de audio."));
     }, timeoutMs);
     waiters.add(finish);
   });
@@ -424,6 +439,7 @@ export async function createOrGetPlayer(guild, voiceChannel, textChannel) {
       voiceReady: false,
       voiceReadyWaiters: new Set(),
       voiceSending: null,
+      voiceFailoverCount: 0,
       queue: [],
       current: null,
       mode: "music",
