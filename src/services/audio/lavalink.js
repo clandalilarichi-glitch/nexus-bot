@@ -457,6 +457,7 @@ export async function createOrGetPlayer(guild, voiceChannel, textChannel) {
   if (me.voice.channelId !== voiceChannel.id) {
     player.voice = { sessionId: null, token: null, endpoint: null };
     player.voiceReady = false;
+    player.voiceFailoverCount = 0;
   }
   if (!player.voiceReady || !player.voice.sessionId || !player.voice.token || !player.voice.endpoint) {
     // Register the waiter before requesting the Gateway voice connection so
