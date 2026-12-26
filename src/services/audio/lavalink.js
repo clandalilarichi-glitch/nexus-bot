@@ -70,10 +70,31 @@ async function request(path, options = {}) {
   return response.json().catch(() => null);
 }
 
+async function waitForRemoteVoiceConnection(player, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastState = null;
+
+  while (Date.now() < deadline) {
+    const remotePlayer = await request(`/players/${player.guildId}`);
+    lastState = remotePlayer?.state ?? null;
+
+    if (lastState?.connected === true) return remotePlayer;
+
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+
+  throw new Error(
+    `Lavalink aceptó los datos de voz, pero no confirmó la conexión (connected=${lastState?.connected ?? "desconocido"}, ` +
+    `ping=${lastState?.ping ?? "desconocido"} ms) en ${timeoutMs} ms.`
+  );
+}
+
 async function sendVoiceData(player) {
   if (!player.voice.sessionId || !player.voice.token || !player.voice.endpoint || !sessionId) return false;
   if (player.voiceSending) return player.voiceSending;
   const sending = (async () => {
+    player.voiceReady = false;
+
     await request(`/players/${player.guildId}?noReplace=true`, {
       method: "PATCH",
       body: JSON.stringify({
@@ -84,10 +105,17 @@ async function sendVoiceData(player) {
         }
       })
     });
+
+    // A successful PATCH only means Lavalink accepted the voice payload.
+    // Wait until Lavalink reports an established Discord voice connection.
+    const remotePlayer = await waitForRemoteVoiceConnection(player);
     player.voiceReady = true;
     for (const resolve of player.voiceReadyWaiters ?? []) resolve();
     player.voiceReadyWaiters?.clear();
-    console.log(`[LAVALINK] Voz de Discord preparada para el servidor ${player.guildId}.`);
+
+    console.log(
+      `[LAVALINK] Conexión de voz confirmada para el servidor ${player.guildId} (ping: ${remotePlayer.state?.ping ?? "desconocido"} ms).`
+    );
     return true;
   })();
   player.voiceSending = sending;
