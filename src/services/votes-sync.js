@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { recordRpgMissionProgress } from "./economy.js";
 
 let running = false;
+let historicalLevelXpBackfillComplete = false;
 
 function getVotesUrl() {
   if (!env.controlStatsUrl || !env.botStatsSecret) return null;
@@ -154,6 +155,28 @@ async function applyVote(event, discordClient) {
   } finally { client.release(); }
 }
 
+
+async function backfillHistoricalVoteLevelXp(discordClient) {
+  if (historicalLevelXpBackfillComplete) return;
+  const users = await pool.query("SELECT DISTINCT user_id FROM votes_events WHERE duplicate=FALSE AND xp_awarded>0");
+  let complete = true;
+  for (const row of users.rows) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await awardVoteXpToServerLevels(client, discordClient, row.user_id);
+      await client.query("COMMIT");
+    } catch (error) {
+      complete = false;
+      await client.query("ROLLBACK").catch(() => {});
+      console.error("[VOTOS] No se pudo sincronizar el histórico de XP de votos para " + row.user_id + ":", error);
+    } finally {
+      client.release();
+    }
+  }
+  historicalLevelXpBackfillComplete = complete;
+}
+
 async function publishVoteNotice(discordClient,event,result) {
   if(!discordClient||!result?.success||!result.coins) return;
   const settings=await pool.query(
@@ -208,6 +231,7 @@ export async function processVoteEvents(discordClient) {
       if (!ack.ok) throw new Error("No se pudo confirmar el voto " + event.eventId + " en NEXUS CONTROL.");
       if (!error) completed += 1;
     }
+    await backfillHistoricalVoteLevelXp(discordClient);
     if (completed) console.log("[VOTOS] Eventos procesados: " + completed + ".");
     return { success: true, completed };
   } catch (error) {
