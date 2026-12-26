@@ -246,7 +246,15 @@ function handleNodeMessage(raw) {
   if (payload.op === "event") {
     const player = players.get(payload.guildId);
     if (!player) return;
-    if (payload.type === "TrackStartEvent") {
+    if (payload.type === "WebSocketClosedEvent") {
+      console.error("[LAVALINK] Discord cerró la conexión de voz:", JSON.stringify({
+        guildId: player.guildId,
+        code: payload.code ?? null,
+        reason: payload.reason ?? null,
+        byRemote: payload.byRemote ?? null,
+        node: currentNode()?.identifier ?? currentNode()?.host ?? null
+      }));
+    } else if (payload.type === "TrackStartEvent") {
       player.current = player.queue.length ? player.queue[0] : player.current;
       console.log(`[LAVALINK] TrackStart confirmado en ${player.guildId}: ${player.current?.info?.title ?? "pista sin título"}.`);
       schedulePlaybackDiagnostics(player);
