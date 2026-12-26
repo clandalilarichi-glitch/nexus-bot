@@ -30,6 +30,13 @@ const defaultLavalinkNodes = [
     port: 443,
     password: "zenlerklavalink1",
     secure: true
+  },
+  {
+    identifier: "triniumhost-v4",
+    host: "lavalink-v4.triniumhost.com",
+    port: 443,
+    password: "free",
+    secure: true
   }
 ];
 
