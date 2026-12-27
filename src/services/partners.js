@@ -45,7 +45,7 @@ async function approve(i,id){
  await pool.query("UPDATE partner_applications SET status='approved',approved_by=$2,public_channel_id=$3,updated_at=NOW() WHERE id=$1",[a.id,i.user.id,ch.id]);
  await pool.query("INSERT INTO partner_events(partner_id,actor_id,event_type,details) VALUES($1,$2,'approved',$3::jsonb)",[p.id,i.user.id,JSON.stringify({channelId:ch.id})]);
  const all=true;
- await ch.send({content:"@everyone",embeds:[new EmbedBuilder().setColor(color).setTitle("🤝 Nuevo servidor socio: "+a.server_name).setDescription((all?"@everyone\n\n":"")+"**Plantilla del Servidor:**\n"+a.template+"\n\n**Representante:** <@"+a.representative_user_id+">").addFields({name:"Renovación",value:"Aviso cada 7 días. Gestión mediante ticket."})],allowedMentions:{parse:["everyone"],users:[a.representative_user_id]}});
+ await ch.send({content:"@everyone",embeds:[new EmbedBuilder().setColor(color).setTitle("🤝 Nuevo servidor socio: "+a.server_name).setDescription("**Plantilla del Servidor:**\n"+a.template+"\n\n**Representante:** <@"+a.representative_user_id+">").addFields({name:"Renovación",value:"Aviso cada 7 días. Gestión mediante ticket."})],allowedMentions:{parse:["everyone"],users:[a.representative_user_id]}});
  const user=await i.guild.members.fetch(a.requester_id).catch(()=>null);await sendEmbed(user, "Tu solicitud ha sido aprobada. Canal público: "+ch).catch(()=>{});await editReplyEmbed(i, "Socio aprobado. Canal público creado: "+ch+".");
 }
 async function reject(i,id){
