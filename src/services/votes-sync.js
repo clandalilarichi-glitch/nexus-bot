@@ -1,9 +1,11 @@
 import { env } from "../config/env.js";
 import { pool } from "../database/database.js";
 import { EmbedBuilder } from "discord.js";
+import { createHash } from "node:crypto";
 import { recordRpgMissionProgress } from "./economy.js";
 
 let running = false;
+let historicalLevelXpBackfillComplete = false;
 
 function getVotesUrl() {
   if (!env.controlStatsUrl || !env.botStatsSecret) return null;
@@ -27,7 +29,47 @@ function madridWeekKey(date = new Date()) {
   return day.toISOString().slice(0, 10);
 }
 
-async function applyVote(event) {
+
+function madridPeriods(date) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone:"Europe/Madrid", year:"numeric", month:"2-digit", day:"2-digit" }).formatToParts(date);
+  const v = Object.fromEntries(parts.map(p => [p.type,p.value]));
+  const local = v.year + "-" + v.month + "-" + v.day;
+  const d = new Date(local + "T00:00:00Z");
+  const wd = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - wd);
+  const start = new Date(Date.UTC(d.getUTCFullYear(),0,1));
+  const week = Math.ceil((((d-start)/86400000)+1)/7);
+  return { daily:local, weekly:d.getUTCFullYear()+"-W"+String(week).padStart(2,"0"), monthly:local.slice(0,7) };
+}
+
+async function awardVoteXpToServerLevels(client, discordClient, userId) {
+  const configs = await client.query("SELECT v.guild_id FROM votes_settings v JOIN levels_settings l ON l.guild_id=v.guild_id WHERE v.enabled=TRUE AND l.enabled=TRUE ORDER BY v.guild_id");
+  const guildIds = [];
+  for (const row of configs.rows) {
+    const guild = discordClient?.guilds?.cache?.get(row.guild_id);
+    if (guild && await guild.members.fetch(userId).catch(() => null)) guildIds.push(row.guild_id);
+  }
+  if (!guildIds.length) return;
+  const history = await client.query("SELECT event_id,xp_awarded,voted_at FROM votes_events WHERE user_id=$1 AND duplicate=FALSE AND xp_awarded>0 ORDER BY voted_at,event_id", [userId]);
+  for (const guildId of guildIds) {
+    for (const vote of history.rows) {
+      const amount = Number(vote.xp_awarded);
+      if (!Number.isSafeInteger(amount) || amount <= 0) continue;
+      const actionId = "topgg_vote_" + createHash("sha256").update(String(vote.event_id)+":"+guildId).digest("hex").slice(0,40);
+      await client.query("INSERT INTO levels_members(guild_id,user_id) VALUES($1,$2) ON CONFLICT(guild_id,user_id) DO NOTHING", [guildId,userId]);
+      const current = await client.query("SELECT total_xp FROM levels_members WHERE guild_id=$1 AND user_id=$2 FOR UPDATE", [guildId,userId]);
+      const before = Number(current.rows[0]?.total_xp || 0);
+      const after = before + amount;
+      if (!Number.isSafeInteger(after)) throw new RangeError("El total de XP por votos supera el límite seguro.");
+      const audit = await client.query("INSERT INTO levels_xp_audit(action_id,guild_id,target_user_id,actor_user_id,operation,amount,xp_before,xp_after) VALUES($1,$2,$3,$4,'add',$5,$6,$7) ON CONFLICT(action_id) DO NOTHING RETURNING id", [actionId,guildId,userId,discordClient.user.id,amount,before,after]);
+      if (!audit.rowCount) continue;
+      const p = madridPeriods(new Date(vote.voted_at));
+      await client.query("UPDATE levels_members SET total_xp=$3,current_level=FLOOR(SQRT($3::NUMERIC/100))::INTEGER,daily_xp=CASE WHEN daily_period=$4 THEN daily_xp+$5 ELSE $5 END,daily_period=$4,weekly_xp=CASE WHEN weekly_period=$6 THEN weekly_xp+$5 ELSE $5 END,weekly_period=$6,monthly_xp=CASE WHEN monthly_period=$7 THEN monthly_xp+$5 ELSE $5 END,monthly_period=$7,updated_at=NOW() WHERE guild_id=$1 AND user_id=$2", [guildId,userId,after,p.daily,amount,p.weekly,p.monthly]);
+    }
+  }
+}
+
+async function applyVote(event, discordClient) {
   const eventId = String(event.eventId || "");
   const userId = String(event.userId || "");
   const type = String(event.type || "upvote");
@@ -102,6 +144,7 @@ async function applyVote(event) {
       "INSERT INTO votes_events(event_id,user_id,vote_type,is_weekend,vote_units,voted_at,coins_awarded,xp_awarded,streak,weekly_votes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
       [eventId,userId,type,Boolean(event.isWeekend),units,now,coins,xp,streak,weeklyVotes]
     );
+    await awardVoteXpToServerLevels(client, discordClient, userId);
     await client.query("COMMIT");
     await recordRpgMissionProgress({ userId, type: "vote", amount: units })
       .catch(error => console.error("[LOGROS] No se pudo registrar el voto:", error));
@@ -110,6 +153,28 @@ async function applyVote(event) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
   } finally { client.release(); }
+}
+
+
+async function backfillHistoricalVoteLevelXp(discordClient) {
+  if (historicalLevelXpBackfillComplete) return;
+  const users = await pool.query("SELECT DISTINCT user_id FROM votes_events WHERE duplicate=FALSE AND xp_awarded>0");
+  let complete = true;
+  for (const row of users.rows) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await awardVoteXpToServerLevels(client, discordClient, row.user_id);
+      await client.query("COMMIT");
+    } catch (error) {
+      complete = false;
+      await client.query("ROLLBACK").catch(() => {});
+      console.error("[VOTOS] No se pudo sincronizar el histórico de XP de votos para " + row.user_id + ":", error);
+    } finally {
+      client.release();
+    }
+  }
+  historicalLevelXpBackfillComplete = complete;
 }
 
 async function publishVoteNotice(discordClient,event,result) {
@@ -155,7 +220,7 @@ export async function processVoteEvents(discordClient) {
     let completed = 0;
     for (const event of payload.events) {
       let result = null, error = null;
-      try { result = await applyVote(event); if(result?.success) await publishVoteNotice(discordClient,event,result); }
+      try { result = await applyVote(event, discordClient); if(result?.success) await publishVoteNotice(discordClient,event,result); }
       catch (cause) { error = String(cause?.message || "No se pudo procesar el voto.").slice(0,300); }
       const ack = await fetch(url, {
         method: "POST",
@@ -166,6 +231,7 @@ export async function processVoteEvents(discordClient) {
       if (!ack.ok) throw new Error("No se pudo confirmar el voto " + event.eventId + " en NEXUS CONTROL.");
       if (!error) completed += 1;
     }
+    await backfillHistoricalVoteLevelXp(discordClient);
     if (completed) console.log("[VOTOS] Eventos procesados: " + completed + ".");
     return { success: true, completed };
   } catch (error) {
