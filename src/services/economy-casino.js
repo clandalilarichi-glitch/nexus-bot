@@ -153,7 +153,7 @@ async function handleCasinoRanking(interaction) {
 }
 
 async function handleCasinoStats(interaction) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply();
   const result = await pool.query(
     `SELECT COUNT(*)::integer AS rounds,
             COALESCE(SUM(COALESCE(NULLIF(metadata->>'bet',''),'0')::bigint),0) AS total_bet,
@@ -191,8 +191,8 @@ export async function handleEconomyCasinoInteraction(interaction) {
     try { await handleCasinoRanking(interaction); }
     catch (error) {
       console.error("[ECONOMÍA] Error en ranking de casino:", error);
-      if (interaction.deferred || interaction.replied) await followUpEmbed(interaction, { content: "No se pudo consultar el ranking del casino.", ephemeral: true }).catch(() => {});
-      else await replyEmbed(interaction, { content: "No se pudo consultar el ranking del casino.", ephemeral: true }).catch(() => {});
+      if (interaction.deferred || interaction.replied) await followUpEmbed(interaction, { content: "No se pudo consultar el ranking del casino." }).catch(() => {});
+      else await replyEmbed(interaction, { content: "No se pudo consultar el ranking del casino." }).catch(() => {});
     }
     return;
   }
@@ -200,8 +200,8 @@ export async function handleEconomyCasinoInteraction(interaction) {
     try { await handleCasinoStats(interaction); }
     catch (error) {
       console.error("[ECONOMÍA] Error en estadísticas de casino:", error);
-      if (interaction.deferred || interaction.replied) await followUpEmbed(interaction, { content: "No se pudieron consultar tus estadísticas del casino.", ephemeral: true }).catch(() => {});
-      else await replyEmbed(interaction, { content: "No se pudieron consultar tus estadísticas del casino.", ephemeral: true }).catch(() => {});
+      if (interaction.deferred || interaction.replied) await followUpEmbed(interaction, { content: "No se pudieron consultar tus estadísticas del casino." }).catch(() => {});
+      else await replyEmbed(interaction, { content: "No se pudieron consultar tus estadísticas del casino." }).catch(() => {});
     }
     return;
   }
@@ -264,9 +264,9 @@ export async function handleEconomyCasinoInteraction(interaction) {
     console.error("[ECONOMÍA] Error en casino:", error);
     const message = "No se pudo completar la partida. Inténtalo de nuevo más tarde.";
     if (interaction.replied || interaction.deferred) {
-      await followUpEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+      await followUpEmbed(interaction, { content: message }).catch(() => {});
     } else {
-      await replyEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+      await replyEmbed(interaction, { content: message }).catch(() => {});
     }
   }
 }

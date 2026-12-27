@@ -76,6 +76,7 @@ function chooseWeighted(rows, toolLevel = 0) {
 }
 
 async function runActivity(interaction, commandName, activity) {
+  await interaction.deferReply();
   const locationKey = interaction.options.getString("zona") || activity.zoneDefault;
   const userId = interaction.user.id;
   const client = await pool.connect();
@@ -89,7 +90,7 @@ async function runActivity(interaction, commandName, activity) {
     };
     if (rpgConfig.enabled === false || activityConfig.enabled === false) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, { content: activity.disabledMessage, ephemeral: true });
+      await editReplyEmbed(interaction, { content: activity.disabledMessage });
       return;
     }
     await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
@@ -110,7 +111,7 @@ async function runActivity(interaction, commandName, activity) {
     if (activeCooldown) {
       await client.query("ROLLBACK");
       const timestamp = Math.floor(activeCooldown.getTime() / 1000);
-      await replyEmbed(interaction, { content: "Necesitas descansar antes de repetir esta actividad en esta zona. Podrás intentarlo <t:" + timestamp + ":R>.", ephemeral: true });
+      await editReplyEmbed(interaction, { content: "Necesitas descansar antes de repetir esta actividad en esta zona. Podrás intentarlo <t:" + timestamp + ":R>." });
       return;
     }
     const location = await client.query(
@@ -119,13 +120,13 @@ async function runActivity(interaction, commandName, activity) {
     );
     if (!location.rowCount) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, { content: "Esa zona no está disponible para esta actividad.", ephemeral: true });
+      await editReplyEmbed(interaction, { content: "Esa zona no está disponible para esta actividad." });
       return;
     }
     const profile = await client.query("SELECT level,xp,energy,max_energy,energy_updated_at FROM economy_profiles WHERE user_id=$1 FOR UPDATE", [userId]);
     if (Number(profile.rows[0].level) < Number(location.rows[0].required_level)) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, { content: "Necesitas alcanzar el nivel " + location.rows[0].required_level + " para acceder a esta zona.", ephemeral: true });
+      await editReplyEmbed(interaction, { content: "Necesitas alcanzar el nivel " + location.rows[0].required_level + " para acceder a esta zona." });
       return;
     }
     const profileRow = profile.rows[0];
@@ -157,9 +158,9 @@ async function runActivity(interaction, commandName, activity) {
       );
       if (requiredLocationTool && !ownedTool.rowCount) {
         await client.query("ROLLBACK");
-        await replyEmbed(interaction, {
+        await editReplyEmbed(interaction, {
           content: "Esta zona requiere una herramienta fabricada: **" + requiredLocationTool + "**. Consulta `/recipes` y fabrícala con `/craft`.",
-          ephemeral: true
+          
         });
         return;
       }
@@ -173,7 +174,7 @@ async function runActivity(interaction, commandName, activity) {
       );
       if (!prerequisiteUnlock.rowCount) {
         await client.query("ROLLBACK");
-        await replyEmbed(interaction, { content: "Esta zona está bloqueada. Primero debes desbloquear la zona requerida: **" + prerequisite + "**.", ephemeral: true });
+        await editReplyEmbed(interaction, { content: "Esta zona está bloqueada. Primero debes desbloquear la zona requerida: **" + prerequisite + "**." });
         return;
       }
     }
@@ -205,7 +206,7 @@ async function runActivity(interaction, commandName, activity) {
     const selected = chooseWeighted(loot.rows,toolLevel);
     if (!selected) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, { content: "No tienes las herramientas necesarias para obtener las recompensas de esta zona.", ephemeral: true });
+      await editReplyEmbed(interaction, { content: "No tienes las herramientas necesarias para obtener las recompensas de esta zona." });
       return;
     }
     if (recoveredEnergy < energyCost) {
@@ -215,9 +216,9 @@ async function runActivity(interaction, commandName, activity) {
       );
       await client.query("COMMIT");
       const missing = energyCost - recoveredEnergy;
-      await replyEmbed(interaction, {
+      await editReplyEmbed(interaction, {
         content: "No tienes suficiente energía para esta actividad. Tienes **" + recoveredEnergy + "/" + maxEnergy + "** y necesitas **" + energyCost + "**. Te faltan **" + missing + "** puntos; recuperas 1 cada 5 minutos.",
-        ephemeral: true
+        
       });
       return;
     }
@@ -290,12 +291,12 @@ async function runActivity(interaction, commandName, activity) {
       ...(result.toolDurability === null ? [] : [{ name: "Durabilidad herramienta", value: result.toolDurability + "/" + result.toolMaxDurability, inline: true }])
     )
     .setFooter({ text: "Tu inventario y progreso son globales entre servidores." });
-  await replyEmbed(interaction, { embeds: [embed] });
+  await editReplyEmbed(interaction, { embeds: [embed] });
 }
 
 async function showRpgRecipes(interaction) {
   if (!(await isRpgCraftingEnabled(interaction.guildId))) {
-    await replyEmbed(interaction, { content: "La fabricación RPG está desactivada en este servidor.", ephemeral: true });
+    await replyEmbed(interaction, { content: "La fabricación RPG está desactivada en este servidor." });
     return;
   }
   const result = await pool.query(
@@ -311,7 +312,7 @@ async function showRpgRecipes(interaction) {
      ORDER BY r.required_level,i.name`
   );
   if (!result.rowCount) {
-    await replyEmbed(interaction, { content: "Todavía no hay recetas disponibles en el taller.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Todavía no hay recetas disponibles en el taller." });
     return;
   }
   const lines = result.rows.map(recipe => {
@@ -319,7 +320,7 @@ async function showRpgRecipes(interaction) {
     return "**" + recipe.recipe_key + "** · " + recipe.name + " (" + recipe.rarity + ")\nNivel " +
       recipe.required_level + " · Necesitas: " + ingredients;
   });
-  await replyEmbed(interaction, { content: "🛠️ **Recetario del taller RPG**\nUsa `/craft receta cantidad` para fabricar.\n\n" + lines.join("\n\n"), ephemeral: true });
+  await replyEmbed(interaction, { content: "🛠️ **Recetario del taller RPG**\nUsa `/craft receta cantidad` para fabricar.\n\n" + lines.join("\n\n") });
 }
 
 async function autocompleteRpgRecipes(interaction) {
@@ -349,7 +350,7 @@ async function autocompleteRpgRecipes(interaction) {
 
 async function craftRpgItem(interaction) {
   if (!(await isRpgCraftingEnabled(interaction.guildId))) {
-    await replyEmbed(interaction, { content: "La fabricación RPG está desactivada en este servidor.", ephemeral: true });
+    await replyEmbed(interaction, { content: "La fabricación RPG está desactivada en este servidor." });
     return;
   }
   const recipeKey = interaction.options.getString("receta", true);
@@ -370,7 +371,7 @@ async function craftRpgItem(interaction) {
     );
     if (!recipeResult.rowCount) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, { content: "Esa receta no existe o está desactivada. Consulta `/recipes`.", ephemeral: true });
+      await replyEmbed(interaction, { content: "Esa receta no existe o está desactivada. Consulta `/recipes`." });
       return;
     }
     const recipe = recipeResult.rows[0];
@@ -378,17 +379,17 @@ async function craftRpgItem(interaction) {
     if (!Number.isSafeInteger(requestedOutputQuantity) ||
         requestedOutputQuantity > (recipe.item_type === "tool" ? 10 : 1000)) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, {content:"La cantidad total solicitada supera el límite seguro de fabricación. Reduce las tandas o contacta con un administrador.",ephemeral:true});
+      await replyEmbed(interaction, {content:"La cantidad total solicitada supera el límite seguro de fabricación. Reduce las tandas o contacta con un administrador."});
       return;
     }
     if (["egg","pet"].includes(recipe.item_type)) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, {content:"Esta receta produce un huevo o una mascota, y ese resultado todavía no está habilitado en el taller. Se gestiona desde el sistema de mascotas.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Esta receta produce un huevo o una mascota, y ese resultado todavía no está habilitado en el taller. Se gestiona desde el sistema de mascotas."});
       return;
     }
     if (Number(profile.rows[0].level) < Number(recipe.required_level)) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, { content: "Necesitas nivel " + recipe.required_level + " para fabricar **" + recipe.name + "**.", ephemeral: true });
+      await replyEmbed(interaction, { content: "Necesitas nivel " + recipe.required_level + " para fabricar **" + recipe.name + "**." });
       return;
     }
     const ingredients = await client.query(
@@ -408,7 +409,7 @@ async function craftRpgItem(interaction) {
     }
     if (!ingredients.rowCount) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, { content: "Esta receta todavía no tiene ingredientes configurados.", ephemeral: true });
+      await replyEmbed(interaction, { content: "Esta receta todavía no tiene ingredientes configurados." });
       return;
     }
     const missing = ingredients.rows.filter(row => Number(row.owned || 0) < Number(row.quantity) * batches);
@@ -417,8 +418,7 @@ async function craftRpgItem(interaction) {
       await replyEmbed(interaction, {
         content: "No tienes materiales suficientes. Te faltan: " + missing.map(row =>
           "**" + row.name + "** (" + Math.max(0,Number(row.quantity) * batches - Number(row.owned || 0)) + ")"
-        ).join(", ") + ".",
-        ephemeral: true
+        ).join(", ") + "."
       });
       return;
     }
@@ -499,7 +499,7 @@ async function autocompleteUpgradeTools(interaction) {
 
 async function upgradeRpgTool(interaction) {
   if (!(await isRpgCraftingEnabled(interaction.guildId))) {
-    await replyEmbed(interaction, { content: "La fabricación y mejora de herramientas RPG están desactivadas en este servidor.", ephemeral: true });
+    await replyEmbed(interaction, { content: "La fabricación y mejora de herramientas RPG están desactivadas en este servidor." });
     return;
   }
   const itemKey=interaction.options.getString("herramienta",true);
@@ -509,7 +509,7 @@ async function upgradeRpgTool(interaction) {
     tool_wooden_axe:[{item_key:"wood_oak",quantity:3},{item_key:"ore_copper",quantity:2}]
   }[itemKey];
   if(!costs) {
-    await replyEmbed(interaction, {content:"Esta herramienta todavía no tiene materiales de mejora configurados.",ephemeral:true});
+    await replyEmbed(interaction, {content:"Esta herramienta todavía no tiene materiales de mejora configurados."});
     return;
   }
   const userId=interaction.user.id;
@@ -527,7 +527,7 @@ async function upgradeRpgTool(interaction) {
     );
     if(!tool.rowCount) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, {content:"No tienes una herramienta mejorable de ese tipo o ya alcanzó el nivel máximo 5.",ephemeral:true});
+      await replyEmbed(interaction, {content:"No tienes una herramienta mejorable de ese tipo o ya alcanzó el nivel máximo 5."});
       return;
     }
     const currentLevel=Number(tool.rows[0].upgrade_level);
@@ -547,7 +547,7 @@ async function upgradeRpgTool(interaction) {
     }
     if(missing.length) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, {content:"Te faltan materiales para esta mejora: **"+missing.join("**, **")+"**.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Te faltan materiales para esta mejora: **"+missing.join("**, **")+"**."});
       return;
     }
     for(const cost of costs) {
@@ -612,13 +612,13 @@ async function autocompleteRepairTools(interaction) {
 
 async function repairRpgTool(interaction) {
   if (!(await isRpgCraftingEnabled(interaction.guildId))) {
-    await replyEmbed(interaction, { content: "La fabricación y reparación de herramientas RPG están desactivadas en este servidor.", ephemeral: true });
+    await replyEmbed(interaction, { content: "La fabricación y reparación de herramientas RPG están desactivadas en este servidor." });
     return;
   }
   const itemKey=interaction.options.getString("herramienta",true);
   const costs=RPG_TOOL_REPAIR_COSTS[itemKey];
   if (!costs) {
-    await replyEmbed(interaction, {content:"Esa herramienta todavía no tiene un sistema de reparación configurado.",ephemeral:true});
+    await replyEmbed(interaction, {content:"Esa herramienta todavía no tiene un sistema de reparación configurado."});
     return;
   }
   const userId=interaction.user.id;
@@ -639,7 +639,7 @@ async function repairRpgTool(interaction) {
     );
     if (!tool.rowCount) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, {content:"No tienes ninguna herramienta de ese tipo que necesite reparación.",ephemeral:true});
+      await replyEmbed(interaction, {content:"No tienes ninguna herramienta de ese tipo que necesite reparación."});
       return;
     }
     const missing=[];
@@ -656,7 +656,7 @@ async function repairRpgTool(interaction) {
     }
     if (missing.length) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, {content:"Te faltan materiales para reparar: **" + missing.join("**, **") + "**.",ephemeral:true});
+      await replyEmbed(interaction, {content:"Te faltan materiales para reparar: **" + missing.join("**, **") + "**."});
       return;
     }
     for (const cost of costs) {
@@ -714,7 +714,7 @@ async function showRpgEnergy(interaction) {
       .setTitle("⚡ Tu energía RPG")
       .setDescription("Energía disponible: **" + energy + "/" + maxEnergy + "**\n" + nextPoint + "\nTiempo aproximado para llenarla: **" + fullMinutes + " min**.")
       .setFooter({ text: "La energía es global y se comparte entre todos tus servidores." });
-    await replyEmbed(interaction, { embeds: [embed], ephemeral: true });
+    await replyEmbed(interaction, { embeds: [embed] });
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
@@ -758,7 +758,7 @@ async function showRpgZones(interaction) {
     const embed = new EmbedBuilder().setColor(0x3498db).setTitle("🗺️ Tus zonas RPG")
       .setDescription("Nivel actual: **" + level + "**\n\n" + (lines.join("\n\n") || "Todavía no hay zonas disponibles."));
     embed.setFooter({ text: "Las zonas y desbloqueos se comparten entre todos tus servidores." });
-    await replyEmbed(interaction, { embeds: [embed], ephemeral: true });
+    await replyEmbed(interaction, { embeds: [embed] });
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
@@ -802,7 +802,7 @@ export async function handleEconomyRpgActivityInteraction(interaction) {
     try { await showRpgRecipes(interaction); }
     catch (error) {
       console.error("[ECONOMÍA RPG] Error mostrando recetas:", error);
-      await replyEmbed(interaction, { content: "No se pudo consultar el recetario.", ephemeral: true }).catch(() => {});
+      await replyEmbed(interaction, { content: "No se pudo consultar el recetario." }).catch(() => {});
     }
     return;
   }
@@ -810,7 +810,7 @@ export async function handleEconomyRpgActivityInteraction(interaction) {
     try { await craftRpgItem(interaction); }
     catch (error) {
       console.error("[ECONOMÍA RPG] Error fabricando objeto:", error);
-      await replyEmbed(interaction, { content: "No se pudo completar la fabricación. Inténtalo de nuevo más tarde.", ephemeral: true }).catch(() => {});
+      await replyEmbed(interaction, { content: "No se pudo completar la fabricación. Inténtalo de nuevo más tarde." }).catch(() => {});
     }
     return;
   }
@@ -818,7 +818,7 @@ export async function handleEconomyRpgActivityInteraction(interaction) {
     try { await repairRpgTool(interaction); }
     catch (error) {
       console.error("[ECONOMÍA RPG] Error reparando herramienta:",error);
-      await replyEmbed(interaction, {content:"No se pudo reparar la herramienta. Inténtalo de nuevo más tarde.",ephemeral:true}).catch(()=>{});
+      await replyEmbed(interaction, {content:"No se pudo reparar la herramienta. Inténtalo de nuevo más tarde."}).catch(()=>{});
     }
     return;
   }
@@ -826,7 +826,7 @@ export async function handleEconomyRpgActivityInteraction(interaction) {
     try { await upgradeRpgTool(interaction); }
     catch (error) {
       console.error("[ECONOMÍA RPG] Error mejorando herramienta:",error);
-      await replyEmbed(interaction, {content:"No se pudo mejorar la herramienta. Inténtalo de nuevo más tarde.",ephemeral:true}).catch(()=>{});
+      await replyEmbed(interaction, {content:"No se pudo mejorar la herramienta. Inténtalo de nuevo más tarde."}).catch(()=>{});
     }
     return;
   }
@@ -834,7 +834,7 @@ export async function handleEconomyRpgActivityInteraction(interaction) {
     try { await showRpgEnergy(interaction); }
     catch (error) {
       console.error("[ECONOMÍA RPG] Error mostrando energía:", error);
-      await replyEmbed(interaction, { content: "No se pudo consultar tu energía RPG.", ephemeral: true }).catch(() => {});
+      await replyEmbed(interaction, { content: "No se pudo consultar tu energía RPG." }).catch(() => {});
     }
     return;
   }
@@ -842,7 +842,7 @@ export async function handleEconomyRpgActivityInteraction(interaction) {
     try { await showRpgZones(interaction); }
     catch (error) {
       console.error("[ECONOMÍA RPG] Error mostrando zonas:", error);
-      await replyEmbed(interaction, { content: "No se pudieron consultar las zonas RPG.", ephemeral: true }).catch(() => {});
+      await replyEmbed(interaction, { content: "No se pudieron consultar las zonas RPG." }).catch(() => {});
     }
     return;
   }
@@ -853,7 +853,8 @@ export async function handleEconomyRpgActivityInteraction(interaction) {
   } catch (error) {
     console.error("[ECONOMÍA RPG] Error en " + interaction.commandName + ":",error);
     const message = "No se pudo completar esta actividad. Inténtalo de nuevo más tarde.";
-    if (interaction.replied || interaction.deferred) await followUpEmbed(interaction, { content: message,ephemeral: true }).catch(() => {});
-    else await replyEmbed(interaction, { content: message,ephemeral: true }).catch(() => {});
+    if (interaction.deferred) await editReplyEmbed(interaction, { content: message }).catch(() => {});
+    else if (interaction.replied) await followUpEmbed(interaction, { content: message }).catch(() => {});
+    else await replyEmbed(interaction, { content: message }).catch(() => {});
   }
 }
