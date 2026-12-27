@@ -18,27 +18,28 @@ if (missingVariables.length > 0) {
 
 const defaultLavalinkNodes = [
   {
-    // Primary node: currently listed as online by its provider.
-    identifier: "triniumhost-v4",
+    // TriniumHost currently publishes this endpoint as Lavalink 4.3.0.
+    identifier: "triniumhost-v4-ssl",
     host: "lavalink-v4.triniumhost.com",
     port: 443,
     password: "free",
     secure: true
   },
   {
-    identifier: "zenlerk-v4",
-    host: "llssl.zenlerk.com",
-    port: 443,
-    password: "zenlerklavalink1",
-    secure: true
-  },
-  {
-    // Serenetia rotated its public password; keep it as the final fallback.
+    // Independent public provider fallback; use its currently published credential.
     identifier: "serenetia-v4",
     host: "lavalinkv4.serenetia.com",
     port: 443,
-    password: "https://seretia.link/discord",
+    password: "https://dsc.gg/ajidevserver",
     secure: true
+  },
+  {
+    // Non-TLS TriniumHost endpoint, published separately from its SSL endpoint.
+    identifier: "triniumhost-v4",
+    host: "lavalink.triniumhost.com",
+    port: 4333,
+    password: "free",
+    secure: false
   }
 ];
 
