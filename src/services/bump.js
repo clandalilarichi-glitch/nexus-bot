@@ -74,25 +74,38 @@ export async function handleBumpMessage(message) {
        RETURNING id`,
       [message.guildId, attributedUserId, message.channelId, message.id]
     );
-    if (!inserted.rowCount || !member) {
-      if (!member) console.warn("[BUMP] DISBOARD confirmó un bump sin autor de interacción verificable en " + message.guildId + "; se registró sin atribución.");
-      return;
+    if (!inserted.rowCount) return;
+
+    if (!member) {
+      console.warn("[BUMP] DISBOARD confirmó un bump sin autor verificable en " + message.guildId + "; se enviará agradecimiento general sin atribuirlo a nadie.");
     }
 
-    const count = await pool.query(
-      "SELECT COUNT(*)::INTEGER AS total FROM bump_events WHERE guild_id=$1 AND user_id=$2 AND source='disboard'",
-      [message.guildId, member.id]
-    );
     const embed = new EmbedBuilder()
       .setColor(0x5865f2)
       .setTitle("💙 ¡Gracias por hacer bump!")
-      .setDescription(member.toString() + " ha ayudado a dar visibilidad a **" + message.guild.name + "**.")
-      .addFields({ name: "Tus bumps en DISBOARD", value: "**" + Number(count.rows[0]?.total || 0) + "**", inline: true })
+      .setDescription(
+        member
+          ? member.toString() + " ha ayudado a dar visibilidad a **" + message.guild.name + "**."
+          : "¡El servidor **" + message.guild.name + "** acaba de recibir un bump en DISBOARD! Gracias a quien lo ha realizado por ayudar a dar visibilidad a la comunidad."
+      )
       .setFooter({ text: "NEXUS BOT · Gracias por apoyar la comunidad" })
       .setTimestamp();
+
+    if (member) {
+      const count = await pool.query(
+        "SELECT COUNT(*)::INTEGER AS total FROM bump_events WHERE guild_id=$1 AND user_id=$2 AND source='disboard'",
+        [message.guildId, member.id]
+      );
+      embed.addFields({
+        name: "Tus bumps en DISBOARD",
+        value: "**" + Number(count.rows[0]?.total || 0) + "**",
+        inline: true
+      });
+    }
+
     await message.channel.send({
       embeds: [embed],
-      allowedMentions: { users: [member.id] }
+      allowedMentions: { users: member ? [member.id] : [] }
     });
   } catch (error) {
     console.error("[BUMP] Error registrando bump de Disboard:", error);
