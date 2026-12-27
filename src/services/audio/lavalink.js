@@ -29,6 +29,28 @@ function baseUrl(node = currentNode()) {
   return `${scheme}://${node.host}:${node.port}`;
 }
 
+async function verifyDavesCompatibility(node) {
+  const response = await fetch(`${baseUrl(node)}/version`, {
+    headers: { Authorization: node.password },
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) {
+    throw new Error(`no se pudo verificar /version (HTTP ${response.status})`);
+  }
+
+  const version = (await response.text()).trim();
+  const match = version.match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!match) {
+    throw new Error(`versión Lavalink no verificable: ${version || "vacía"}`);
+  }
+
+  const [major, minor, patch] = match.slice(1).map(Number);
+  const supportsDave = major > 4 || (major === 4 && (minor > 2 || (minor === 2 && patch >= 0)));
+  if (!supportsDave) {
+    throw new Error(`Lavalink ${version} no incluye soporte DAVE (se requiere 4.2.0 o superior)`);
+  }
+  console.log(`[LAVALINK] Nodo ${node.identifier ?? node.host} verificado: Lavalink ${version} (DAVE compatible).`);
+}
 function rotateNode(failedIndex = currentNodeIndex) {
   if (nodes.length > 1) currentNodeIndex = (failedIndex + 1) % nodes.length;
   const node = currentNode();
@@ -234,15 +256,20 @@ function handleNodeMessage(raw) {
   if (payload.op === "ready") {
     if (readyTimer) clearTimeout(readyTimer);
     readyTimer = null;
-    sessionId = payload.sessionId;
-    reconnectDelay = 5000;
-    console.log(`[LAVALINK] Sesión preparada en ${currentNode()?.identifier ?? currentNode()?.host}.`);
+    const readySocket = socket;
+    const readyNode = currentNode();
     void (async () => {
+      await verifyDavesCompatibility(readyNode);
+      if (socket !== readySocket || readySocket?.readyState !== WebSocket.OPEN) return;
+      sessionId = payload.sessionId;
+      reconnectDelay = 5000;
+      console.log(`[LAVALINK] Sesión preparada en ${readyNode?.identifier ?? readyNode?.host}.`);
       await restoreConnectedPlayers();
       if (nodeReadyHandler) await nodeReadyHandler();
-    })().catch(error =>
-      console.error("[LAVALINK] Error restaurando sesiones persistentes:", error)
-    );
+    })().catch(error => {
+      console.warn(`[LAVALINK] Nodo ${readyNode?.identifier ?? readyNode?.host} descartado: ${error.message}`);
+      if (socket === readySocket) readySocket?.terminate();
+    });
     return;
   }
   if (payload.op === "event") {
