@@ -37,7 +37,7 @@ async function canManage(i, config) {
   const member = await i.guild.members.fetch(i.user.id).catch(() => null);
   return !!member && (member.permissions.has(PermissionFlagsBits.Administrator) ||
     member.permissions.has(PermissionFlagsBits.ManageGuild) ||
-    (config?.staff_role_ids || []).some(id => member.roles.cache.has(id)));
+    member.roles.cache.has("1569131326018293845") || (config?.staff_role_ids || []).some(id => member.roles.cache.has(id)));
 }
 const panelComponents = () => [new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId("nexus_affiliation_apply").setLabel("Solicitar afiliación").setEmoji("🤝").setStyle(ButtonStyle.Primary)
@@ -87,11 +87,12 @@ export async function handleAffiliationMessage(message) {
   if (!config?.enabled || message.channelId !== config.request_channel_id) return;
   const embedConfig = config.embed_config || DEFAULT_EMBED;
   const description = [embedConfig.description || DEFAULT_EMBED.description,
-    "Pulsa el botón **Solicitar afiliación** para abrir el formulario y enviar tu propuesta al equipo."].join("\n\n");
+    "Antes de solicitar una afiliación, pasa por <#1569126692872659035> y comprueba que cumples los requisitos. Si los cumples, pulsa **Solicitar afiliación** y envía la plantilla del servidor. El equipo autorizado revisará tu solicitud."].join("\n\n");
   await message.reply({
+    content: "@here <@&1569131326018293845>",
     embeds: [makeEmbed(embedConfig.title || "🤝 Solicitud de afiliación", description, embedConfig)],
     components: panelComponents(),
-    allowedMentions: { repliedUser: false }
+    allowedMentions: { parse: ["everyone"], roles: ["1569131326018293845"], repliedUser: false }
   });
 }
 
@@ -195,7 +196,7 @@ async function reviewAction(i,id,action,side="requester") {
     const partnerConfig=row.server_id?await getConfig(row.server_id):null;
     const notice=makeEmbed("❌ Afiliación rechazada","La solicitud de **"+row.server_name+"** ha sido rechazada por el equipo de **"+i.guild.name+"**.",config?.embed_config);
     for(const [g,cfg] of [[requesterGuild,requesterConfig],[partnerGuild,partnerConfig]]){
-      const ch=g&&cfg?.announcement_channel_id?await g.channels.fetch(cfg.announcement_channel_id).catch(()=>null):null;
+      const targetChannelId=g?.id===i.guildId?"1586120623632027708":cfg?.announcement_channel_id;const ch=g&&targetChannelId?await g.channels.fetch(targetChannelId).catch(()=>null):null;
       if(ch?.isTextBased()&&!ch.isDMBased())await ch.send({embeds:[notice],allowedMentions:{parse:[]}});
     }
     const applicant=await i.client.users.fetch(row.requester_id).catch(()=>null);
@@ -224,7 +225,7 @@ async function reviewAction(i,id,action,side="requester") {
   const embed=makeEmbed("✅ Afiliación aprobada","**Comunidad:** "+row.server_name+"\n**Solicitante:** "+(requesterGuild?.name||"Servidor solicitante")+"\n**Invitación:** "+row.invite_url,config?.embed_config);
   const partnerFinalConfig=row.server_id?await getConfig(row.server_id):null;
   for(const [g,cfg] of [[requesterGuild,requesterConfig],[partnerGuild,partnerFinalConfig]]){
-    const ch=g&&cfg?.announcement_channel_id?await g.channels.fetch(cfg.announcement_channel_id).catch(()=>null):null;
+    const targetChannelId=g?.id===i.guildId?"1586120623632027708":cfg?.announcement_channel_id;const ch=g&&targetChannelId?await g.channels.fetch(targetChannelId).catch(()=>null):null;
     if(ch?.isTextBased()&&!ch.isDMBased())await ch.send({embeds:[embed],allowedMentions:{parse:[]}});
   }
   const applicant=await i.client.users.fetch(row.requester_id).catch(()=>null);

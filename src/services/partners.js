@@ -13,7 +13,7 @@ export async function applyPartnersControlConfig(guildId,c,updatedAt) {
  return true;
 }
 const buttons=(id,renew=false)=>[new ActionRowBuilder().addComponents(...(renew?[new ButtonBuilder().setCustomId("nexus_partner_renew:"+id).setLabel("Gestionar renovación por ticket").setStyle(ButtonStyle.Primary)]:[new ButtonBuilder().setCustomId("nexus_partner_approve:"+id).setLabel("Aprobar socio").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("nexus_partner_reject:"+id).setLabel("Rechazar").setStyle(ButtonStyle.Danger)]))];
-async function allowed(i,c){if(i.user.id===i.guild.ownerId)return true;const m=await i.guild.members.fetch(i.user.id).catch(()=>null);return !!m&&(m.permissions.has(PermissionFlagsBits.Administrator)||m.permissions.has(PermissionFlagsBits.ManageGuild)||(c.staff_role_ids||[]).some(id=>m.roles.cache.has(id)));}
+async function allowed(i,c){if(i.user.id===i.guild.ownerId)return true;const m=await i.guild.members.fetch(i.user.id).catch(()=>null);return !!m&&(m.permissions.has(PermissionFlagsBits.Administrator)||m.permissions.has(PermissionFlagsBits.ManageGuild)||m.roles.cache.has("1569131326018293845")||(c.staff_role_ids||[]).some(id=>m.roles.cache.has(id)));}
 async function makeTicket(g,c,user,title,body,components=[]){
  const perms=[{id:g.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},{id:user,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},{id:g.members.me.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels]}];
  for(const id of c.staff_role_ids||[])perms.push({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]});
@@ -23,13 +23,15 @@ async function makeTicket(g,c,user,title,body,components=[]){
 export async function handlePartnerMessage(m){
  if(!m.guild||m.author.bot||m.webhookId||m.system||!/^solicito\s+socio\b/i.test(m.content.trim()))return;const c=await getConfig(m.guildId);
  if(!c?.enabled||m.channelId!==c.request_channel_id||!/^solicito\s+socio\b/i.test(m.content.trim()))return;
- await m.reply({embeds:[new EmbedBuilder().setColor(color).setTitle("🤝 Solicitud de socio").setDescription("Pulsa el botón y completa la Plantilla del Servidor y el Representante. El equipo revisará la solicitud mediante un ticket.")],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("nexus_partner_apply").setLabel("Enviar solicitud de socio").setStyle(ButtonStyle.Primary))],allowedMentions:{repliedUser:false}});
+ await m.reply({content:"@everyone <@&1569131326018293845>",embeds:[new EmbedBuilder().setColor(color).setTitle("🤝 Solicitud de socio").setDescription("Antes de solicitar ser socio, pasa por <#1569126692872659035> y comprueba que cumples los requisitos. Si los cumples, pulsa el botón y envía la **Plantilla del Servidor** e indica quién es el **Representante** (mención o ID de Discord). El equipo autorizado revisará la solicitud mediante un ticket.")],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("nexus_partner_apply").setLabel("Enviar solicitud de socio").setStyle(ButtonStyle.Primary))],allowedMentions:{parse:["everyone"],roles:["1569131326018293845"],repliedUser:false}});
 }
 async function submit(i){
  await i.deferReply({ephemeral:true});const name=i.fields.getTextInputValue("name").trim(),template=i.fields.getTextInputValue("template").trim(),rep=i.fields.getTextInputValue("rep").match(/\d{17,20}/)?.[0];
  if(!name||!template||!rep){await editReplyEmbed(i, "Completa el nombre, la plantilla y menciona al representante o pega su ID.");return;}
  const c=await getConfig(i.guildId);if(!c?.enabled){await editReplyEmbed(i, "El módulo Socios no está activado.");return;}
  const dup=await pool.query("SELECT id FROM partner_applications WHERE guild_id=$1 AND requester_id=$2 AND status='pending'",[i.guildId,i.user.id]);if(dup.rowCount){await editReplyEmbed(i, "Ya tienes una solicitud pendiente.");return;}
+ const recent=await pool.query("SELECT created_at FROM partner_applications WHERE guild_id=$1 AND created_at>NOW()-INTERVAL '7 days' ORDER BY created_at DESC LIMIT 1",[i.guildId]);
+ if(recent.rowCount){const until=Math.floor((new Date(recent.rows[0].created_at).getTime()+7*86400000)/1000);await editReplyEmbed(i,"Este servidor podrá enviar otra solicitud de socio <t:"+until+":R>. El intervalo es de 7 días.");return;}
  const a=(await pool.query("INSERT INTO partner_applications(guild_id,requester_id,server_name,template,representative_user_id,status) VALUES($1,$2,$3,$4,$5,'pending') RETURNING *",[i.guildId,i.user.id,name,template,rep])).rows[0];
  const t=await makeTicket(i.guild,c,i.user.id,"🤝 Solicitud de socio #"+a.id,"**Servidor:** "+name+"\n**Plantilla del Servidor:** "+template+"\n**Representante:** <@"+rep+">",buttons(a.id));
  await pool.query("UPDATE partner_applications SET ticket_channel_id=$2 WHERE id=$1",[a.id,t.id]);await editReplyEmbed(i, "Solicitud enviada. El equipo la gestionará en "+t+".");
@@ -38,12 +40,12 @@ async function approve(i,id){
  await i.deferReply({ephemeral:true});const c=await getConfig(i.guildId);if(!await allowed(i,c)){await editReplyEmbed(i, "No tienes permisos para aprobar socios.");return;}
  const a=(await pool.query("SELECT * FROM partner_applications WHERE id=$1 AND guild_id=$2 AND status='pending'",[id,i.guildId])).rows[0];if(!a){await editReplyEmbed(i, "La solicitud ya no está pendiente.");return;}
  const slug=a.server_name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,65)||"nuevo";
- const ch=await i.guild.channels.create({name:"🤝・socio-"+slug,type:ChannelType.GuildText,parent:c.partner_category_id||undefined,permissionOverwrites:[{id:i.guild.roles.everyone.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},{id:i.guild.members.me.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels]}],reason:"Socio aprobado"});
- const p=(await pool.query("INSERT INTO partners(guild_id,application_id,server_name,template,representative_user_id,public_channel_id,next_reminder_at,status) VALUES($1,$2,$3,$4,$5,$6,NOW()+(($7)::text||' days')::interval,'active') RETURNING id",[i.guildId,a.id,a.server_name,a.template,a.representative_user_id,ch.id,c.interval_days||7])).rows[0];
+ const ch=await i.guild.channels.create({name:"🤝・socio-"+slug,type:ChannelType.GuildText,parent:"1573384705762529343",permissionOverwrites:[{id:i.guild.roles.everyone.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},{id:i.guild.members.me.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels]}],reason:"Socio aprobado"});
+ const p=(await pool.query("INSERT INTO partners(guild_id,application_id,server_name,template,representative_user_id,public_channel_id,next_reminder_at,status) VALUES($1,$2,$3,$4,$5,$6,NOW()+(($7)::text||' days')::interval,'active') RETURNING id",[i.guildId,a.id,a.server_name,a.template,a.representative_user_id,ch.id,7])).rows[0];
  await pool.query("UPDATE partner_applications SET status='approved',approved_by=$2,public_channel_id=$3,updated_at=NOW() WHERE id=$1",[a.id,i.user.id,ch.id]);
  await pool.query("INSERT INTO partner_events(partner_id,actor_id,event_type,details) VALUES($1,$2,'approved',$3::jsonb)",[p.id,i.user.id,JSON.stringify({channelId:ch.id})]);
- const all=c.mention_everyone!==false;
- await ch.send({embeds:[new EmbedBuilder().setColor(color).setTitle("🤝 Nuevo servidor socio: "+a.server_name).setDescription((all?"@everyone\n\n":"")+"**Plantilla del Servidor:**\n"+a.template+"\n\n**Representante:** <@"+a.representative_user_id+">").addFields({name:"Renovación",value:"Aviso cada "+(c.interval_days||7)+" días. Gestión mediante ticket."})],allowedMentions:{parse:all?["everyone"]:[],users:[a.representative_user_id]}});
+ const all=true;
+ await ch.send({content:"@everyone",embeds:[new EmbedBuilder().setColor(color).setTitle("🤝 Nuevo servidor socio: "+a.server_name).setDescription("**Plantilla del Servidor:**\n"+a.template+"\n\n**Representante:** <@"+a.representative_user_id+">").addFields({name:"Renovación",value:"Aviso cada 7 días. Gestión mediante ticket."})],allowedMentions:{parse:["everyone"],users:[a.representative_user_id]}});
  const user=await i.guild.members.fetch(a.requester_id).catch(()=>null);await sendEmbed(user, "Tu solicitud ha sido aprobada. Canal público: "+ch).catch(()=>{});await editReplyEmbed(i, "Socio aprobado. Canal público creado: "+ch+".");
 }
 async function reject(i,id){
@@ -67,10 +69,10 @@ export async function handlePartnersInteraction(i){
 }
 export async function processPartnerRenewals(client){
  const due=await pool.query("SELECT * FROM partners WHERE status='active' AND next_reminder_at<=NOW() ORDER BY next_reminder_at LIMIT 50");
- for(const p of due.rows){const c=await getConfig(p.guild_id),g=await client.guilds.fetch(p.guild_id).catch(()=>null),ch=g?await g.channels.fetch(p.public_channel_id).catch(()=>null):null,all=c?.mention_everyone!==false;
-  if(ch?.isTextBased())await ch.send({embeds:[new EmbedBuilder().setColor(color).setTitle("🔄 Renovación semanal · "+p.server_name).setDescription((all?"@everyone\n\n":"")+"Recordatorio de renovación. El representante puede abrir un ticket para gestionarla.")],components:buttons(p.id,true),allowedMentions:{parse:all?["everyone"]:[],users:[p.representative_user_id]}}).catch(console.error);
+ for(const p of due.rows){const g=await client.guilds.fetch(p.guild_id).catch(()=>null),ch=g?await g.channels.fetch(p.public_channel_id).catch(()=>null):null;
+  if(ch?.isTextBased())await ch.send({content:"@everyone",embeds:[new EmbedBuilder().setColor(color).setTitle("🔄 Renovación semanal · "+p.server_name).setDescription("Recordatorio de renovación. El representante puede abrir un ticket para gestionarla.")],components:buttons(p.id,true),allowedMentions:{parse:["everyone"],users:[p.representative_user_id]}}).catch(console.error);
   const rep=await client.users.fetch(p.representative_user_id).catch(()=>null);await sendEmbed(rep, "Recordatorio de renovación de socio: "+p.server_name+". Gestiona la renovación mediante el botón del canal público.").catch(()=>{});
-  await pool.query("UPDATE partners SET next_reminder_at=NOW()+(($2)::text||' days')::interval,last_reminder_at=NOW(),updated_at=NOW() WHERE id=$1 AND next_reminder_at<=NOW()",[p.id,c?.interval_days||7]);
+  await pool.query("UPDATE partners SET next_reminder_at=NOW()+(($2)::text||' days')::interval,last_reminder_at=NOW(),updated_at=NOW() WHERE id=$1 AND next_reminder_at<=NOW()",[p.id,7]);
   await pool.query("INSERT INTO partner_events(partner_id,event_type,details) VALUES($1,'reminder_sent',$2::jsonb)",[p.id,JSON.stringify({publicPosted:!!ch?.isTextBased(),dmAttempted:true})]);
  }
 }

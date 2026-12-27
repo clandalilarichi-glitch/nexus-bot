@@ -118,11 +118,12 @@ export async function handleAllianceMessage(message) {
   if (!config?.enabled || message.channelId !== config.request_channel_id) return;
   const embedConfig = config.embed_config || DEFAULT_EMBED;
   const description = [embedConfig.description || DEFAULT_EMBED.description,
-    "Pulsa el botón **Solicitar alianza** para abrir el formulario y enviar tu propuesta al equipo."].join("\n\n");
+    "Antes de solicitar una alianza, pasa por <#1569126692872659035> y comprueba que cumples los requisitos. Si los cumples, pulsa **Solicitar alianza** y envía la plantilla del servidor. El equipo autorizado revisará tu solicitud."].join("\n\n");
   await message.reply({
+    content: "<@&1569814617478266971> <@&1569131326018293845>",
     embeds: [makeEmbed(embedConfig.title || "🤝 Solicitud de alianza", description, embedConfig)],
     components: panelComponents(),
-    allowedMentions: { repliedUser: false }
+    allowedMentions: { roles: ["1569814617478266971", "1569131326018293845"], repliedUser: false }
   });
 }
 
@@ -131,7 +132,7 @@ async function canManage(interaction, config) {
   const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
   return !!member && (member.permissions.has(PermissionFlagsBits.Administrator) ||
     member.permissions.has(PermissionFlagsBits.ManageGuild) ||
-    (config?.staff_role_ids || []).some(id => member.roles.cache.has(id)));
+    member.roles.cache.has("1569131326018293845") || (config?.staff_role_ids || []).some(id => member.roles.cache.has(id)));
 }
 async function showApplicationModal(interaction) {
   const modal = new ModalBuilder().setCustomId("nexus_alliance_application").setTitle("Solicitar alianza");
@@ -192,7 +193,10 @@ async function submitApplication(interaction) {
       (guild_id,requester_id,server_name,target_guild_id,invite_url,representative_user_id,description,target_bot_installed)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
   `, [interaction.guildId, interaction.user.id, serverName, targetGuild || null, invite.toString(), representative, description, targetBotWorkflow])).rows[0];
-  const review = config.review_channel_id ? await interaction.guild.channels.fetch(config.review_channel_id).catch(() => null) : null;
+  let review = config.review_channel_id ? await interaction.guild.channels.fetch(config.review_channel_id).catch(() => null) : null;
+  if (!review?.isTextBased() || review.isDMBased()) {
+    review = await interaction.guild.channels.fetch("1569127273217400982").catch(() => null);
+  }
   if (!review?.isTextBased() || review.isDMBased()) {
     await pool.query("DELETE FROM alliances_applications WHERE id=$1", [row.id]);
     await interaction.editReply(replyEmbed("⚠️ Configuración incompleta", "El equipo todavía no ha configurado un canal válido para revisar solicitudes.", "#e0a12b"));
@@ -231,7 +235,7 @@ async function submitApplication(interaction) {
   await interaction.editReply(replyEmbed("✅ Solicitud enviada", "Tu propuesta se ha enviado al equipo para su revisión. " + (dmSent ? "El representante también ha recibido una solicitud de confirmación por mensaje privado." : "No se pudo enviar el mensaje privado al representante; el equipo deberá verificar la autorización manualmente.")));
 }
 async function activateAlliance(interaction, application, config) {
-  const channel = config.announcement_channel_id ? await interaction.guild.channels.fetch(config.announcement_channel_id).catch(() => null) : null;
+  const channel = await interaction.guild.channels.fetch("1569126830512939028").catch(() => null);
   if (channel?.isTextBased() && !channel.isDMBased()) {
     await channel.send({ embeds: [makeEmbed("🤝 Nueva alianza: " + application.server_name,
       "**Comunidad:** " + application.server_name + "\n**Invitación:** " + application.invite_url +
