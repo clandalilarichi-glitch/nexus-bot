@@ -52,7 +52,7 @@ async function getRanking(category) {
 export async function handleEconomyRpgRankingInteraction(interaction){
   if(!interaction.isChatInputCommand()||!interaction.inGuild()||interaction.commandName!=="rpgrank")return;
   try{
-    await interaction.deferReply({ephemeral:true});
+    await interaction.deferReply();
     const category=interaction.options.getString("categoria",true);
     const ranking=await getRanking(category);
     if(!ranking.rows.length){
