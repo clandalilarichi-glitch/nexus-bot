@@ -90,7 +90,7 @@ async function waitForRemoteVoiceConnection(player, timeoutMs = 10000) {
 }
 
 async function sendVoiceData(player) {
-  if (!player.voice.sessionId || !player.voice.token || !player.voice.endpoint || !sessionId) return false;
+  if (!player.voice.sessionId || !player.voice.token || !player.voice.endpoint || !player.voice.channelId || !sessionId) return false;
   if (player.voiceSending) return player.voiceSending;
   const sending = (async () => {
     player.voiceReady = false;
@@ -101,7 +101,8 @@ async function sendVoiceData(player) {
         voice: {
           sessionId: player.voice.sessionId,
           token: player.voice.token,
-          endpoint: player.voice.endpoint
+          endpoint: player.voice.endpoint,
+          channelId: player.voice.channelId
         }
       })
     });
@@ -110,6 +111,7 @@ async function sendVoiceData(player) {
     // Wait until Lavalink reports an established Discord voice connection.
     const remotePlayer = await waitForRemoteVoiceConnection(player);
     player.voiceReady = true;
+    player.voiceFailoverCount = 0;
     for (const resolve of player.voiceReadyWaiters ?? []) resolve();
     player.voiceReadyWaiters?.clear();
 
@@ -142,7 +144,7 @@ async function sendVoiceData(player) {
 }
 
 function waitForVoiceData(player, timeoutMs = 60000) {
-  if (player.voiceReady && player.voice.sessionId && player.voice.token && player.voice.endpoint) {
+  if (player.voiceReady && player.voice.sessionId && player.voice.token && player.voice.endpoint && player.voice.channelId) {
     return Promise.resolve();
   }
   return new Promise((resolve, reject) => {
@@ -379,8 +381,9 @@ export function handleDiscordRawPacket(packet) {
     if (!player) return;
 
     player.voice.sessionId = packet.d.session_id ?? null;
+    player.voice.channelId = packet.d.channel_id ?? null;
     if (!packet.d.channel_id) {
-      player.voice = { sessionId: null, token: null, endpoint: null };
+      player.voice = { sessionId: null, token: null, endpoint: null, channelId: null };
       player.voiceReady = false;
       return;
     }
@@ -463,7 +466,7 @@ export async function createOrGetPlayer(guild, voiceChannel, textChannel) {
       guild,
       voiceChannelId: voiceChannel.id,
       textChannelId: textChannel.id,
-      voice: { sessionId: null, token: null, endpoint: null },
+      voice: { sessionId: null, token: null, endpoint: null, channelId: null },
       voiceReady: false,
       voiceReadyWaiters: new Set(),
       voiceSending: null,
@@ -483,11 +486,11 @@ export async function createOrGetPlayer(guild, voiceChannel, textChannel) {
   }
   const me = guild.members.me ?? await guild.members.fetchMe();
   if (me.voice.channelId !== voiceChannel.id) {
-    player.voice = { sessionId: null, token: null, endpoint: null };
+    player.voice = { sessionId: null, token: null, endpoint: null, channelId: null };
     player.voiceReady = false;
     player.voiceFailoverCount = 0;
   }
-  if (!player.voiceReady || !player.voice.sessionId || !player.voice.token || !player.voice.endpoint) {
+  if (!player.voiceReady || !player.voice.sessionId || !player.voice.token || !player.voice.endpoint || !player.voice.channelId) {
     // Register the waiter before requesting the Gateway voice connection so
     // fast VOICE_STATE_UPDATE / VOICE_SERVER_UPDATE packets cannot be missed.
     const ready = waitForVoiceData(player);
