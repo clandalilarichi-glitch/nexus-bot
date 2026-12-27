@@ -76,6 +76,7 @@ function chooseWeighted(rows, toolLevel = 0) {
 }
 
 async function runActivity(interaction, commandName, activity) {
+  await interaction.deferReply();
   const locationKey = interaction.options.getString("zona") || activity.zoneDefault;
   const userId = interaction.user.id;
   const client = await pool.connect();
@@ -89,7 +90,7 @@ async function runActivity(interaction, commandName, activity) {
     };
     if (rpgConfig.enabled === false || activityConfig.enabled === false) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, { content: activity.disabledMessage, ephemeral: true });
+      await editReplyEmbed(interaction, { content: activity.disabledMessage });
       return;
     }
     await client.query("INSERT INTO economy_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [userId]);
@@ -110,7 +111,7 @@ async function runActivity(interaction, commandName, activity) {
     if (activeCooldown) {
       await client.query("ROLLBACK");
       const timestamp = Math.floor(activeCooldown.getTime() / 1000);
-      await replyEmbed(interaction, { content: "Necesitas descansar antes de repetir esta actividad en esta zona. Podrás intentarlo <t:" + timestamp + ":R>.", ephemeral: true });
+      await editReplyEmbed(interaction, { content: "Necesitas descansar antes de repetir esta actividad en esta zona. Podrás intentarlo <t:" + timestamp + ":R>." });
       return;
     }
     const location = await client.query(
@@ -119,13 +120,13 @@ async function runActivity(interaction, commandName, activity) {
     );
     if (!location.rowCount) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, { content: "Esa zona no está disponible para esta actividad.", ephemeral: true });
+      await editReplyEmbed(interaction, { content: "Esa zona no está disponible para esta actividad." });
       return;
     }
     const profile = await client.query("SELECT level,xp,energy,max_energy,energy_updated_at FROM economy_profiles WHERE user_id=$1 FOR UPDATE", [userId]);
     if (Number(profile.rows[0].level) < Number(location.rows[0].required_level)) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, { content: "Necesitas alcanzar el nivel " + location.rows[0].required_level + " para acceder a esta zona.", ephemeral: true });
+      await editReplyEmbed(interaction, { content: "Necesitas alcanzar el nivel " + location.rows[0].required_level + " para acceder a esta zona." });
       return;
     }
     const profileRow = profile.rows[0];
@@ -157,9 +158,9 @@ async function runActivity(interaction, commandName, activity) {
       );
       if (requiredLocationTool && !ownedTool.rowCount) {
         await client.query("ROLLBACK");
-        await replyEmbed(interaction, {
+        await editReplyEmbed(interaction, {
           content: "Esta zona requiere una herramienta fabricada: **" + requiredLocationTool + "**. Consulta `/recipes` y fabrícala con `/craft`.",
-          ephemeral: true
+          
         });
         return;
       }
@@ -173,7 +174,7 @@ async function runActivity(interaction, commandName, activity) {
       );
       if (!prerequisiteUnlock.rowCount) {
         await client.query("ROLLBACK");
-        await replyEmbed(interaction, { content: "Esta zona está bloqueada. Primero debes desbloquear la zona requerida: **" + prerequisite + "**.", ephemeral: true });
+        await editReplyEmbed(interaction, { content: "Esta zona está bloqueada. Primero debes desbloquear la zona requerida: **" + prerequisite + "**." });
         return;
       }
     }
@@ -205,7 +206,7 @@ async function runActivity(interaction, commandName, activity) {
     const selected = chooseWeighted(loot.rows,toolLevel);
     if (!selected) {
       await client.query("ROLLBACK");
-      await replyEmbed(interaction, { content: "No tienes las herramientas necesarias para obtener las recompensas de esta zona.", ephemeral: true });
+      await editReplyEmbed(interaction, { content: "No tienes las herramientas necesarias para obtener las recompensas de esta zona." });
       return;
     }
     if (recoveredEnergy < energyCost) {
@@ -215,9 +216,9 @@ async function runActivity(interaction, commandName, activity) {
       );
       await client.query("COMMIT");
       const missing = energyCost - recoveredEnergy;
-      await replyEmbed(interaction, {
+      await editReplyEmbed(interaction, {
         content: "No tienes suficiente energía para esta actividad. Tienes **" + recoveredEnergy + "/" + maxEnergy + "** y necesitas **" + energyCost + "**. Te faltan **" + missing + "** puntos; recuperas 1 cada 5 minutos.",
-        ephemeral: true
+        
       });
       return;
     }
@@ -290,7 +291,7 @@ async function runActivity(interaction, commandName, activity) {
       ...(result.toolDurability === null ? [] : [{ name: "Durabilidad herramienta", value: result.toolDurability + "/" + result.toolMaxDurability, inline: true }])
     )
     .setFooter({ text: "Tu inventario y progreso son globales entre servidores." });
-  await replyEmbed(interaction, { embeds: [embed] });
+  await editReplyEmbed(interaction, { embeds: [embed] });
 }
 
 async function showRpgRecipes(interaction) {
@@ -853,7 +854,8 @@ export async function handleEconomyRpgActivityInteraction(interaction) {
   } catch (error) {
     console.error("[ECONOMÍA RPG] Error en " + interaction.commandName + ":",error);
     const message = "No se pudo completar esta actividad. Inténtalo de nuevo más tarde.";
-    if (interaction.replied || interaction.deferred) await followUpEmbed(interaction, { content: message,ephemeral: true }).catch(() => {});
-    else await replyEmbed(interaction, { content: message,ephemeral: true }).catch(() => {});
+    if (interaction.deferred) await editReplyEmbed(interaction, { content: message }).catch(() => {});
+    else if (interaction.replied) await followUpEmbed(interaction, { content: message }).catch(() => {});
+    else await replyEmbed(interaction, { content: message }).catch(() => {});
   }
 }
