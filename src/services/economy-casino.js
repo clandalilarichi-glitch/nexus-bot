@@ -153,7 +153,7 @@ async function handleCasinoRanking(interaction) {
 }
 
 async function handleCasinoStats(interaction) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply();
   const result = await pool.query(
     `SELECT COUNT(*)::integer AS rounds,
             COALESCE(SUM(COALESCE(NULLIF(metadata->>'bet',''),'0')::bigint),0) AS total_bet,
