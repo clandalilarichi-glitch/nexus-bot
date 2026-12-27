@@ -191,8 +191,8 @@ export async function handleEconomyCasinoInteraction(interaction) {
     try { await handleCasinoRanking(interaction); }
     catch (error) {
       console.error("[ECONOMÍA] Error en ranking de casino:", error);
-      if (interaction.deferred || interaction.replied) await followUpEmbed(interaction, { content: "No se pudo consultar el ranking del casino.", ephemeral: true }).catch(() => {});
-      else await replyEmbed(interaction, { content: "No se pudo consultar el ranking del casino.", ephemeral: true }).catch(() => {});
+      if (interaction.deferred || interaction.replied) await followUpEmbed(interaction, { content: "No se pudo consultar el ranking del casino." }).catch(() => {});
+      else await replyEmbed(interaction, { content: "No se pudo consultar el ranking del casino." }).catch(() => {});
     }
     return;
   }
@@ -200,8 +200,8 @@ export async function handleEconomyCasinoInteraction(interaction) {
     try { await handleCasinoStats(interaction); }
     catch (error) {
       console.error("[ECONOMÍA] Error en estadísticas de casino:", error);
-      if (interaction.deferred || interaction.replied) await followUpEmbed(interaction, { content: "No se pudieron consultar tus estadísticas del casino.", ephemeral: true }).catch(() => {});
-      else await replyEmbed(interaction, { content: "No se pudieron consultar tus estadísticas del casino.", ephemeral: true }).catch(() => {});
+      if (interaction.deferred || interaction.replied) await followUpEmbed(interaction, { content: "No se pudieron consultar tus estadísticas del casino." }).catch(() => {});
+      else await replyEmbed(interaction, { content: "No se pudieron consultar tus estadísticas del casino." }).catch(() => {});
     }
     return;
   }
@@ -264,9 +264,9 @@ export async function handleEconomyCasinoInteraction(interaction) {
     console.error("[ECONOMÍA] Error en casino:", error);
     const message = "No se pudo completar la partida. Inténtalo de nuevo más tarde.";
     if (interaction.replied || interaction.deferred) {
-      await followUpEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+      await followUpEmbed(interaction, { content: message }).catch(() => {});
     } else {
-      await replyEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+      await replyEmbed(interaction, { content: message }).catch(() => {});
     }
   }
 }
