@@ -43,7 +43,7 @@ async function handleEconomyRanking(interaction) {
      LIMIT 10`
   );
   if (!result.rowCount) {
-    await replyEmbed(interaction, { content: "Todavía no hay miembros con monedas para mostrar en el ranking global.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Todavía no hay miembros con monedas para mostrar en el ranking global." });
     return;
   }
   const lines = result.rows.map((row,index) =>
@@ -70,13 +70,13 @@ async function handleRob(interaction) {
   const target = interaction.options.getUser("usuario", true);
   const amount = interaction.options.getInteger("cantidad", true);
   if (target.bot || target.id === interaction.user.id) {
-    await replyEmbed(interaction, { content: "No puedes robar a bots ni a ti mismo.", ephemeral: true });
+    await replyEmbed(interaction, { content: "No puedes robar a bots ni a ti mismo." });
     return;
   }
 
   const robberySettings = await getRobberySettings(interaction.guildId);
   if (amount > robberySettings.max_amount) {
-    await replyEmbed(interaction, { content: "El límite máximo de robo de este servidor es **" + Number(robberySettings.max_amount).toLocaleString("es-ES") + " 🪙**.", ephemeral: true });
+    await replyEmbed(interaction, { content: "El límite máximo de robo de este servidor es **" + Number(robberySettings.max_amount).toLocaleString("es-ES") + " 🪙**." });
     return;
   }
   const client = await pool.connect();
@@ -111,8 +111,7 @@ async function handleRob(interaction) {
     if (nextAttempt && nextAttempt > new Date()) {
       await client.query("ROLLBACK");
       await replyEmbed(interaction, {
-        content: "Ya has intentado robar recientemente. Podrás volver a intentarlo <t:" + Math.floor(nextAttempt.getTime() / 1000) + ":R>.",
-        ephemeral: true
+        content: "Ya has intentado robar recientemente. Podrás volver a intentarlo <t:" + Math.floor(nextAttempt.getTime() / 1000) + ":R>."
       });
       return;
     }
@@ -135,7 +134,7 @@ async function handleRob(interaction) {
       });
       if (!transfer.success) {
         await client.query("ROLLBACK");
-        await replyEmbed(interaction, { content: "Ese miembro ya no tiene suficientes monedas en su monedero global.", ephemeral: true });
+        await replyEmbed(interaction, { content: "Ese miembro ya no tiene suficientes monedas en su monedero global." });
         return;
       }
       outcome = { success: true, amount, balance: transfer.recipientBalance };
@@ -180,18 +179,18 @@ async function handleRob(interaction) {
 async function handleAddMoney(interaction) {
   if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) &&
       !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-    await replyEmbed(interaction, { content: "Necesitas permisos de Administrador o Gestionar servidor para entregar monedas.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Necesitas permisos de Administrador o Gestionar servidor para entregar monedas." });
     return;
   }
   const target = interaction.options.getUser("usuario", true);
   const amount = interaction.options.getInteger("cantidad", true);
   const reason = interaction.options.getString("motivo", true).trim();
   if (target.bot) {
-    await replyEmbed(interaction, { content: "No se pueden entregar recompensas a cuentas de bot.", ephemeral: true });
+    await replyEmbed(interaction, { content: "No se pueden entregar recompensas a cuentas de bot." });
     return;
   }
   if (!reason) {
-    await replyEmbed(interaction, { content: "Debes indicar el motivo de la entrega.", ephemeral: true });
+    await replyEmbed(interaction, { content: "Debes indicar el motivo de la entrega." });
     return;
   }
   const result = await applyGlobalEconomyTransaction({
@@ -203,7 +202,7 @@ async function handleAddMoney(interaction) {
     metadata: { moderatorId: interaction.user.id, reason }
   });
   if (!result.success) {
-    await replyEmbed(interaction, { content: "No se pudo completar la entrega de monedas.", ephemeral: true });
+    await replyEmbed(interaction, { content: "No se pudo completar la entrega de monedas." });
     return;
   }
   await replyEmbed(interaction, {
@@ -226,9 +225,9 @@ export async function handleEconomyExtraInteraction(interaction) {
     console.error("[ECONOMÍA] Error en función adicional:", error);
     const message = "No se pudo completar la operación. Inténtalo de nuevo más tarde.";
     if (interaction.replied || interaction.deferred) {
-      await followUpEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+      await followUpEmbed(interaction, { content: message }).catch(() => {});
     } else {
-      await replyEmbed(interaction, { content: message, ephemeral: true }).catch(() => {});
+      await replyEmbed(interaction, { content: message }).catch(() => {});
     }
   }
 }
