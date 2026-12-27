@@ -87,11 +87,12 @@ export async function handleAffiliationMessage(message) {
   if (!config?.enabled || message.channelId !== config.request_channel_id) return;
   const embedConfig = config.embed_config || DEFAULT_EMBED;
   const description = [embedConfig.description || DEFAULT_EMBED.description,
-    "Pulsa el botón **Solicitar afiliación** para abrir el formulario y enviar tu propuesta al equipo."].join("\n\n");
+    "Antes de solicitar una afiliación, pasa por <#1569126692872659035> y comprueba que cumples los requisitos. Si los cumples, pulsa **Solicitar afiliación** y envía la plantilla del servidor. El equipo autorizado revisará tu solicitud."].join("\n\n");
   await message.reply({
+    content: "@here <@&1569131326018293845>",
     embeds: [makeEmbed(embedConfig.title || "🤝 Solicitud de afiliación", description, embedConfig)],
     components: panelComponents(),
-    allowedMentions: { repliedUser: false }
+    allowedMentions: { parse: ["everyone"], roles: ["1569131326018293845"], repliedUser: false }
   });
 }
 
