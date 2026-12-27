@@ -6,9 +6,9 @@ Música y Radio FM son módulos independientes a nivel de comandos, configuraci�
 
 NEXUS BOT usa una lista de nodos públicos Lavalink v4, con selección secuencial y failover automático cuando la conexión WebSocket se cierra o una petición REST detecta errores de autenticación/servidor:
 
-1. **TriniumHost V4 SSL** — `lavalink-v4.triniumhost.com:443`, contraseña pública `free`.
-2. **Serenetia V4 SSL** — `lavalinkv4.serenetia.com:443`, contraseña pública publicada por el proveedor.
-3. **Zenlerk V4 SSL** — `llssl.zenlerk.com:443`, contraseña pública publicada por el proveedor.
+1. **TriniumHost V4 SSL** — `lavalink-v4.triniumhost.com:443`, contraseña pública `free` (nodo prioritario).
+2. **Zenlerk V4 SSL** — `llssl.zenlerk.com:443`, contraseña pública `zenlerklavalink1`.
+3. **Serenetia V4 SSL** — `lavalinkv4.serenetia.com:443`, contraseña pública actual publicada por el proveedor: `https://seretia.link/discord`.
 
 Los proveedores publican soporte HTTP en sus listados/documentación, requisito necesario para Radio FM. La lista, las contraseñas, las fuentes instaladas y el estado de cada nodo pueden cambiar sin aviso. No se garantiza que todos estén operativos ni que acepten conexiones en todo momento.
 
