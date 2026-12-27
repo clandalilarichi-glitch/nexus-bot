@@ -65,6 +65,6 @@ export async function handleEconomyRpgRankingInteraction(interaction){
     console.error("[RANKINGS RPG] Error:",error);
     const payload={content:"No se pudo consultar la clasificación global."};
     if(interaction.deferred||interaction.replied)await editReplyEmbed(interaction, payload).catch(()=>{});
-    else await replyEmbed(interaction, {...payload,ephemeral:true}).catch(()=>{});
+    else await replyEmbed(interaction, {...payload}).catch(()=>{});
   }
 }
