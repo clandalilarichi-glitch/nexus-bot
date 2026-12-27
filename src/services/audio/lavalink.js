@@ -407,8 +407,15 @@ export function handleDiscordRawPacket(packet) {
     const player = players.get(packet.d.guild_id);
     if (!player) return;
 
+    const nextChannelId = packet.d.channel_id ?? null;
+    if (player.voice.channelId !== nextChannelId) {
+      // Never reuse a previous channel's Discord voice token/endpoint.
+      player.voice.token = null;
+      player.voice.endpoint = null;
+      player.voiceReady = false;
+    }
     player.voice.sessionId = packet.d.session_id ?? null;
-    player.voice.channelId = packet.d.channel_id ?? null;
+    player.voice.channelId = nextChannelId;
     if (!packet.d.channel_id) {
       player.voice = { sessionId: null, token: null, endpoint: null, channelId: null };
       player.voiceReady = false;
