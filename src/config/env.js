@@ -18,7 +18,23 @@ if (missingVariables.length > 0) {
 
 const defaultLavalinkNodes = [
   {
-    // TriniumHost currently publishes this endpoint as Lavalink 4.3.0.
+    // Public Lavalink 4.2.2 node; DAVE support is checked at runtime.
+    identifier: "nazha-v4",
+    host: "lavalink.nazha.online",
+    port: 443,
+    password: "nazhafreelava",
+    secure: true
+  },
+  {
+    // Public Lavalink 4.2.1 node; DAVE support is checked at runtime.
+    identifier: "vinster-v4",
+    host: "freelavalinkvinster.in",
+    port: 443,
+    password: "youshallnotpass",
+    secure: true
+  },
+  {
+    // TriniumHost public Lavalink v4 SSL node.
     identifier: "triniumhost-v4-ssl",
     host: "lavalink-v4.triniumhost.com",
     port: 443,
@@ -26,15 +42,15 @@ const defaultLavalinkNodes = [
     secure: true
   },
   {
-    // Independent public provider fallback; use its currently published credential.
+    // Serenetia public Lavalink v4 node; use the credential currently listed by its provider.
     identifier: "serenetia-v4",
     host: "lavalinkv4.serenetia.com",
     port: 443,
-    password: "https://dsc.gg/ajidevserver",
+    password: "https://seretia.link/discord",
     secure: true
   },
   {
-    // Non-TLS TriniumHost endpoint, published separately from its SSL endpoint.
+    // TriniumHost public Lavalink v4 non-SSL fallback.
     identifier: "triniumhost-v4",
     host: "lavalink.triniumhost.com",
     port: 4333,
@@ -120,6 +136,6 @@ export const env = Object.freeze({
   controlRadioFmConfigUrl: process.env.CONTROL_RADIO_FM_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/radio-fm-config",
   staffStatisticsConfigUrl: process.env.CONTROL_STAFF_STATISTICS_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/staff-statistics-config",
   starboardConfigUrl: process.env.CONTROL_STARBOARD_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/starboard-config",
-  temporaryVoiceConfigUrl: process.env.CONTROL_TEMPORARY_VOICE_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/temporary-voice-config",
+  temporaryVoiceConfigUrl: process.env.TEMPORARY_VOICE_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/temporary-voice-config",
   translationConfigUrl: process.env.CONTROL_TRANSLATION_CONFIG_URL?.trim() || "https://nexus-control-eot.pages.dev/api/internal/translation-config"
 });
