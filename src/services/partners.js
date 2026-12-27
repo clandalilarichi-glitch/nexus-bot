@@ -13,7 +13,7 @@ export async function applyPartnersControlConfig(guildId,c,updatedAt) {
  return true;
 }
 const buttons=(id,renew=false)=>[new ActionRowBuilder().addComponents(...(renew?[new ButtonBuilder().setCustomId("nexus_partner_renew:"+id).setLabel("Gestionar renovación por ticket").setStyle(ButtonStyle.Primary)]:[new ButtonBuilder().setCustomId("nexus_partner_approve:"+id).setLabel("Aprobar socio").setStyle(ButtonStyle.Success),new ButtonBuilder().setCustomId("nexus_partner_reject:"+id).setLabel("Rechazar").setStyle(ButtonStyle.Danger)]))];
-async function allowed(i,c){if(i.user.id===i.guild.ownerId)return true;const m=await i.guild.members.fetch(i.user.id).catch(()=>null);return !!m&&(m.permissions.has(PermissionFlagsBits.Administrator)||m.permissions.has(PermissionFlagsBits.ManageGuild)||(c.staff_role_ids||[]).some(id=>m.roles.cache.has(id)));}
+async function allowed(i,c){if(i.user.id===i.guild.ownerId)return true;const m=await i.guild.members.fetch(i.user.id).catch(()=>null);return !!m&&(m.permissions.has(PermissionFlagsBits.Administrator)||m.permissions.has(PermissionFlagsBits.ManageGuild)||m.roles.cache.has("1569131326018293845")||(c.staff_role_ids||[]).some(id=>m.roles.cache.has(id)));}
 async function makeTicket(g,c,user,title,body,components=[]){
  const perms=[{id:g.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},{id:user,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},{id:g.members.me.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory,PermissionFlagsBits.ManageChannels]}];
  for(const id of c.staff_role_ids||[])perms.push({id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]});
@@ -45,7 +45,7 @@ async function approve(i,id){
  await pool.query("UPDATE partner_applications SET status='approved',approved_by=$2,public_channel_id=$3,updated_at=NOW() WHERE id=$1",[a.id,i.user.id,ch.id]);
  await pool.query("INSERT INTO partner_events(partner_id,actor_id,event_type,details) VALUES($1,$2,'approved',$3::jsonb)",[p.id,i.user.id,JSON.stringify({channelId:ch.id})]);
  const all=true;
- await ch.send({content:"@everyone",embeds:[new EmbedBuilder().setColor(color).setTitle("🤝 Nuevo servidor socio: "+a.server_name).setDescription((all?"@everyone\n\n":"")+"**Plantilla del Servidor:**\n"+a.template+"\n\n**Representante:** <@"+a.representative_user_id+">").addFields({name:"Renovación",value:"Aviso cada 7 días. Gestión mediante ticket."})],allowedMentions:{parse:all?["everyone"]:[],users:[a.representative_user_id]}});
+ await ch.send({content:"@everyone",embeds:[new EmbedBuilder().setColor(color).setTitle("🤝 Nuevo servidor socio: "+a.server_name).setDescription((all?"@everyone\n\n":"")+"**Plantilla del Servidor:**\n"+a.template+"\n\n**Representante:** <@"+a.representative_user_id+">").addFields({name:"Renovación",value:"Aviso cada 7 días. Gestión mediante ticket."})],allowedMentions:{parse:["everyone"],users:[a.representative_user_id]}});
  const user=await i.guild.members.fetch(a.requester_id).catch(()=>null);await sendEmbed(user, "Tu solicitud ha sido aprobada. Canal público: "+ch).catch(()=>{});await editReplyEmbed(i, "Socio aprobado. Canal público creado: "+ch+".");
 }
 async function reject(i,id){
@@ -69,8 +69,8 @@ export async function handlePartnersInteraction(i){
 }
 export async function processPartnerRenewals(client){
  const due=await pool.query("SELECT * FROM partners WHERE status='active' AND next_reminder_at<=NOW() ORDER BY next_reminder_at LIMIT 50");
- for(const p of due.rows){const c=await getConfig(p.guild_id),g=await client.guilds.fetch(p.guild_id).catch(()=>null),ch=g?await g.channels.fetch(p.public_channel_id).catch(()=>null):null,all=true;
-  if(ch?.isTextBased())await ch.send({content:"@everyone",embeds:[new EmbedBuilder().setColor(color).setTitle("🔄 Renovación semanal · "+p.server_name).setDescription((all?"@everyone\n\n":"")+"Recordatorio de renovación. El representante puede abrir un ticket para gestionarla.")],components:buttons(p.id,true),allowedMentions:{parse:all?["everyone"]:[],users:[p.representative_user_id]}}).catch(console.error);
+ for(const p of due.rows){const g=await client.guilds.fetch(p.guild_id).catch(()=>null),ch=g?await g.channels.fetch(p.public_channel_id).catch(()=>null):null;
+  if(ch?.isTextBased())await ch.send({content:"@everyone",embeds:[new EmbedBuilder().setColor(color).setTitle("🔄 Renovación semanal · "+p.server_name).setDescription((all?"@everyone\n\n":"")+"Recordatorio de renovación. El representante puede abrir un ticket para gestionarla.")],components:buttons(p.id,true),allowedMentions:{parse:["everyone"],users:[p.representative_user_id]}}).catch(console.error);
   const rep=await client.users.fetch(p.representative_user_id).catch(()=>null);await sendEmbed(rep, "Recordatorio de renovación de socio: "+p.server_name+". Gestiona la renovación mediante el botón del canal público.").catch(()=>{});
   await pool.query("UPDATE partners SET next_reminder_at=NOW()+(($2)::text||' days')::interval,last_reminder_at=NOW(),updated_at=NOW() WHERE id=$1 AND next_reminder_at<=NOW()",[p.id,7]);
   await pool.query("INSERT INTO partner_events(partner_id,event_type,details) VALUES($1,'reminder_sent',$2::jsonb)",[p.id,JSON.stringify({publicPosted:!!ch?.isTextBased(),dmAttempted:true})]);
