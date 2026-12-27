@@ -232,7 +232,7 @@ async function submitApplication(interaction) {
   await interaction.editReply(replyEmbed("✅ Solicitud enviada", "Tu propuesta se ha enviado al equipo para su revisión. " + (dmSent ? "El representante también ha recibido una solicitud de confirmación por mensaje privado." : "No se pudo enviar el mensaje privado al representante; el equipo deberá verificar la autorización manualmente.")));
 }
 async function activateAlliance(interaction, application, config) {
-  const channel = config.announcement_channel_id ? await interaction.guild.channels.fetch(config.announcement_channel_id).catch(() => null) : null;
+  const channel = await interaction.guild.channels.fetch("1569126830512939028").catch(() => null);
   if (channel?.isTextBased() && !channel.isDMBased()) {
     await channel.send({ embeds: [makeEmbed("🤝 Nueva alianza: " + application.server_name,
       "**Comunidad:** " + application.server_name + "\n**Invitación:** " + application.invite_url +
