@@ -371,36 +371,47 @@ export function initializeLavalink(discordClient) {
   return true;
 }
 
-export function handleDiscordVoiceStateUpdate(oldState, newState) {
-  if (!newState || !client?.user || newState.id !== client.user.id) return;
-  const guildId = newState.guild?.id;
-  const player = guildId ? players.get(guildId) : null;
-  if (!player) return;
+export function handleDiscordRawPacket(packet) {
+  if (!packet?.t || !packet.d || !client?.user) return;
 
-  if (!newState.channelId) {
-    player.voice = { sessionId: null, token: null, endpoint: null };
-    player.voiceReady = false;
+  if (packet.t === "VOICE_STATE_UPDATE" && packet.d.user_id === client.user.id) {
+    const player = players.get(packet.d.guild_id);
+    if (!player) return;
+
+    player.voice.sessionId = packet.d.session_id ?? null;
+    if (!packet.d.channel_id) {
+      player.voice = { sessionId: null, token: null, endpoint: null };
+      player.voiceReady = false;
+      return;
+    }
+
+    console.log("[LAVALINK] Recibido VOICE_STATE_UPDATE del bot:", JSON.stringify({
+      guildId: packet.d.guild_id,
+      channelId: packet.d.channel_id,
+      hasSessionId: Boolean(packet.d.session_id)
+    }));
+    void sendVoiceData(player).catch(error =>
+      console.error("[LAVALINK] Error enviando VOICE_STATE_UPDATE a Lavalink:", error.message)
+    );
     return;
   }
 
-  player.voice.sessionId = newState.sessionId ?? null;
-  void sendVoiceData(player).catch(error =>
-    console.error("[LAVALINK] Error enviando VOICE_STATE_UPDATE a Lavalink:", error.message)
-  );
+  if (packet.t === "VOICE_SERVER_UPDATE") {
+    const player = players.get(packet.d.guild_id);
+    if (!player) return;
+
+    player.voice.token = packet.d.token ?? null;
+    player.voice.endpoint = packet.d.endpoint ?? null;
+    console.log("[LAVALINK] Recibido VOICE_SERVER_UPDATE:", JSON.stringify({
+      guildId: packet.d.guild_id,
+      endpoint: packet.d.endpoint ?? null,
+      hasToken: Boolean(packet.d.token)
+    }));
+    void sendVoiceData(player).catch(error =>
+      console.error("[LAVALINK] Error enviando VOICE_SERVER_UPDATE a Lavalink:", error.message)
+    );
+  }
 }
-
-export function handleDiscordVoiceServerUpdate(data) {
-  if (!data?.guildId || !data.token || !data.endpoint) return;
-  const player = players.get(data.guildId);
-  if (!player) return;
-
-  player.voice.token = data.token;
-  player.voice.endpoint = data.endpoint;
-  void sendVoiceData(player).catch(error =>
-    console.error("[LAVALINK] Error enviando VOICE_SERVER_UPDATE a Lavalink:", error.message)
-  );
-}
-
 export async function loadTracks(identifier) {
   if (!sessionId) throw new Error("El sistema de audio no está conectado. Comprueba los nodos Lavalink.");
   const node = currentNode();
