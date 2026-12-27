@@ -18,10 +18,11 @@ if (missingVariables.length > 0) {
 
 const defaultLavalinkNodes = [
   {
-    identifier: "serenetia-v4",
-    host: "lavalinkv4.serenetia.com",
+    // Primary node: currently listed as online by its provider.
+    identifier: "triniumhost-v4",
+    host: "lavalink-v4.triniumhost.com",
     port: 443,
-    password: "https://dsc.gg/ajidevserver",
+    password: "free",
     secure: true
   },
   {
@@ -32,10 +33,11 @@ const defaultLavalinkNodes = [
     secure: true
   },
   {
-    identifier: "triniumhost-v4",
-    host: "lavalink-v4.triniumhost.com",
+    // Serenetia rotated its public password; keep it as the final fallback.
+    identifier: "serenetia-v4",
+    host: "lavalinkv4.serenetia.com",
     port: 443,
-    password: "free",
+    password: "https://seretia.link/discord",
     secure: true
   }
 ];
