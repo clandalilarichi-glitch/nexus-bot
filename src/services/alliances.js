@@ -193,7 +193,10 @@ async function submitApplication(interaction) {
       (guild_id,requester_id,server_name,target_guild_id,invite_url,representative_user_id,description,target_bot_installed)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
   `, [interaction.guildId, interaction.user.id, serverName, targetGuild || null, invite.toString(), representative, description, targetBotWorkflow])).rows[0];
-  const review = config.review_channel_id ? await interaction.guild.channels.fetch(config.review_channel_id).catch(() => null) : null;
+  let review = config.review_channel_id ? await interaction.guild.channels.fetch(config.review_channel_id).catch(() => null) : null;
+  if (!review?.isTextBased() || review.isDMBased()) {
+    review = await interaction.guild.channels.fetch("1569127273217400982").catch(() => null);
+  }
   if (!review?.isTextBased() || review.isDMBased()) {
     await pool.query("DELETE FROM alliances_applications WHERE id=$1", [row.id]);
     await interaction.editReply(replyEmbed("⚠️ Configuración incompleta", "El equipo todavía no ha configurado un canal válido para revisar solicitudes.", "#e0a12b"));
