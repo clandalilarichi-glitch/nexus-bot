@@ -196,7 +196,7 @@ async function reviewAction(i,id,action,side="requester") {
     const partnerConfig=row.server_id?await getConfig(row.server_id):null;
     const notice=makeEmbed("❌ Afiliación rechazada","La solicitud de **"+row.server_name+"** ha sido rechazada por el equipo de **"+i.guild.name+"**.",config?.embed_config);
     for(const [g,cfg] of [[requesterGuild,requesterConfig],[partnerGuild,partnerConfig]]){
-      const ch=g&&cfg?.announcement_channel_id?await g.channels.fetch(cfg.announcement_channel_id).catch(()=>null):null;
+      const targetChannelId=g?.id===i.guildId?"1586120623632027708":cfg?.announcement_channel_id;const ch=g&&targetChannelId?await g.channels.fetch(targetChannelId).catch(()=>null):null;
       if(ch?.isTextBased()&&!ch.isDMBased())await ch.send({embeds:[notice],allowedMentions:{parse:[]}});
     }
     const applicant=await i.client.users.fetch(row.requester_id).catch(()=>null);
