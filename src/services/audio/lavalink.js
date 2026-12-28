@@ -559,8 +559,24 @@ export async function playNext(player) {
   try {
     await playEncoded(player, next.encoded, "music");
   } catch (error) {
+    const message = String(error?.message ?? error);
+    const transientNodeFailure =
+      /Lavalink HTTP 5\d\d/i.test(message) ||
+      /fetch failed|network|timeout|timed out|socket|ECONNRESET|ECONNREFUSED|EHOSTUNREACH|UND_ERR/i.test(message);
+
+    if (transientNodeFailure && player.queue[0] === next) {
+      // Keep the current track at the head of the queue. request() already
+      // invalidates a failed node; when its WebSocket reconnects,
+      // restoreConnectedPlayers() retries player.current without losing it.
+      player.current = next;
+      console.warn(
+        `[MÚSICA] Fallo temporal de Lavalink al iniciar "${next.info?.title ?? "la pista"}". Se conserva en cola para reintentar tras la reconexión: ${message.slice(0, 240)}`
+      );
+      return;
+    }
+
     console.error("[MÚSICA] No se pudo iniciar la siguiente pista:", error);
-    player.queue.shift();
+    if (player.queue[0] === next) player.queue.shift();
     player.current = null;
     await playNext(player);
   }
