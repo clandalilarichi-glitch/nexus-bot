@@ -96,7 +96,8 @@ function resolveLavalinkNodes() {
         secure: node.secure !== false
       };
     });
-    return mergeLavalinkFallbacks(customNodes);
+    // An explicit LAVALINK_NODES list is authoritative; do not append failed defaults.
+    return customNodes;
   }
 
   const legacyHost = process.env.LAVALINK_HOST?.trim();
