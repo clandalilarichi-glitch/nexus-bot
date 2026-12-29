@@ -1,7 +1,6 @@
 const MIN_PUBLISH_INTERVAL = 14 * 60 * 1000;
 let syncInProgress = false;
 let lastPublishAttemptAt = 0;
-let connectedThisProcess = false;
 
 function makeTemplate() {
   return { canal: "", titulo: "", texto: "", color: "#5865F2", imagen: "" };
@@ -39,9 +38,6 @@ export async function publishGlobalStats(client) {
 
   if (!baseUrl || !botKey) {
     return { skipped: true, reason: "worker_connection_not_configured" };
-  }
-  if (connectedThisProcess) {
-    return { skipped: true, reason: "already_connected_this_process" };
   }
   if (syncInProgress) {
     return { skipped: true, reason: "sync_in_progress" };
@@ -94,7 +90,6 @@ export async function publishGlobalStats(client) {
         " tareas; el procesador de tareas aún no está habilitado en el bot.");
     }
 
-    connectedThisProcess = true;
     const estimatedUserCount = guilds.reduce((total, guild) =>
       total + (Number.isSafeInteger(guild.memberCount) ? guild.memberCount : 0), 0);
 
